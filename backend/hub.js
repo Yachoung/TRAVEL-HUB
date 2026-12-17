@@ -153,7 +153,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 3 }; },
+    'ping': function () { return { pong: true, version: 4 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -265,7 +265,7 @@ var HUB_EXPORT = (function () {
       use_('g.nearby');
       var types = a.types || ['restaurant'];
       var j = gplaces_('places:searchNearby', {
-        includedTypes: types, maxResultCount: Math.min(20, a.max || 15), rankPreference: 'POPULARITY', languageCode: 'zh-TW',
+        includedPrimaryTypes: types, maxResultCount: Math.min(20, a.max || 15), rankPreference: 'POPULARITY', languageCode: 'zh-TW',
         locationRestriction: { circle: { center: { latitude: Number(a.lat), longitude: Number(a.lng) }, radius: Math.min(3000, a.radius || 800) } }
       }, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryTypeDisplayName,places.priceLevel,places.location,places.businessStatus,places.currentOpeningHours.openNow,places.googleMapsUri');
       var list = (j.places || []).map(slimPlace_).filter(function (p) { return p.status !== 'CLOSED_PERMANENTLY'; });
