@@ -24,6 +24,10 @@
         '<label class="f"><span>後端網址</span><input type="url" id="s_url" value="' + esc(s.backendUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
         '<label class="f"><span>通行權杖</span><input type="text" id="s_tok" value="' + esc(s.token) + '" autocomplete="off"></label>' +
         '<div class="row"><button class="btn" id="s_conn">儲存並同步</button><span class="muted small">' + (dirty ? dirty + ' 筆還沒上傳' : '') + '</span></div></div>' +
+        '<h2>AI 金鑰</h2><div class="card"><div class="small muted" id="k_st">讀取中…</div>' +
+        '<label class="f"><span>Gemini 金鑰（貼上後按儲存；只會存進你自己的後端，不會出現在 App 或手機裡）</span><input type="password" id="k_val" autocomplete="off" placeholder="AIza…"></label>' +
+        '<div class="row"><button class="btn" id="k_save">儲存</button><button class="btn sec" id="k_test">測試</button></div>' +
+        '<p class="small muted" style="margin:8px 0 0">用途：影片重點、截圖辨識店名。到 aistudio.google.com/apikey 建立（選「新專案」才是免費版）。</p></div>' +
         '<h2>備份</h2><div class="card"><div class="kv"><span>手機裡的資料</span><b>' + all.filter((d) => !d.deleted).length + ' 筆</b></div>' +
         '<div style="margin-top:10px"><button class="btn sec small" id="s_export">匯出備份檔</button></div></div>' +
         '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
@@ -33,6 +37,17 @@
       TH.$('#s_save', view).onclick = async () => {
         await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5, radarUrl: TH.$('#s_radar', view).value.trim() });
         TH.toast('已儲存');
+      };
+      const kst = TH.$('#k_st', view);
+      const kload = async () => { try { const r = await TH.api('config.status'); kst.innerHTML = 'Gemini：' + (r.GEMINI_KEY ? '✅ ' + TH.esc(r.GEMINI_KEY) : '⚠️ 還沒設定') + '<br>Google 地圖：' + (r.GOOGLE_MAPS_KEY ? '✅' : '⚠️ 還沒設定') + '　SerpApi：' + (r.SERPAPI_KEY ? '✅' : '⚠️ 還沒設定'); } catch (e) { kst.textContent = /權限|owner|擁有者/.test(e.message) ? '只有擁有者可以設定金鑰' : '要先設定雲端同步（' + e.message + '）'; } };
+      if (s.backendUrl) kload(); else kst.textContent = '要先設定下面的雲端同步';
+      TH.$('#k_save', view).onclick = async () => {
+        const v = TH.$('#k_val', view).value.trim(); if (!v) return TH.toast('先貼上金鑰');
+        try { await TH.api('config.set', { name: 'GEMINI_KEY', value: v }); TH.$('#k_val', view).value = ''; TH.toast('已儲存'); kload(); } catch (e) { TH.toast('儲存失敗：' + e.message); }
+      };
+      TH.$('#k_test', view).onclick = async () => {
+        kst.textContent = '測試中…';
+        try { const r = await TH.api('ai.ping'); TH.toast('AI 正常：' + r.reply); kload(); } catch (e) { kst.textContent = '測試失敗：' + e.message; }
       };
       TH.$('#s_conn', view).onclick = async () => {
         await TH.settings.set({ backendUrl: TH.$('#s_url', view).value.trim(), token: TH.$('#s_tok', view).value.trim() });

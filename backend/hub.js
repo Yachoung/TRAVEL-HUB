@@ -239,7 +239,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 6 }; },
+    'ping': function () { return { pong: true, version: 7 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -440,6 +440,28 @@ var HUB_EXPORT = (function () {
       try { cands = matchMany_(places, hint); } catch (e) {}
       places.forEach(function (pl, i) { pl.cands = cands[i] || []; });
       return { places: places, model: ai.model };
+    },
+
+    /* ---------- 設定金鑰（擁有者用手機設定，不用開 Apps Script） ---------- */
+    'config.status': function (a, who) {
+      need_(who, 'owner');
+      var p = PropertiesService.getScriptProperties(), out = {};
+      ['GEMINI_KEY', 'GOOGLE_MAPS_KEY', 'SERPAPI_KEY'].forEach(function (k) { var v = p.getProperty(k) || ''; out[k] = v ? '已設定（結尾 ' + v.slice(-4) + '）' : ''; });
+      out.GEMINI_MODEL = p.getProperty('GEMINI_MODEL') || '';
+      return out;
+    },
+    'config.set': function (a, who) {
+      need_(who, 'owner');
+      if (['GEMINI_KEY', 'GEMINI_MODEL'].indexOf(a.name) < 0) throw new Error('這個設定不能從 App 改');
+      var v = String(a.value || '').trim(), p = PropertiesService.getScriptProperties();
+      if (a.name === 'GEMINI_KEY' && v && !/^[A-Za-z0-9_\-]{30,60}$/.test(v)) throw new Error('看起來不像 Gemini 金鑰（通常是 AIza 開頭、39 個字）');
+      if (v) p.setProperty(a.name, v); else p.deleteProperty(a.name);
+      return { ok: true };
+    },
+    'ai.ping': function (a, who) {
+      need_(who, 'owner');
+      var r = gemini_([{ text: '只回傳 JSON：{"ok":true,"msg":"用一句繁體中文打招呼"}' }]);
+      return { model: r.model, reply: (r.data || {}).msg || '' };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');
