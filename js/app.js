@@ -10,6 +10,10 @@
   TH.sync.status();
   TH.sync.soon();
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('離線功能註冊失敗', e));
+    const hadCtrl = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    /* 新版離線程式裝好後自動重新整理一次，不用使用者手動關掉再開 */
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded) { reloaded = true; location.reload(); } });
+    navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch((e) => console.warn('離線功能註冊失敗', e));
   }
 })();

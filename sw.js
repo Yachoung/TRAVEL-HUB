@@ -1,6 +1,6 @@
 /* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
  * 每次改版要把 CACHE 的版本號加 1。 */
-const CACHE = 'travelhub-v5';
+const CACHE = 'travelhub-v6';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/core.js', 'js/app.js',
@@ -8,7 +8,7 @@ const SHELL = [
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
