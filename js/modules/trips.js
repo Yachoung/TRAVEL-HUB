@@ -82,12 +82,16 @@
   /* 依階段顯示的內容。各模組完成後會接進來。 */
   function stageCards(t) {
     const s = t.data.stage || 'idea';
+    const id = t.id;
     const soon = (title, desc) => '<div class="card"><div class="title">' + title + '</div><div class="muted">' + desc + '</div><div class="small" style="margin-top:6px;color:var(--sub)">開發中</div></div>';
-    if (s === 'idea') return '<div class="card tap" onclick="TH.go(\'#/watch\')"><div class="title">✈️ 便宜機票</div><div class="muted">看機票雷達找到的特價，決定出發日期。</div></div>' + soon('探索目的地', '從口袋名單找這個地區的收藏。');
-    if (s === 'plan') return soon('行程規劃', '拖拉排日程、路順、交通時間、每日步數檢查。') + soon('伴手禮清單', '順路可以買的店會自動列出。');
-    if (s === 'book') return soon('票券檢查表', '機票、住宿、交通、門票、eSIM、入境資料，哪些已完成。') + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
-    if (s === 'travel') return soon('今天', '今天的行程、下一段交通、票券離線開啟。') + soon('記帳', '拍照記帳、分帳。');
-    return soon('回顧', '封存、照片整理、計畫和實際比對。');
+    const go = (title, desc, hash, main) => '<div class="card tap' + (main ? ' main' : '') + '" onclick="TH.go(\'' + hash + '\')"><div class="title">' + title + '</div><div class="muted">' + desc + '</div></div>';
+    const guide = go('🧭 引導規劃', '選區域 → 挑景點 → 住宿 → 自動產生每天的草稿行程（含時間、步數）。', '#/plan/' + id + '/wizard', true);
+    const board = go('📅 行程草稿', '每天的站點、時間、步數，可以調順序、停留時間、換天。', '#/plan/' + id);
+    if (s === 'idea') return guide + go('✈️ 便宜機票', '看機票雷達找到的特價，決定出發日期。', '#/watch') + go('📌 探索目的地', '城市景點庫和你的口袋名單。', '#/explore');
+    if (s === 'plan') return board + guide + soon('伴手禮清單', '順路可以買的店會自動列出。');
+    if (s === 'book') return board + soon('票券檢查表', '機票、住宿、交通、門票、eSIM、入境資料，哪些已完成。') + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
+    if (s === 'travel') return board + soon('今天', '今天的行程、下一段交通、票券離線開啟。') + soon('記帳', '拍照記帳、分帳。');
+    return board + soon('回顧', '封存、照片整理、計畫和實際比對。');
   }
 
   async function detail(view, id) {

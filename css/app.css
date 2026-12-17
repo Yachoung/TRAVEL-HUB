@@ -96,3 +96,18 @@ label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px
 .bar b{position:absolute;top:-4px;width:14px;height:14px;border-radius:7px;border:2px solid #fff;background:var(--ink)}
 .bar b.lo{background:var(--accent)}
 .opt{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);text-decoration:none;color:inherit}
+
+.card.main{border:2px solid var(--accent)}
+.wsteps{display:flex;gap:6px;margin-bottom:12px;font-size:12px;overflow-x:auto}
+.wsteps span{flex:none;padding:4px 10px;border-radius:99px;background:#ece8df;color:var(--sub)}
+.wsteps span.cur{background:var(--accent);color:#fff;font-weight:700}.wsteps span.done{background:#dcfce7;color:var(--ok)}
+.card.pick{display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:10px 14px}
+.card.pick input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none}
+.list-item input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
+.wnav{display:flex;gap:8px;margin:14px 0}.wnav .btn{flex:1}
+.meter{height:8px;border-radius:4px;background:#ece8df;margin:8px 0;overflow:hidden}.meter i{display:block;height:100%}
+.leg{margin:-4px 6px 6px}
+.card.stop .col{display:flex;flex-direction:column;gap:4px}
+.card.stop select{margin-left:auto;font-size:14px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:#fff}
+.bad{color:var(--bad)}
+.btnlike{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:9px 12px;margin-top:6px;font-size:14px;cursor:pointer}
