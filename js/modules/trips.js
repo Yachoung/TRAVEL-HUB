@@ -83,7 +83,7 @@
   function stageCards(t) {
     const s = t.data.stage || 'idea';
     const soon = (title, desc) => '<div class="card"><div class="title">' + title + '</div><div class="muted">' + desc + '</div><div class="small" style="margin-top:6px;color:var(--sub)">開發中</div></div>';
-    if (s === 'idea') return soon('探索目的地', '從口袋名單找這個地區的收藏，開啟機票追蹤。');
+    if (s === 'idea') return '<div class="card tap" onclick="TH.go(\'#/watch\')"><div class="title">✈️ 便宜機票</div><div class="muted">看機票雷達找到的特價，決定出發日期。</div></div>' + soon('探索目的地', '從口袋名單找這個地區的收藏。');
     if (s === 'plan') return soon('行程規劃', '拖拉排日程、路順、交通時間、每日步數檢查。') + soon('伴手禮清單', '順路可以買的店會自動列出。');
     if (s === 'book') return soon('票券檢查表', '機票、住宿、交通、門票、eSIM、入境資料，哪些已完成。') + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
     if (s === 'travel') return soon('今天', '今天的行程、下一段交通、票券離線開啟。') + soon('記帳', '拍照記帳、分帳。');

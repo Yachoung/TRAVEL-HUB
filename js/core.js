@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.1.1';
+  TH.VERSION = '0.1.2';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -61,8 +61,7 @@
   };
 
   /* ---------- 設定（存在手機） ---------- */
-  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, hotelYears: 5,
-    radarUrl: 'https://script.google.com/macros/s/AKfycbxXn49R3s4hWBwK_2gRqu0UA1O5USyzWYuhxKHZL81cxYiTrEGiGDcyXDp3g84CTtnIeA/exec' };
+  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, hotelYears: 5, radarUrl: '' };
   TH.settings = {
     async all() { return Object.assign({}, TH.DEFAULTS, await TH.meta.get('settings', {})); },
     async get(k) { return (await this.all())[k]; },

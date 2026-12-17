@@ -13,6 +13,7 @@
         '<label class="f"><span>我的名字</span><input type="text" id="s_name" value="' + esc(s.myName) + '"></label>' +
         '<div class="grid2"><label class="f"><span>每日步數上限（預設）</span><input type="number" id="s_steps" inputmode="numeric" step="500" value="' + esc(s.stepLimit) + '"></label>' +
         '<label class="f"><span>住宿開業或翻新（幾年內）</span><input type="number" id="s_years" inputmode="numeric" value="' + esc(s.hotelYears) + '"></label></div>' +
+        '<label class="f"><span>機票雷達網址</span><input type="url" id="s_radar" value="' + esc(s.radarUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
         '<button class="btn" id="s_save">儲存</button></div>' +
         '<h2>雲端同步</h2><div class="card">' +
         '<p class="muted small" style="margin-top:0">沒設定時，資料只存在這支手機。設定後端後，資料會同步到你的 Google 試算表，其他成員也看得到。</p>' +
@@ -23,7 +24,7 @@
         '<div style="margin-top:10px"><button class="btn sec small" id="s_export">匯出備份檔</button></div></div>' +
         '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
       TH.$('#s_save', view).onclick = async () => {
-        await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5 });
+        await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5, radarUrl: TH.$('#s_radar', view).value.trim() });
         TH.toast('已儲存');
       };
       TH.$('#s_conn', view).onclick = async () => {
