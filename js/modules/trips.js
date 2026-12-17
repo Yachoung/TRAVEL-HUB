@@ -24,15 +24,21 @@
       view.innerHTML = '<div class="empty"><div class="big">🧳</div><p>還沒有旅程</p><p class="muted">先建立一趟，之後機票、住宿、行程、照片都會放在這裡。</p></div>';
     } else {
       trips.sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
-      view.innerHTML = '<h2>我的旅程</h2>' + trips.map((t) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const past = (t) => t.data.stage === 'review' || (t.data.end && t.data.end < today);
+      const cardOf = (t) => {
         const d = t.data;
         return '<div class="card tap" data-id="' + esc(t.id) + '"><div class="row"><div class="grow">' +
           '<div class="title">' + esc(d.name) + '</div>' +
           '<div class="muted">' + esc([d.country, d.city].filter(Boolean).join('・')) +
           (d.start ? '　' + esc(d.start) + (d.end ? ' – ' + esc(d.end.slice(5)) : '') : '') + '</div>' +
           '<div class="small" style="margin-top:4px;color:var(--accent)">' + esc(countdown(d)) + '</div>' +
+          (d.appUrl ? '<span class="tag">📱 有旅行 App</span>' : '') +
           '</div><span class="stage">' + esc(stageName(d.stage)) + '</span></div></div>';
-      }).join('');
+      };
+      const up = trips.filter((t) => !past(t)), old = trips.filter(past).reverse();
+      view.innerHTML = (up.length ? '<h2>接下來的旅程</h2>' + up.map(cardOf).join('') : '') +
+        (old.length ? '<h2>過往旅程・回憶</h2>' + old.map(cardOf).join('') : '');
       view.querySelectorAll('[data-id]').forEach((c) => (c.onclick = () => TH.go('#/trips/' + c.dataset.id)));
     }
     view.insertAdjacentHTML('beforeend', '<button class="btn fab" id="newTrip">＋ 新旅程</button>');
@@ -48,6 +54,7 @@
       '<label class="f"><span>城市（可多個，用頓號）</span><input type="text" id="f_city" value="' + esc(d.city || '') + '" placeholder="札幌、小樽"></label></div>' +
       '<div class="grid2"><label class="f"><span>出發</span><input type="date" id="f_start" value="' + esc(d.start || '') + '"></label>' +
       '<label class="f"><span>回國</span><input type="date" id="f_end" value="' + esc(d.end || '') + '"></label></div>' +
+      '<label class="f"><span>這趟的旅行 App 網址（行程、相簿，可空白）</span><input type="url" id="f_app" value="' + esc(d.appUrl || '') + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
       '<label class="f"><span>階段</span><select id="f_stage">' +
       STAGES.map((s) => '<option value="' + s[0] + '"' + (s[0] === d.stage ? ' selected' : '') + '>' + s[1] + '</option>').join('') +
       '</select></label>' +
@@ -59,6 +66,7 @@
           const data = Object.assign({}, d, {
             name, country: TH.$('#f_country', card).value.trim(), city: TH.$('#f_city', card).value.trim(),
             start: TH.$('#f_start', card).value, end: TH.$('#f_end', card).value, stage: TH.$('#f_stage', card).value,
+            appUrl: TH.$('#f_app', card).value.trim(),
           });
           const saved = await TH.docs.save('trip', data, { id: doc && doc.id });
           if (!doc) {
@@ -95,6 +103,8 @@
       '<button class="btn sec small" id="edit">修改</button></div>' +
       '<div class="steps">' + STAGES.map((s, i) => '<i class="' + (i <= idx ? 'on' : '') + '"></i>').join('') + '</div>' +
       '<div class="row small muted" style="justify-content:space-between">' + STAGES.map((s, i) => '<span style="' + (i === idx ? 'color:var(--accent);font-weight:700' : '') + '">' + s[1] + '</span>').join('') + '</div></div>' +
+      (d.appUrl ? '<div class="card"><div class="title">📱 這趟的旅行 App</div><div class="muted">行程、票券、記帳、相簿都在裡面。</div>' +
+        '<div style="margin-top:10px"><a class="btn small" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">打開旅行 App</a></div></div>' : '') +
       '<h2>' + esc(stageName(d.stage)) + '：現在要做的事</h2>' + stageCards(t) +
       '<h2>成員</h2><div class="card">' + (members.map((m) =>
         '<div class="list-item"><div class="grow"><b>' + esc(m.data.name) + '</b>' + (m.data.virtual ? ' <span class="tag">虛擬成員</span>' : '') +
