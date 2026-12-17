@@ -3,7 +3,7 @@
   'use strict';
   document.getElementById('tabs').innerHTML = TH.modules.filter((m) => m.tab).map((m) =>
     '<a href="#/' + m.id + '" data-id="' + m.id + '"><span class="ic" aria-hidden="true">' + m.icon + '</span>' + TH.esc(m.tab) + '</a>').join('');
-  addEventListener('hashchange', TH.render);
+  addEventListener('hashchange', () => { if (!document.getElementById('sheet').hidden) TH.sheet.close(); TH.render(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('sheet').hidden) TH.sheet.dismiss(); });
   document.getElementById('share').onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
   TH.render();

@@ -13,12 +13,25 @@
 
   function segHTML() {
     return '<div class="seg"><button data-mode="mine" class="' + (mode === 'mine' ? 'cur' : '') + '">我的收藏</button>' +
-      '<button data-mode="lib" class="' + (mode === 'lib' ? 'cur' : '') + '">城市景點庫</button></div>';
+      '<button data-mode="lib" class="' + (mode === 'lib' ? 'cur' : '') + '">城市景點庫</button>' +
+      '<button data-mode="video" class="' + (mode === 'video' ? 'cur' : '') + '">影片重點</button></div>';
   }
   function bindSeg(view) {
-    view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { mode = b.dataset.mode; render(view); }));
+    view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => {
+      mode = b.dataset.mode;
+      if (mode === 'video') TH.go('#/explore/video'); else if (location.hash.startsWith('#/explore/video')) TH.go('#/explore'); else render(view);
+    }));
   }
-  function render(view) { return mode === 'lib' ? lib(view) : list(view); }
+  async function render(view, parts) {
+    parts = parts || [];
+    if (parts[0] === 'video') {
+      mode = 'video';
+      if (parts[1]) return TH.video.result(view, parts[1]);
+      await TH.video.home(view, segHTML()); return bindSeg(view);
+    }
+    if (mode === 'video') mode = 'mine';
+    return mode === 'lib' ? lib(view) : list(view);
+  }
 
   const stars = (pop) => (pop >= 20 ? '★★★' : pop >= 8 ? '★★' : '★');
   const imgUrl = (u) => (u ? String(u).replace(/^http:/, 'https:') + (String(u).includes('?') ? '&' : '?') + 'width=360' : '');
@@ -267,5 +280,5 @@
       });
   }
 
-  TH.register({ id: 'explore', title: '探索・口袋名單', tab: '探索', icon: '📌', render: (v) => render(v) });
+  TH.register({ id: 'explore', title: '探索・口袋名單', tab: '探索', icon: '📌', render: (v, parts) => render(v, parts) });
 })();

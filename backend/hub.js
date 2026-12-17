@@ -78,7 +78,8 @@ var HUB_EXPORT = (function () {
     'g.nearby': { per: 'month', max: 800 },     // Nearby Search 含評分（Enterprise 每月免費 1,000）
     'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
-    'serp': { per: 'day', max: 20 }             // SerpApi 確認價格（和機票雷達共用每月 250 次）
+    'serp': { per: 'day', max: 20 },            // SerpApi 確認價格（和機票雷達共用每月 250 次）
+    'ai': { per: 'day', max: 30 }               // Gemini 免費版影片分析（免費版每天可看 8 小時影片）
   };
   function use_(kind, n) {
     var L = LIMITS[kind], p = PropertiesService.getScriptProperties();
@@ -151,9 +152,69 @@ var HUB_EXPORT = (function () {
     };
   }
 
+
+  /* ---------- AI（Gemini 免費版）：YouTube 影片重點 ---------- */
+  var VIDEO_PROMPT = [
+    '你是旅遊規劃助理。請看這支旅遊影片（或下面的逐字稿），用繁體中文（台灣用語）整理成 JSON，不要輸出其他文字。',
+    '格式：{"summary":"3～5 句重點摘要","city":"影片主要城市","country":"國家",',
+    '"points":[{"t":"影片時間 mm:ss（逐字稿沒有就空白）","text":"一句重點"}],',
+    '"places":[{"name":"店名或景點的中文名稱","local":"當地語言原文名稱（日本就用日文，越精確越好，含分店名）","city":"所在城市或區域",',
+    '"type":"餐廳｜咖啡甜點｜景點｜購物｜百貨｜伴手禮｜住宿｜其他 選一","why":"影片推薦的理由，一句話","items":"推薦品項或必點（沒有就空白）",',
+    '"tips":"注意事項：排隊、預約、只收現金、公休、季節限定、價格等（沒有就空白）","t":"出現的影片時間 mm:ss"}],',
+    '"souvenirs":[{"name":"伴手禮或必買商品","where":"在哪裡買","price":"價格（有提到才寫）","note":"補充"}],',
+    '"transport":[{"text":"交通資訊：票券、班次、轉乘、搭車買票方式、交通卡","t":"影片時間"}]}',
+    '規則：只列影片裡真的有出現或介紹的地點，不要自己補充；同一家店只列一次；地點名稱要能在 Google 地圖搜尋到。points 最多 12 條，places 最多 25 個。'
+  ].join('\n');
+
+  function gemini_(parts) {
+    var key = key_('GEMINI_KEY'), p = PropertiesService.getScriptProperties();
+    var models = (p.getProperty('GEMINI_MODEL') || 'gemini-flash-latest,gemini-2.5-flash').split(',');
+    var last = '';
+    for (var i = 0; i < models.length; i++) {
+      var m = models[i].trim();
+      var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }],
+          generationConfig: { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW' } })
+      });
+      var code = res.getResponseCode(), j = JSON.parse(res.getContentText() || '{}');
+      if (code === 200) {
+        var txt = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+        txt = txt.map(function (x) { return x.text || ''; }).join('');
+        try { return { model: m, data: JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim()) }; }
+        catch (e) { last = 'AI 回傳的格式不對'; continue; }
+      }
+      last = (j.error && j.error.message) || ('HTTP ' + code);
+      if (code !== 404 && code !== 400) break;   // 額度、權限問題不用換模型
+    }
+    throw new Error('AI 分析失敗：' + last);
+  }
+  function ytId_(url) {
+    var m = String(url || '').match(/(?:youtu\.be\/|v=|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/);
+    return m ? m[1] : '';
+  }
+  /** 一次對很多地點做 Google 文字搜尋（同時送出），每個回最多 3 個候選 */
+  function matchMany_(list, hint) {
+    if (!list.length) return [];
+    use_('g.text', list.length);
+    var key = key_('GOOGLE_MAPS_KEY');
+    var reqs = list.map(function (pl) {
+      return { url: 'https://places.googleapis.com/v1/places:searchText', method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
+        payload: JSON.stringify({ textQuery: [pl.local || pl.name, pl.city || hint || ''].join(' ').trim(), languageCode: 'zh-TW', maxResultCount: 3 }) };
+    });
+    return UrlFetchApp.fetchAll(reqs).map(function (r) {
+      var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
+      return (j.places || []).map(function (x) {
+        return { gid: x.id, gname: (x.displayName || {}).text || '', addr: x.formattedAddress || '', lat: x.location ? x.location.latitude : null,
+          lng: x.location ? x.location.longitude : null, gtype: (x.primaryTypeDisplayName || {}).text || '', status: x.businessStatus || '', maps: x.googleMapsUri || '' };
+      });
+    });
+  }
+
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 4 }; },
+    'ping': function () { return { pong: true, version: 5 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -310,6 +371,36 @@ var HUB_EXPORT = (function () {
       });
       sellers.sort(function (x, y) { return (x.price || 9e9) - (y.price || 9e9); });
       return { rets: rets.slice(0, 6), chosen: bt, sellers: sellers, gfUrl: (j3.search_metadata || {}).google_flights_url || '', usage: usage_().serp };
+    },
+
+    /* ---------- YouTube 影片重點 → 口袋名單 ---------- */
+    'video.analyze': function (a, who) {
+      need_(who, 'editor');
+      var vid = ytId_(a.url), transcript = String(a.transcript || '').trim();
+      if (!vid && !transcript) throw new Error('看不懂這個網址，請貼 YouTube 影片網址');
+      var meta = { vid: vid, url: vid ? 'https://www.youtube.com/watch?v=' + vid : String(a.url || ''), title: '', channel: '', thumb: vid ? 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg' : '' };
+      if (vid) {
+        try {
+          var o = JSON.parse(UrlFetchApp.fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent(meta.url), { muteHttpExceptions: true }).getContentText());
+          meta.title = o.title || ''; meta.channel = o.author_name || '';
+        } catch (e) {}
+      }
+      use_('ai');
+      var hint = String(a.hint || '').trim();
+      var prompt = VIDEO_PROMPT + (hint ? '\n提示：影片地點在「' + hint + '」附近。' : '') + (meta.title ? '\n影片標題：' + meta.title : '');
+      var parts = transcript ? [{ text: prompt + '\n\n逐字稿：\n' + transcript.slice(0, 60000) }] : [{ fileData: { fileUri: meta.url, mimeType: 'video/*' } }, { text: prompt }];
+      var ai = gemini_(parts), d = ai.data || {};
+      var places = (d.places || []).slice(0, 25);
+      var cands = [];
+      try { cands = matchMany_(places, hint || d.city); } catch (e) { d.matchError = e.message; }
+      places.forEach(function (pl, i) { pl.cands = cands[i] || []; });
+      return { meta: meta, model: ai.model, summary: d.summary || '', city: d.city || '', country: d.country || '', points: d.points || [],
+        places: places, souvenirs: d.souvenirs || [], transport: d.transport || [], matchError: d.matchError || '', usage: usage_() };
+    },
+    /** 自己換關鍵字重新找 Google 地點 */
+    'places.search': function (a, who) {
+      need_(who, 'viewer');
+      return { cands: matchMany_([{ name: a.q, city: a.city || '' }], '')[0] || [] };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');
