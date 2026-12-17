@@ -1,0 +1,24 @@
+/* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
+ * 每次改版要把 CACHE 的版本號加 1。 */
+const CACHE = 'travelhub-v1';
+const SHELL = [
+  './', 'index.html', 'css/app.css', 'manifest.webmanifest',
+  'js/core.js', 'js/app.js',
+  'js/modules/trips.js', 'js/modules/explore.js', 'js/modules/watch.js', 'js/modules/album.js', 'js/modules/me.js',
+  'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
+];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return; // 後端接口、外部網站不處理
+  e.respondWith(caches.open(CACHE).then(async (c) => {
+    const hit = await c.match(e.request, { ignoreSearch: true });
+    const net = fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
+    return hit || net;
+  }));
+});

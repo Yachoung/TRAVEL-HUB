@@ -1,0 +1,42 @@
+/* 模組：我（設定、同步、備份） */
+(function () {
+  'use strict';
+  const { esc } = TH;
+  TH.register({
+    id: 'me', title: '我・設定', tab: '我', icon: '⚙️',
+    async render(view) {
+      const s = await TH.settings.all();
+      const all = await TH.docs.all();
+      const dirty = all.filter((d) => d.dirty).length;
+      view.innerHTML =
+        '<h2>我的設定</h2><div class="card">' +
+        '<label class="f"><span>我的名字</span><input type="text" id="s_name" value="' + esc(s.myName) + '"></label>' +
+        '<div class="grid2"><label class="f"><span>每日步數上限（預設）</span><input type="number" id="s_steps" inputmode="numeric" step="500" value="' + esc(s.stepLimit) + '"></label>' +
+        '<label class="f"><span>住宿開業或翻新（幾年內）</span><input type="number" id="s_years" inputmode="numeric" value="' + esc(s.hotelYears) + '"></label></div>' +
+        '<button class="btn" id="s_save">儲存</button></div>' +
+        '<h2>雲端同步</h2><div class="card">' +
+        '<p class="muted small" style="margin-top:0">沒設定時，資料只存在這支手機。設定後端後，資料會同步到你的 Google 試算表，其他成員也看得到。</p>' +
+        '<label class="f"><span>後端網址</span><input type="url" id="s_url" value="' + esc(s.backendUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
+        '<label class="f"><span>通行權杖</span><input type="text" id="s_tok" value="' + esc(s.token) + '" autocomplete="off"></label>' +
+        '<div class="row"><button class="btn" id="s_conn">儲存並同步</button><span class="muted small">' + (dirty ? dirty + ' 筆還沒上傳' : '') + '</span></div></div>' +
+        '<h2>備份</h2><div class="card"><div class="kv"><span>手機裡的資料</span><b>' + all.filter((d) => !d.deleted).length + ' 筆</b></div>' +
+        '<div style="margin-top:10px"><button class="btn sec small" id="s_export">匯出備份檔</button></div></div>' +
+        '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
+      TH.$('#s_save', view).onclick = async () => {
+        await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5 });
+        TH.toast('已儲存');
+      };
+      TH.$('#s_conn', view).onclick = async () => {
+        await TH.settings.set({ backendUrl: TH.$('#s_url', view).value.trim(), token: TH.$('#s_tok', view).value.trim() });
+        TH.sync.status();
+        try { const r = await TH.sync.run(); TH.toast(r.skipped ? '已儲存（目前離線或沒有網址）' : '同步完成：上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); }
+        catch (e) { TH.toast('同步失敗：' + e.message, 4000); }
+        TH.render();
+      };
+      TH.$('#s_export', view).onclick = () => {
+        const blob = new Blob([JSON.stringify({ app: 'TRAVEL-HUB', version: TH.VERSION, exported: new Date().toISOString(), docs: all }, null, 1)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'travel-hub-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+      };
+    },
+  });
+})();

@@ -1,0 +1,244 @@
+/* 旅遊整合 TRAVEL-HUB 核心（所有模組共用）
+ * 規格見專案文件「地基規格」。
+ * - 資料文件：{id, kind, trip, owner, v, updated, deleted, schema, data}
+ * - 先存在手機（IndexedDB），有設定後端時再同步。
+ * - 模組只透過 TH.docs / TH.api / TH.events 溝通。
+ */
+(function () {
+  'use strict';
+  const TH = (window.TH = {});
+  TH.VERSION = '0.1.0';
+
+  /* ---------- 小工具 ---------- */
+  TH.$ = (sel, el) => (el || document).querySelector(sel);
+  TH.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  TH.now = () => Date.now();
+  TH.toast = function (msg, ms) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms || 2200);
+  };
+
+  /* ---------- 編號：前綴＋ULID（依時間排序、全球唯一） ---------- */
+  const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  function ulid() {
+    let t = Date.now(), ts = '';
+    for (let i = 0; i < 10; i++) { ts = B32[t % 32] + ts; t = Math.floor(t / 32); }
+    const r = new Uint8Array(16); crypto.getRandomValues(r);
+    let rnd = ''; for (let i = 0; i < 16; i++) rnd += B32[r[i] % 32];
+    return ts + rnd;
+  }
+  TH.PREFIX = { trip: 'trp', member: 'mem', place: 'plc', source: 'src', souvenir: 'svn', stop: 'stp',
+    booking: 'bkg', watch: 'wch', expense: 'exp', photo: 'pho', event: 'evt' };
+  TH.newId = (kind) => (TH.PREFIX[kind] || kind.slice(0, 3)) + '_' + ulid();
+
+  /* ---------- 手機本機資料庫（IndexedDB） ---------- */
+  let dbp;
+  function db() {
+    if (!dbp) dbp = new Promise((ok, no) => {
+      const r = indexedDB.open('travelhub', 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        const s = d.createObjectStore('docs', { keyPath: 'id' });
+        s.createIndex('kind', 'kind'); s.createIndex('trip', 'trip'); s.createIndex('dirty', 'dirty');
+        d.createObjectStore('meta');
+      };
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    });
+    return dbp;
+  }
+  function tx(store, mode, fn) {
+    return db().then((d) => new Promise((ok, no) => {
+      const t = d.transaction(store, mode), s = t.objectStore(store);
+      let out; const req = fn(s);
+      if (req) req.onsuccess = () => { out = req.result; };
+      t.oncomplete = () => ok(out); t.onerror = () => no(t.error);
+    }));
+  }
+  TH.meta = {
+    get: (k, def) => tx('meta', 'readonly', (s) => s.get(k)).then((v) => (v === undefined ? def : v)),
+    set: (k, v) => tx('meta', 'readwrite', (s) => s.put(v, k)),
+  };
+
+  /* ---------- 設定（存在手機） ---------- */
+  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, hotelYears: 5,
+    radarUrl: 'https://script.google.com/macros/s/AKfycbxXn49R3s4hWBwK_2gRqu0UA1O5USyzWYuhxKHZL81cxYiTrEGiGDcyXDp3g84CTtnIeA/exec' };
+  TH.settings = {
+    async all() { return Object.assign({}, TH.DEFAULTS, await TH.meta.get('settings', {})); },
+    async get(k) { return (await this.all())[k]; },
+    async set(patch) { const cur = await TH.meta.get('settings', {}); await TH.meta.set('settings', Object.assign(cur, patch)); },
+  };
+
+  /* ---------- 資料文件 ---------- */
+  TH.docs = {
+    get: (id) => tx('docs', 'readonly', (s) => s.get(id)),
+    async list(kind, opt) {
+      opt = opt || {};
+      const all = await tx('docs', 'readonly', (s) => s.index('kind').getAll(kind));
+      return all.filter((d) => !d.deleted && (opt.trip === undefined || d.trip === opt.trip))
+        .sort((a, b) => (opt.asc ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id)));
+    },
+    /** 新增或修改。data 會整份取代；回傳存好的文件 */
+    async save(kind, data, opt) {
+      opt = opt || {};
+      const id = opt.id || TH.newId(kind);
+      const old = await this.get(id);
+      const me = await TH.settings.get('myName');
+      const doc = {
+        id, kind, trip: opt.trip !== undefined ? opt.trip : old ? old.trip : null,
+        owner: old ? old.owner : me || null,
+        v: old ? old.v + 1 : 1, updated: TH.now(), deleted: false, schema: 1,
+        data, dirty: 1,
+      };
+      await tx('docs', 'readwrite', (s) => s.put(doc));
+      TH.events.local(kind + (old ? '.changed' : '.added'), doc);
+      TH.sync.soon();
+      return doc;
+    },
+    async remove(id) {
+      const old = await this.get(id); if (!old) return;
+      old.deleted = true; old.v += 1; old.updated = TH.now(); old.dirty = 1;
+      await tx('docs', 'readwrite', (s) => s.put(old));
+      TH.events.local(old.kind + '.removed', old);
+      TH.sync.soon();
+    },
+    /** 從後端收到的文件（不標記 dirty） */
+    putRemote: (doc) => tx('docs', 'readwrite', (s) => s.put(Object.assign({}, doc, { dirty: 0 }))),
+    dirty: () => tx('docs', 'readonly', (s) => s.index('dirty').getAll(1)),
+    all: () => tx('docs', 'readonly', (s) => s.getAll()),
+  };
+
+  /* ---------- 事件：畫面內即時通知＋寫成 event 文件給其他模組 ---------- */
+  const handlers = {};
+  TH.events = {
+    on(type, fn) { (handlers[type] = handlers[type] || []).push(fn); },
+    local(type, payload) {
+      (handlers[type] || []).concat(handlers['*'] || []).forEach((fn) => { try { fn(payload, type); } catch (e) { console.error(e); } });
+    },
+    /** 需要其他模組（包含後端排程）處理的事件 */
+    emit(type, ref, payload, trip) {
+      TH.events.local(type, { ref, payload });
+      return TH.docs.save('event', { type, ref, payload: payload || null, handledBy: [] }, { trip: trip || null });
+    },
+  };
+
+  /* ---------- 接口：/api/<模組>.<動作> ---------- */
+  TH.api = async function (name, args) {
+    const s = await TH.settings.all();
+    if (!s.backendUrl) throw new Error('尚未設定後端');
+    const res = await fetch(s.backendUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 用 text/plain 避免 CORS 預檢（Apps Script 不支援）
+      body: JSON.stringify({ api: name, args: args || {}, token: s.token }),
+    });
+    const j = await res.json();
+    if (!j.ok) throw new Error(j.error || '後端錯誤');
+    return j.data;
+  };
+
+  /* ---------- 同步 ---------- */
+  let syncTimer, syncing = false;
+  TH.sync = {
+    soon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => TH.sync.run().catch(() => {}), 1500); },
+    async run() {
+      const s = await TH.settings.all();
+      if (!s.backendUrl || !navigator.onLine || syncing) return { skipped: true };
+      syncing = true; TH.sync.status('同步中');
+      try {
+        const dirty = await TH.docs.dirty();
+        let conflicts = [];
+        if (dirty.length) {
+          const send = dirty.map((d) => { const c = Object.assign({}, d); delete c.dirty; return c; });
+          const r = await TH.api('sync.push', { docs: send });
+          for (const d of dirty) if (!(r.conflicts || []).includes(d.id)) await TH.docs.putRemote(d);
+          conflicts = r.conflicts || [];
+        }
+        const since = await TH.meta.get('lastPull', 0);
+        const p = await TH.api('sync.pull', { since });
+        for (const d of p.docs || []) {
+          const mine = await TH.docs.get(d.id);
+          if (!mine || !mine.dirty || conflicts.includes(d.id)) await TH.docs.putRemote(d); // 衝突時以雲端為準，避免覆蓋別人
+        }
+        await TH.meta.set('lastPull', p.serverTime);
+        if (conflicts.length) TH.toast('有 ' + conflicts.length + ' 筆被別人改過，已改用雲端版本');
+        if ((p.docs || []).length) TH.events.local('sync.pulled', p.docs);
+        TH.sync.status('已同步');
+        return { pushed: dirty.length, pulled: (p.docs || []).length };
+      } catch (e) {
+        TH.sync.status('同步失敗'); throw e;
+      } finally { syncing = false; }
+    },
+    async status(txt) {
+      const el = document.getElementById('net'); if (!el) return;
+      const s = await TH.settings.all();
+      if (!navigator.onLine) { el.textContent = '離線'; el.className = 'pill warn'; return; }
+      if (!s.backendUrl) { el.textContent = '只存在手機'; el.className = 'pill'; return; }
+      el.textContent = txt || '已連線'; el.className = 'pill ' + (txt === '同步失敗' ? 'warn' : 'on');
+    },
+  };
+  addEventListener('online', () => { TH.sync.status(); TH.sync.soon(); });
+  addEventListener('offline', () => TH.sync.status());
+
+  /* ---------- 模組註冊與畫面切換 ---------- */
+  TH.modules = [];
+  TH.register = (m) => TH.modules.push(m);
+  TH.go = (hash) => { if (location.hash === hash) TH.render(); else location.hash = hash; };
+  TH.setTitle = (t, back) => {
+    document.getElementById('title').textContent = t;
+    const b = document.getElementById('back');
+    b.hidden = !back; b.onclick = back ? () => TH.go(back) : null;
+  };
+  TH.render = async function () {
+    const parts = (location.hash.replace(/^#\/?/, '') || 'trips').split('/').map(decodeURIComponent);
+    const m = TH.modules.find((x) => x.id === parts[0]) || TH.modules[0];
+    document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('cur', a.dataset.id === m.id));
+    const view = document.getElementById('view');
+    TH.setTitle(m.title, null);
+    try { await m.render(view, parts.slice(1)); } catch (e) { console.error(e); view.innerHTML = '<div class="empty">畫面出錯：' + TH.esc(e.message) + '</div>'; }
+    view.focus({ preventScroll: true });
+  };
+
+  /* ---------- 底部面板（表單用） ---------- */
+  TH.sheet = {
+    open(html, onMount) {
+      const sh = document.getElementById('sheet'), card = sh.firstElementChild;
+      card.innerHTML = html; sh.hidden = false;
+      sh.onclick = (e) => { if (e.target === sh) TH.sheet.close(); };
+      if (onMount) onMount(card);
+      return card;
+    },
+    close() { document.getElementById('sheet').hidden = true; },
+  };
+
+  /* ---------- 圖片壓縮（截圖存手機用） ---------- */
+  TH.shrinkImage = (file, max) => new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, (max || 1280) / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.onerror = no; img.src = url;
+  });
+
+  /* ---------- 檔案位址：drive:<編號>、nas:<路徑> 轉成真正網址（搬到 NAS 時只改這裡） ---------- */
+  TH.fileUrl = function (ref) {
+    if (!ref) return '';
+    if (ref.startsWith('drive:')) return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(ref.slice(6)) + '=w1200';
+    if (ref.startsWith('nas:')) return ref.slice(4); // 之後改成 NAS 網址
+    return ref; // data: 或一般網址
+  };
+
+  /* ---------- 快速搜尋清單（自己看、自己截圖，不用別人的圖） ---------- */
+  TH.quickSearch = function (name, extra) {
+    const q = encodeURIComponent([name, extra].filter(Boolean).join(' '));
+    return [
+      ['Google 圖片', 'https://www.google.com/search?tbm=isch&q=' + q],
+      ['Google 地圖', 'https://www.google.com/maps/search/?api=1&query=' + q],
+      ['YouTube', 'https://www.youtube.com/results?search_query=' + q],
+      ['Instagram', 'https://www.instagram.com/explore/search/keyword/?q=' + q],
+      ['Threads', 'https://www.threads.com/search?q=' + q],
+    ];
+  };
+})();
