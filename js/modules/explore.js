@@ -65,7 +65,8 @@
       '<div class="row" style="margin-top:8px;flex-wrap:wrap">' +
       '<button class="btn small" data-want="' + esc(p.id) + '">' + (p.status === '想去' ? '已想去' : '想去') + '</button>' +
       '<button class="btn sec small" data-no="' + esc(p.id) + '">' + (p.status === '不去' ? '取消不去' : '不去') + '</button>' +
-      '<a class="btn sec small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((p.ja || p.name) + (p.lat ? ' ' : '')) + '">Google 地圖・評論</a>' +
+      '<button class="btn sec small" data-gp="' + esc(p.id) + '">⭐ Google 評分</button>' +
+      '<a class="btn sec small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((p.ja || p.name) + (p.lat ? ' ' : '')) + '">Google 地圖</a>' +
       (p.wiki ? '<a class="btn sec small" target="_blank" rel="noopener" href="' + esc(p.wiki) + '">維基百科</a>' : '') + '</div></div>';
   }
 
@@ -95,6 +96,10 @@
         }
       } catch (e) { TH.toast('失敗：' + e.message); }
       lib(view);
+    }));
+    view.querySelectorAll('[data-gp]').forEach((b) => (b.onclick = () => {
+      const p = find(b.dataset.gp); if (!p) return;
+      TH.gplace(Object.assign({}, p, { wd: p.id }), (gid) => { p.gid = gid; });
     }));
     view.querySelectorAll('[data-no]').forEach((b) => (b.onclick = async () => {
       const p = find(b.dataset.no); if (!p) return;

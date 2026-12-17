@@ -235,6 +235,65 @@
     TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個、備選 ' + r.rest.length + ' 個');
   }
 
+
+  /* ---------- Google 評分、評論、營業時間（看的時候才查，不存） ---------- */
+  const STATUS = { OPERATIONAL: '✅ 營業中', CLOSED_TEMPORARILY: '⚠️ 暫停營業', CLOSED_PERMANENTLY: '❌ 已歇業' };
+  /** x: {name, ja, adm/area, lat, lng, wd, gid}；onGid(gid) 找到編號時呼叫（存回去） */
+  TH.gplace = async function (x, onGid) {
+    const card = TH.sheet.open('<h3>' + esc(x.name) + '</h3><div id="gp" class="muted">向 Google 查詢中…</div>');
+    const box = TH.$('#gp', card);
+    try {
+      let gid = x.gid;
+      if (!gid) {
+        const q = [x.ja || x.name, x.adm || x.area || ''].join(' ').trim();
+        gid = (await TH.api('places.matchGoogle', { q, lat: x.lat, lng: x.lng, wd: x.wd || '' })).gid;
+        if (!gid) { box.textContent = 'Google 上找不到這個地點。'; return; }
+        if (onGid) onGid(gid);
+      }
+      const g = await TH.api('places.google', { gid });
+      box.className = '';
+      box.innerHTML =
+        '<div class="row"><b class="grow" style="font-size:17px">' + esc(g.name) + '</b>' + (g.status ? '<span class="small">' + (STATUS[g.status] || esc(g.status)) + '</span>' : '') + '</div>' +
+        (g.rating ? '<div style="margin:4px 0"><span class="stars">★</span> <b>' + g.rating + '</b> <span class="muted small">（' + Number(g.count).toLocaleString() + ' 則評論）</span>' + (g.type ? '・<span class="small muted">' + esc(g.type) + '</span>' : '') + '</div>' : '') +
+        (g.summary ? '<p class="small">' + esc(g.summary) + '</p>' : '') +
+        (g.hours.length ? '<details><summary class="small">營業時間' + (g.openNow === true ? '（現在營業中）' : g.openNow === false ? '（現在休息中）' : '') + '</summary><div class="small">' + g.hours.map(esc).join('<br>') + '</div></details>' : '') +
+        (g.reviews.length ? '<h4 style="margin:12px 0 6px">評論</h4>' + g.reviews.map((r) => '<div class="card" style="padding:10px 12px"><div class="small"><span class="stars">' + '★'.repeat(r.rating || 0) + '</span> ' +
+          (r.authorUri ? '<a href="' + esc(r.authorUri) + '" target="_blank" rel="noopener">' + esc(r.author) + '</a>' : esc(r.author)) + '・' + esc(r.when) + '</div><div class="small" style="margin-top:4px;white-space:pre-wrap">' + esc(r.text) + '</div></div>').join('') : '') +
+        '<div class="qs" style="margin-top:8px">' + (g.maps ? '<a href="' + esc(g.maps) + '" target="_blank" rel="noopener">在 Google 地圖看全部評論</a>' : '') + (g.web ? '<a href="' + esc(g.web) + '" target="_blank" rel="noopener">官方網站</a>' : '') + '</div>' +
+        '<p class="small muted">資料來源：Google 地圖。評分和評論不會存進 App，每次打開都是最新的。</p>';
+    } catch (e) { box.textContent = '查詢失敗：' + e.message; }
+  };
+
+  /* ---------- 找附近的餐廳（插進某一天） ---------- */
+  async function findFood(tripId, day, anchor, list, after) {
+    const card = TH.sheet.open('<h3>' + esc(anchor.name) + ' 附近的餐廳</h3><div class="chips" id="ff_t">' +
+      [['restaurant', '餐廳'], ['ramen_restaurant', '拉麵'], ['sushi_restaurant', '壽司'], ['cafe', '咖啡'], ['bakery', '麵包甜點']].map((t, i) => '<button data-t="' + t[0] + '" class="' + (i ? '' : 'cur') + '">' + t[1] + '</button>').join('') +
+      '</div><div id="ff" class="muted">查詢中…</div>');
+    const run = async (type) => {
+      const box = TH.$('#ff', card); box.className = 'muted'; box.textContent = '查詢中…';
+      try {
+        const r = await TH.api('places.nearby', { lat: anchor.lat, lng: anchor.lng, radius: 800, types: [type], max: 15 });
+        box.className = '';
+        box.innerHTML = (r.places.length ? r.places.map((p, i) => '<div class="card" style="padding:10px 12px"><div class="row"><div class="grow"><b>' + esc(p.name) + '</b><br><span class="small muted">' +
+          (p.rating ? '★ ' + p.rating + '（' + Number(p.count).toLocaleString() + '）' : '沒有評分') + (p.type ? '・' + esc(p.type) : '') + (p.lat != null ? '・' + Math.round(km(anchor, p) * 1000) + ' 公尺' : '') + '</span></div>' +
+          '<div class="col"><button class="btn small" data-add="' + i + '">加入</button><button class="btn sec small" data-info="' + i + '">評論</button></div></div></div>').join('')
+          : '<p>附近 800 公尺內沒有找到。</p>') + '<p class="small muted">資料來源：Google 地圖，依評分和評論數排序。</p>';
+        box.querySelectorAll('[data-add]').forEach((b) => (b.onclick = async () => {
+          const p = r.places[+b.dataset.add];
+          const after_ = list.findIndex((s) => s.id === after);
+          const arr = list.slice();
+          const doc = await TH.docs.save('stop', { name: p.name, cat: '餐廳', lat: p.lat, lng: p.lng, stay: 60, gid: p.gid, day, order: 0, source: 'google' }, { trip: tripId });
+          arr.splice(after_ + 1, 0, doc);
+          for (let k = 0; k < arr.length; k++) await TH.docs.save('stop', Object.assign({}, arr[k].data, { order: k + 1 }), { id: arr[k].id, trip: tripId });
+          TH.sheet.close(); TH.toast('已加入'); TH.render();
+        }));
+        box.querySelectorAll('[data-info]').forEach((b) => (b.onclick = () => TH.gplace(Object.assign({}, r.places[+b.dataset.info]))));
+      } catch (e) { box.textContent = '查詢失敗：' + e.message; }
+    };
+    card.querySelectorAll('[data-t]').forEach((b) => (b.onclick = () => { card.querySelectorAll('[data-t]').forEach((x) => x.classList.toggle('cur', x === b)); run(b.dataset.t); }));
+    run('restaurant');
+  }
+
   /* ---------- 行程草稿畫面 ---------- */
   const curDay = {};
 
@@ -279,7 +338,9 @@
           '<div class="title">' + esc(x.name) + '</div><div class="small muted">' + esc(x.cat) + (x.ja && x.ja !== x.name ? '・' + esc(x.ja) : '') + '</div></div>' +
           '<div class="col"><button class="btn sec small" data-up="' + s.id + '"' + (i ? '' : ' disabled') + '>↑</button><button class="btn sec small" data-dn="' + s.id + '"' + (i < list.length - 1 ? '' : ' disabled') + '>↓</button></div></div>' +
           '<div class="row small" style="margin-top:6px;flex-wrap:wrap">停留 <button class="btn sec small" data-st="' + s.id + '" data-v="-15">−</button><b>' + x.stay + ' 分</b><button class="btn sec small" data-st="' + s.id + '" data-v="15">＋</button>' +
-          '<select data-mv="' + s.id + '"><option value="">移到…</option>' + Array.from({ length: n }, (_, k) => k + 1).filter((k) => k !== day).map((k) => '<option value="' + k + '">' + dateOf(d, k) + '</option>').join('') + '<option value="0">備選</option></select></div></div>';
+          '<select data-mv="' + s.id + '"><option value="">移到…</option>' + Array.from({ length: n }, (_, k) => k + 1).filter((k) => k !== day).map((k) => '<option value="' + k + '">' + dateOf(d, k) + '</option>').join('') + '<option value="0">備選</option></select></div>' +
+          '<div class="row" style="margin-top:6px;gap:6px"><button class="btn sec small" data-gr="' + s.id + '">⭐ 評分・營業時間</button>' +
+          (x.cat !== '餐廳' ? '<button class="btn sec small" data-food="' + s.id + '">🍜 附近吃什麼</button>' : '') + '</div></div>';
         prev = x;
       });
       if (list.length && base) { const b = leg(prev, base); h += '<div class="leg small muted">↓ ' + b.mode + ' 約 ' + b.min + ' 分 回到住宿</div>'; }
@@ -305,6 +366,14 @@
       await save(s, { day: to, order: ((byDay[to] || []).length) + 1 });
       await renum((byDay[s.data.day] || []).filter((x) => x.id !== s.id));
       board(view, tripId);
+    }));
+    view.querySelectorAll('[data-gr]').forEach((b) => (b.onclick = () => {
+      const s = find(b.dataset.gr);
+      TH.gplace(s.data, (gid) => save(s, { gid }));
+    }));
+    view.querySelectorAll('[data-food]').forEach((b) => (b.onclick = () => {
+      const s = find(b.dataset.food);
+      findFood(tripId, day, s.data, list, s.id);
     }));
     TH.$('#p_redo', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard');
     TH.$('#p_map', view).onclick = () => {

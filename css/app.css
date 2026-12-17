@@ -111,3 +111,5 @@ label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px
 .card.stop select{margin-left:auto;font-size:14px;padding:4px 6px;border-radius:8px;border:1px solid var(--line);background:#fff}
 .bad{color:var(--bad)}
 .btnlike{display:block;width:100%;text-align:left;border:1px solid var(--line);background:#fff;border-radius:12px;padding:9px 12px;margin-top:6px;font-size:14px;cursor:pointer}
+
+.stars{color:#f5a623}

@@ -70,9 +70,90 @@ var HUB_EXPORT = (function () {
     return c;
   }
 
+
+  /* ---------- 外部服務的用量保險：每月（或每天）計數，超過就停 ---------- */
+  var LIMITS = {   // 都低於 Google／SerpApi 的免費額度
+    'g.text': { per: 'month', max: 4000 },      // Text Search（Pro 每月免費 5,000）
+    'g.details': { per: 'month', max: 800 },    // Place Details 含評論（Enterprise+Atmosphere 每月免費 1,000）
+    'g.nearby': { per: 'month', max: 800 },     // Nearby Search 含評分（Enterprise 每月免費 1,000）
+    'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
+    'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
+    'serp': { per: 'day', max: 20 }             // SerpApi 確認價格（和機票雷達共用每月 250 次）
+  };
+  function use_(kind, n) {
+    var L = LIMITS[kind], p = PropertiesService.getScriptProperties();
+    var d = Utilities.formatDate(new Date(), 'Asia/Taipei', L.per === 'day' ? 'yyyy-MM-dd' : 'yyyy-MM');
+    var key = 'use_' + kind + '_' + d, used = Number(p.getProperty(key) || 0);
+    if (used + (n || 1) > L.max) throw new Error('本' + (L.per === 'day' ? '日' : '月') + '「' + kind + '」已達安全上限 ' + L.max + ' 次（避免超過免費額度）');
+    p.setProperty(key, String(used + (n || 1)));
+    return L.max - used - (n || 1);
+  }
+  function usage_() {
+    var p = PropertiesService.getScriptProperties(), out = {};
+    Object.keys(LIMITS).forEach(function (k) {
+      var L = LIMITS[k], d = Utilities.formatDate(new Date(), 'Asia/Taipei', L.per === 'day' ? 'yyyy-MM-dd' : 'yyyy-MM');
+      out[k] = { used: Number(p.getProperty('use_' + k + '_' + d) || 0), max: L.max, per: L.per };
+    });
+    return out;
+  }
+  function key_(name) {
+    var k = PropertiesService.getScriptProperties().getProperty(name);
+    if (!k) throw new Error('後端還沒設定 ' + name);
+    return k.trim();
+  }
+
+  /* ---------- Google Places (New) / Routes ---------- */
+  function gplaces_(path, body, fieldMask, method) {
+    var opt = {
+      method: method || 'post', muteHttpExceptions: true, contentType: 'application/json',
+      headers: { 'X-Goog-Api-Key': key_('GOOGLE_MAPS_KEY'), 'X-Goog-FieldMask': fieldMask }
+    };
+    if (body) opt.payload = JSON.stringify(body);
+    var res = UrlFetchApp.fetch('https://places.googleapis.com/v1/' + path, opt);
+    var j = JSON.parse(res.getContentText() || '{}');
+    if (res.getResponseCode() !== 200) throw new Error('Google 地點服務錯誤：' + ((j.error && j.error.message) || res.getResponseCode()));
+    return j;
+  }
+  function slimPlace_(x) {
+    return {
+      gid: x.id, name: (x.displayName || {}).text || '', rating: x.rating || null, count: x.userRatingCount || 0,
+      type: (x.primaryTypeDisplayName || {}).text || '', price: x.priceLevel || '', status: x.businessStatus || '',
+      lat: x.location ? x.location.latitude : null, lng: x.location ? x.location.longitude : null,
+      openNow: x.currentOpeningHours ? x.currentOpeningHours.openNow : null,
+      hours: x.regularOpeningHours ? x.regularOpeningHours.weekdayDescriptions || [] : [],
+      maps: x.googleMapsUri || '', web: x.websiteUri || '',
+      summary: x.editorialSummary ? x.editorialSummary.text : '',
+      reviews: (x.reviews || []).slice(0, 5).map(function (r) {
+        return { rating: r.rating, text: (r.text || r.originalText || {}).text || '', when: r.relativePublishTimeDescription || '',
+          author: (r.authorAttribution || {}).displayName || '', authorUri: (r.authorAttribution || {}).uri || '' };
+      })
+    };
+  }
+
+  /* ---------- SerpApi（確認機票價格） ---------- */
+  function serp_(params) {
+    use_('serp');
+    params.api_key = key_('SERPAPI_KEY');
+    var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+    var res = UrlFetchApp.fetch('https://serpapi.com/search.json?' + q, { muteHttpExceptions: true });
+    var j = JSON.parse(res.getContentText() || '{}');
+    if (res.getResponseCode() !== 200 || j.error) throw new Error(j.error || ('HTTP ' + res.getResponseCode()));
+    return j;
+  }
+  function flightOpt_(o, adults) {
+    return {
+      segs: (o.flights || []).map(function (f) {
+        return { airline: f.airline || '', no: f.flight_number || '', from: (f.departure_airport || {}).id || '', dep: (f.departure_airport || {}).time || '',
+          to: (f.arrival_airport || {}).id || '', arr: (f.arrival_airport || {}).time || '', dur: f.duration || 0 };
+      }),
+      price: o.price || null, pp: o.price ? Math.round(o.price / adults) : null, dur: o.total_duration || 0,
+      dt: o.departure_token || '', bt: o.booking_token || ''
+    };
+  }
+
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 2 }; },
+    'ping': function () { return { pong: true, version: 3 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -141,6 +222,94 @@ var HUB_EXPORT = (function () {
       });
       out.sort(function (x, y) { return (Number(y.pop) || 0) - (Number(x.pop) || 0); });
       return { places: out };
+    },
+
+    /* ---------- Google 地點：評分、評論、營業時間（看的時候才查，不存） ---------- */
+    'maps.ping': function (a, who) {
+      need_(who, 'owner');
+      use_('g.text');
+      var j = gplaces_('places:searchText', { textQuery: a.q || '兼六園', languageCode: 'zh-TW', maxResultCount: 1 }, 'places.id,places.displayName');
+      return { ok: true, first: (j.places || [])[0] || null, usage: usage_() };
+    },
+    'usage': function (a, who) { need_(who, 'viewer'); return usage_(); },
+    /** 找到 Google 地點編號（只要編號：免費、不限次），可以順便寫回景點庫 */
+    'places.matchGoogle': function (a, who) {
+      need_(who, 'viewer');
+      var body = { textQuery: a.q, languageCode: 'zh-TW', maxResultCount: 1 };
+      if (a.lat != null && a.lat !== '') body.locationBias = { circle: { center: { latitude: Number(a.lat), longitude: Number(a.lng) }, radius: 3000 } };
+      var j = gplaces_('places:searchText', body, 'places.id');
+      var gid = ((j.places || [])[0] || {}).id || '';
+      if (gid && a.wd && RANK[who.role] >= RANK.editor) {
+        var sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點');
+        var ids = sh.getRange(2, 1, Math.max(1, sh.getLastRow() - 1), 1).getValues();
+        for (var i = 0; i < ids.length; i++) if (ids[i][0] === a.wd) { sh.getRange(i + 2, 15).setValue(gid); break; }
+      }
+      return { gid: gid };
+    },
+    /** 一個地點的詳細資料：評分、評論、營業時間、營業狀態 */
+    'places.google': function (a, who) {
+      need_(who, 'viewer');
+      if (!a.gid) throw new Error('沒有 Google 地點編號');
+      var cache = CacheService.getScriptCache(), ck = 'gp_' + a.gid, hit = cache.get(ck);
+      if (hit) return JSON.parse(hit);
+      use_('g.details');
+      var j = gplaces_('places/' + encodeURIComponent(a.gid) + '?languageCode=zh-TW', null,
+        'id,displayName,rating,userRatingCount,primaryTypeDisplayName,businessStatus,regularOpeningHours,currentOpeningHours,googleMapsUri,websiteUri,editorialSummary,reviews,location,priceLevel', 'get');
+      var out = slimPlace_(j);
+      try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+      return out;
+    },
+    /** 附近的餐廳、咖啡（排行程時找午餐） */
+    'places.nearby': function (a, who) {
+      need_(who, 'viewer');
+      use_('g.nearby');
+      var types = a.types || ['restaurant'];
+      var j = gplaces_('places:searchNearby', {
+        includedTypes: types, maxResultCount: Math.min(20, a.max || 15), rankPreference: 'POPULARITY', languageCode: 'zh-TW',
+        locationRestriction: { circle: { center: { latitude: Number(a.lat), longitude: Number(a.lng) }, radius: Math.min(3000, a.radius || 800) } }
+      }, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryTypeDisplayName,places.priceLevel,places.location,places.businessStatus,places.currentOpeningHours.openNow,places.googleMapsUri');
+      var list = (j.places || []).map(slimPlace_).filter(function (p) { return p.status !== 'CLOSED_PERMANENTLY'; });
+      list.sort(function (x, y) { return (y.rating || 0) * Math.log(1 + y.count) - (x.rating || 0) * Math.log(1 + x.count); });
+      return { places: list };
+    },
+
+    /* ---------- 機票：確認價格、找賣家（SerpApi，每天最多 20 次） ---------- */
+    'flights.confirmOut': function (a, who) {
+      need_(who, 'viewer');
+      var adults = Number(a.adults) || 2;
+      var cache = CacheService.getScriptCache(), ck = 'fo_' + [a.code, a.out, a.ret, adults].join('_'), hit = cache.get(ck);
+      var j = hit ? JSON.parse(hit) : serp_({ engine: 'google_flights', departure_id: 'KHH', arrival_id: a.code, outbound_date: a.out, return_date: a.ret,
+        type: 1, adults: adults, stops: 1, currency: 'TWD', hl: 'zh-TW', gl: 'tw' });
+      if (!hit) { try { cache.put(ck, JSON.stringify({ best_flights: j.best_flights, other_flights: j.other_flights, price_insights: j.price_insights, search_metadata: { google_flights_url: (j.search_metadata || {}).google_flights_url } }), 3000); } catch (e) {} }
+      var outs = (j.best_flights || []).concat(j.other_flights || []).map(function (o) { return flightOpt_(o, adults); })
+        .filter(function (o) { return o.price; }).sort(function (x, y) { return x.price - y.price; }).slice(0, 8);
+      var pi = j.price_insights || {};
+      return { outs: outs, insights: { level: pi.price_level || '', typical: pi.typical_price_range || null }, gfUrl: (j.search_metadata || {}).google_flights_url || '', usage: usage_().serp };
+    },
+    'flights.confirmBook': function (a, who) {
+      need_(who, 'viewer');
+      var adults = Number(a.adults) || 2;
+      var base = { engine: 'google_flights', departure_id: 'KHH', arrival_id: a.code, outbound_date: a.out, return_date: a.ret, type: 1, adults: adults, stops: 1, currency: 'TWD', hl: 'zh-TW', gl: 'tw' };
+      var rets = [], bt = a.bt;
+      if (!bt) {
+        var p2 = JSON.parse(JSON.stringify(base)); p2.departure_token = a.dt;
+        var j2 = serp_(p2);
+        rets = (j2.best_flights || []).concat(j2.other_flights || []).map(function (o) { return flightOpt_(o, adults); }).filter(function (o) { return o.price; }).sort(function (x, y) { return x.price - y.price; });
+        bt = (rets.filter(function (o) { return o.bt; })[0] || {}).bt;
+        if (!bt) return { rets: rets.slice(0, 6), sellers: [], note: '找不到可以訂票的回程', usage: usage_().serp };
+      }
+      var p3 = JSON.parse(JSON.stringify(base)); p3.booking_token = bt;
+      var j3 = serp_(p3), sellers = [];
+      (j3.booking_options || []).forEach(function (b) {
+        [[b.together, ''], [b.departing, '去程'], [b.returning, '回程']].forEach(function (x) {
+          var t = x[0]; if (!t) return;
+          var req = t.booking_request || {};
+          sellers.push({ part: x[1], seller: t.book_with || '', price: t.price || null, pp: t.price ? Math.round(t.price / adults) : null, title: t.option_title || '',
+            bags: t.baggage_prices || [], ext: t.extensions || [], url: req.url || '', post: req.post_data || '', phone: t.booking_phone || '' });
+        });
+      });
+      sellers.sort(function (x, y) { return (x.price || 9e9) - (y.price || 9e9); });
+      return { rets: rets.slice(0, 6), chosen: bt, sellers: sellers, gfUrl: (j3.search_metadata || {}).google_flights_url || '', usage: usage_().serp };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');
