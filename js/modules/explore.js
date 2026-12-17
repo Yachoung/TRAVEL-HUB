@@ -153,6 +153,7 @@
     qi.oninput = () => { filter.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => list(view).then(() => { const n = TH.$('#q', view); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
     view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { filter.area = b.dataset.a; list(view); }));
     view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = async () => edit(await TH.docs.get(b.dataset.edit))));
+    view.querySelectorAll('[data-loc]').forEach((b) => (b.onclick = async () => locate(await TH.docs.get(b.dataset.loc))));
     view.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async () => sharePlace(await TH.docs.get(b.dataset.share))));
     TH.$('#add', view).onclick = () => edit();
     bindSeg(view);
@@ -161,16 +162,20 @@
   function card(p) {
     const d = p.data;
     return '<div class="card"><div class="row"><div class="grow"><div class="title">' + esc(d.name) + '</div>' +
-      '<div class="muted small">' + esc([d.type, [d.country, d.city, d.area].filter(Boolean).join('・')].filter(Boolean).join('｜')) + '</div></div>' +
+      '<div class="muted small">' + esc([d.type, [d.country, d.city, d.area].filter(Boolean).join('・')].filter(Boolean).join('｜')) + '</div>' +
+      '<div class="small" style="margin-top:2px">' + (d.gid ? '<span class="loc ok">📍 已定位</span>' : '<button class="loc no" data-loc="' + esc(p.id) + '">⚠️ 未定位・點這裡定位</button>') +
+      (d.costs || (d.cost ? [d.cost] : [])).map((x) => ' <span class="loc">🎫 ' + esc((x.label ? x.label + ' ' : '') + TH.costText(x)) + '</span>').join('') + '</div></div>' +
       '<button class="btn sec small" data-share="' + esc(p.id) + '">分享</button><button class="btn sec small" data-edit="' + esc(p.id) + '">修改</button></div>' +
       (d.note ? '<div class="small" style="margin-top:6px;white-space:pre-wrap">' + esc(d.note) + '</div>' : '') +
       ((d.tags || []).length ? '<div>' + d.tags.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
       ((d.shots || []).length ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
       '<div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
-      TH.quickSearch(d.name, d.city).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '</div></div>';
+      (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">📍 Google 地圖</a>' : '') +
+      TH.quickSearch(d.name, d.city).filter((x) => !(d.gid && /地圖/.test(x[0]))).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '</div></div>';
   }
 
   function mapsLink(d) {
+    if (d.gid) return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(d.gname || d.name) + '&query_place_id=' + encodeURIComponent(d.gid);
     const q = d.lat != null && d.lng != null ? d.lat + ',' + d.lng : [d.name, d.chain, d.city, d.country].filter(Boolean).join(' ');
     return 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(q);
   }
@@ -183,33 +188,156 @@
 
   const DRAFT = 'placeDraft';
 
+  const CURS = ['JPY', 'TWD', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY'];
+  const CUR_NAME = { JPY: '円', TWD: '元', KRW: '₩', THB: '฿', USD: 'US$', EUR: '€', SGD: 'S$', MYR: 'RM', VND: '₫', PHP: '₱', HKD: 'HK$', CNY: '人民幣' };
+  const GSTATUS = { CLOSED_TEMPORARILY: '⚠️ 暫停營業', CLOSED_PERMANENTLY: '❌ 已歇業' };
+  TH.costText = (c) => (c && c.amt ? (c.cur === 'TWD' ? 'NT$' + Number(c.amt).toLocaleString() : Number(c.amt).toLocaleString() + ' ' + (CUR_NAME[c.cur] || c.cur)) + (c.per === 'group' ? '／全部' : '／人') : '');
+
+  /** Google 地點候選清單（共用：收藏表單、定位、截圖辨識） */
+  function candList(box, list, onPick, curGid) {
+    box.innerHTML = list.length ? list.map((x, i) => '<button type="button" class="opt" data-k="' + i + '" style="width:100%;text-align:left"><span><b>' + esc(x.gname) + '</b>' +
+      (x.gtype ? ' <span class="small muted">' + esc(x.gtype) + '</span>' : '') + '<br><span class="small muted">' + esc(x.addr) + '</span>' +
+      (GSTATUS[x.status] ? '<br><span class="small">' + GSTATUS[x.status] + '</span>' : '') + '</span><span class="small">' + (x.gid === curGid ? '✓' : '選') + '</span></button>').join('') +
+      '<p class="small muted" style="margin:4px 0 0">資料來源：Google 地圖</p>'
+      : '<p class="small muted">Google 地圖上沒有找到，換個關鍵字試試（加分店名、城市，或用當地語言）。</p>';
+    box.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => onPick(list[+b.dataset.k])));
+  }
+  async function gsearch(q) { return (await TH.api('places.search', { q })).cands; }
+  const pickData = (x) => ({ gid: x.gid, gname: x.gname, lat: x.lat, lng: x.lng, geoAt: Date.now(), geoSrc: 'google' });
+
+  /** 只做定位（卡片上的「📍 定位」） */
+  function locate(doc) {
+    const d = doc.data;
+    const c = TH.sheet.open('<h3>📍 定位：' + esc(d.name) + '</h3><div class="row" style="gap:6px"><input type="search" id="l_q" class="grow" value="' + esc([d.name, d.city].filter(Boolean).join(' ')) + '"><button class="btn small" id="l_go">搜尋</button></div><div id="l_list" style="margin-top:8px"></div>');
+    const run = async () => {
+      const box = TH.$('#l_list', c); box.innerHTML = '<p class="muted small">搜尋中…</p>';
+      try {
+        candList(box, await gsearch(TH.$('#l_q', c).value.trim()), async (x) => {
+          await TH.docs.save('place', Object.assign({}, d, pickData(x), { country: d.country || x.country, city: d.city || x.city, area: d.area || x.area,
+            name: /^（待確認）/.test(d.name) ? x.gname : d.name, status: '已確認' }), { id: doc.id, trip: null });
+          TH.sheet.close(); TH.toast('已定位'); TH.render();
+        }, d.gid);
+      } catch (e) { box.innerHTML = '<p class="small">搜尋失敗：' + esc(e.message) + '</p>'; }
+    };
+    TH.$('#l_go', c).onclick = run; TH.$('#l_q', c).onkeydown = (e) => { if (e.key === 'Enter') run(); };
+    run();
+  }
+
   function edit(doc) {
     const d = Object.assign({ shots: [], tags: [] }, doc && doc.data);
     let shots = d.shots.slice();
-    let geo = { lat: d.lat, lng: d.lng };
+    let geo = { lat: d.lat, lng: d.lng, gid: d.gid || '', gname: d.gname || '', geoAt: d.geoAt || 0, geoSrc: d.geoSrc || '' };
+    let costs = (d.costs || (d.cost ? [Object.assign({ label: '門票' }, d.cost)] : [])).map((x) => Object.assign({}, x));
     TH.sheet.open(
       '<h3>' + (doc ? '修改收藏' : '收藏地點') + '</h3>' +
       '<div id="p_draft"></div>' +
-      '<label class="f"><span>貼文或網頁網址（IG、脆、FB、YouTube）</span><input type="url" id="p_url" value="' + esc(d.url || '') + '" placeholder="貼上網址"></label>' +
-      '<label class="f"><span>店名或景點名稱</span><input type="text" id="p_name" value="' + esc(d.name || '') + '"></label>' +
-      '<div class="geo"><button type="button" class="btn sec small" id="p_geo">📍 用名稱自動填地區</button> <span class="muted small" id="p_geomsg"></span><div id="p_geolist"></div></div>' +
+      '<div class="findbox"><div class="small" style="font-weight:700;margin-bottom:6px">① 找地點（Google 地圖）</div>' +
+      '<div class="row" style="gap:6px"><input type="search" id="p_q" class="grow" placeholder="店名或景點，例如 A-price 難波" enterkeyhint="search"><button type="button" class="btn small" id="p_go">搜尋</button></div>' +
+      '<div class="row" style="gap:6px;margin-top:6px"><label class="btn sec small" style="flex:1;text-align:center">📷 從截圖辨識<input type="file" id="p_shotai" accept="image/*" multiple hidden></label>' +
+      '<button type="button" class="btn sec small" id="p_paste" style="flex:1">📋 貼上網址</button></div>' +
+      '<div id="p_found"></div><div id="p_cands" style="margin-top:6px"></div></div>' +
+      '<label class="f"><span>名稱</span><input type="text" id="p_name" value="' + esc(d.name || '') + '"></label>' +
+      '<div><label class="f"><span>類型</span><select id="p_type">' + TYPES.map((t) => '<option' + (t === d.type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
+      '</div><div class="f"><span>預估費用（可以多項：門票、特展、套餐…）</span><div id="p_costs"></div><button type="button" class="btn sec small" id="p_cadd">＋ 加一項</button></div>' +
+      '<label class="f"><span>筆記（推薦品項、注意事項）</span><textarea id="p_note" rows="3">' + esc(d.note || '') + '</textarea></label>' +
+      '<label class="f"><span>標籤（用空格分開）</span><input type="text" id="p_tags" value="' + esc(d.tags.join(' ')) + '" placeholder="拉麵 要排隊 早上去"></label>' +
+      '<details' + (d.url || shots.length ? ' open' : '') + '><summary class="small" style="margin:6px 0">更多：原貼文網址、截圖、地區、連鎖店</summary>' +
+      '<label class="f"><span>貼文或網頁網址（IG、脆、FB、YouTube、Google 地圖）</span><input type="url" id="p_url" value="' + esc(d.url || '') + '" placeholder="貼上網址"></label>' +
+      '<label class="f"><span>截圖（最多 3 張）</span><input type="file" id="p_shots" accept="image/*" multiple></label><div class="thumbs" id="p_thumbs"></div>' +
       '<div class="grid3"><label class="f"><span>國家</span><input type="text" id="p_country" value="' + esc(d.country || '') + '"></label>' +
       '<label class="f"><span>縣市</span><input type="text" id="p_city" value="' + esc(d.city || '') + '"></label>' +
       '<label class="f"><span>地區</span><input type="text" id="p_area" value="' + esc(d.area || '') + '"></label></div>' +
-      '<label class="f"><span>類型</span><select id="p_type">' + TYPES.map((t) => '<option' + (t === d.type ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></label>' +
-      '<label class="f"><span>連鎖店或所屬百貨（可空白）</span><input type="text" id="p_chain" value="' + esc(d.chain || '') + '" placeholder="例如 阪急百貨梅田本店 B1"></label>' +
-      '<label class="f"><span>標籤（用空格分開）</span><input type="text" id="p_tags" value="' + esc(d.tags.join(' ')) + '" placeholder="拉麵 要排隊 早上去"></label>' +
-      '<label class="f"><span>筆記（推薦品項、注意事項）</span><textarea id="p_note">' + esc(d.note || '') + '</textarea></label>' +
-      '<label class="f"><span>截圖（最多 3 張）</span><input type="file" id="p_shots" accept="image/*" multiple></label>' +
-      '<div class="thumbs" id="p_thumbs"></div>' +
-      '<p class="muted small">不用填地址：卡片上的「Google 地圖」會用店名找到位置。國家、縣市、地區是給你分類篩選用的，可以按上面的按鈕自動填。之後會自動分析截圖，幫你填好店名。</p>' +
-      '<div class="row"><button class="btn sec" id="p_cancel" style="flex:1">取消</button><button class="btn" id="p_save" style="flex:2">儲存</button></div>' +
+      '<label class="f"><span>連鎖店或所屬百貨（可空白）</span><input type="text" id="p_chain" value="' + esc(d.chain || '') + '" placeholder="例如 阪急百貨梅田本店 B1"></label></details>' +
+      '<div class="row" style="margin-top:10px"><button class="btn sec" id="p_cancel" style="flex:1">取消</button><button class="btn" id="p_save" style="flex:2">儲存</button></div>' +
       (doc ? '<button class="btn sec block" id="p_del" style="margin-top:8px;color:var(--bad)">刪除</button>' : ''),
       (c) => {
         const F = ['url', 'name', 'country', 'city', 'area', 'type', 'chain', 'tags', 'note'];
-        const read = () => { const o = {}; F.forEach((k) => (o[k] = TH.$('#p_' + k, c).value)); o.shots = shots; o.lat = geo.lat; o.lng = geo.lng; return o; };
-        const fill = (o) => { F.forEach((k) => { if (o[k] != null) TH.$('#p_' + k, c).value = o[k]; }); shots = (o.shots || []).slice(); geo = { lat: o.lat, lng: o.lng }; drawThumbs(); };
-        const hasInput = () => { const o = read(); return F.some((k) => k !== 'type' && String(o[k] || '').trim()) || shots.length; };
+        const $ = (id) => TH.$('#p_' + id, c);
+        const defCur = () => (costs[0] && costs[0].cur) || ({ 日本: 'JPY', 韓國: 'KRW', 南韓: 'KRW', 泰國: 'THB', 台灣: 'TWD', 新加坡: 'SGD', 馬來西亞: 'MYR', 越南: 'VND', 菲律賓: 'PHP' }[$('country').value.trim()] || 'JPY');
+        const readCosts = () => { c.querySelectorAll('#p_costs .crow').forEach((r, i) => { costs[i] = { label: r.querySelector('.cl').value.trim(), amt: parseFloat(r.querySelector('.ca').value) || 0, cur: r.querySelector('.cc').value, per: r.querySelector('.cp').value }; }); return costs; };
+        const drawCosts = () => {
+          $('costs').innerHTML = costs.map((x, i) => '<div class="crow"><input class="cl" placeholder="項目" value="' + esc(x.label || '') + '" list="p_clist">' +
+            '<input class="ca" type="number" inputmode="decimal" placeholder="金額" value="' + esc(x.amt || '') + '">' +
+            '<select class="cc">' + CURS.map((k) => '<option value="' + k + '"' + (k === x.cur ? ' selected' : '') + '>' + (CUR_NAME[k] || k) + '</option>').join('') + '</select>' +
+            '<select class="cp"><option value="person"' + (x.per !== 'group' ? ' selected' : '') + '>每人</option><option value="group"' + (x.per === 'group' ? ' selected' : '') + '>全部</option></select>' +
+            '<button type="button" class="cx" data-cx="' + i + '" aria-label="刪除這項">✕</button></div>').join('') +
+            '<datalist id="p_clist"><option>門票</option><option>特展</option><option>套票</option><option>餐費</option><option>體驗</option><option>交通</option><option>停車</option></datalist>';
+          c.querySelectorAll('[data-cx]').forEach((b) => (b.onclick = () => { readCosts(); costs.splice(+b.dataset.cx, 1); drawCosts(); }));
+        };
+        const read = () => { const o = {}; F.forEach((k) => (o[k] = $(k).value)); o.shots = shots; o.geo = geo; o.costs = readCosts(); return o; };
+        const fill = (o) => { F.forEach((k) => { if (o[k] != null) $(k).value = o[k]; }); shots = (o.shots || []).slice(); if (o.geo) geo = o.geo; costs = o.costs || []; drawCosts(); drawThumbs(); drawFound(); };
+        const hasInput = () => { const o = read(); return F.some((k) => k !== 'type' && String(o[k] || '').trim()) || shots.length || o.costs.some((x) => x.amt); };
+        drawCosts();
+        $('cadd').onclick = () => { readCosts(); costs.push({ label: costs.length ? '' : '門票', amt: '', cur: defCur(), per: 'person' }); drawCosts(); const ins = c.querySelectorAll('#p_costs .cl'); ins[ins.length - 1].focus(); };
+
+        const drawFound = () => {
+          $('found').innerHTML = geo.gid ? '<div class="found">📍 <b>' + esc(geo.gname || $('name').value) + '</b><span class="small muted">　已在 Google 地圖定位，可以排路線</span> <button type="button" class="btn sec small" id="p_unpin">重找</button></div>'
+            : geo.lat != null ? '<div class="found warn">📍 有大概位置（非 Google）。建議用上面搜尋重新定位。</div>'
+            : (doc ? '<div class="found warn">⚠️ 還沒定位：排行程算不到路線。請用上面搜尋。</div>' : '');
+          const u = TH.$('#p_unpin', c); if (u) u.onclick = () => { $('q').value = $('name').value; $('q').focus(); doSearch(); };
+        };
+        const apply = (x, extra) => {
+          geo = pickData(x);
+          if (!$('name').value.trim() || /^（待確認）/.test($('name').value)) $('name').value = (extra && extra.name) || x.gname;
+          if (x.kind && (!doc || !d.type || d.type === '其他')) $('type').value = TYPES.includes(extra && extra.type) ? extra.type : x.kind;
+          ['country', 'city', 'area'].forEach((k) => { if (x[k]) $(k).value = x[k]; });
+          if (extra) {
+            const add = [extra.items ? '推薦：' + extra.items : '', extra.tips ? '注意：' + extra.tips : ''].filter(Boolean).join('\n');
+            if (add && !$('note').value.includes(add)) $('note').value = [$('note').value.trim(), add].filter(Boolean).join('\n');
+            const m = String(extra.price || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
+            if (m && !readCosts().some((x) => x.amt)) {
+              const cur = /円|¥|yen/i.test(extra.price) ? 'JPY' : /NT|台幣|元/.test(extra.price) ? 'TWD' : /₩|원|韓元/.test(extra.price) ? 'KRW' : /฿|泰銖/.test(extra.price) ? 'THB' : defCur();
+              costs = [{ label: x.kind === '餐廳' || x.kind === '咖啡甜點' ? '餐費' : '門票', amt: +m[1], cur, per: 'person' }]; drawCosts();
+            }
+          }
+          $('cands').innerHTML = ''; drawFound(); TH.toast('已定位：' + x.gname);
+        };
+        const doSearch = async () => {
+          const q = $('q').value.trim() || $('name').value.trim();
+          if (!q) return TH.toast('先輸入店名或景點');
+          $('cands').innerHTML = '<p class="muted small">搜尋中…</p>';
+          try { candList($('cands'), await gsearch(q), (x) => apply(x), geo.gid); }
+          catch (e) { $('cands').innerHTML = '<p class="small">搜尋失敗：' + esc(e.message) + '（要先到「我 › 雲端同步」設定）</p>'; }
+        };
+        $('go').onclick = doSearch;
+        $('q').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doSearch(); } };
+
+        // 截圖辨識：AI 讀出店名 → Google 定位；同時把截圖存進收藏
+        $('shotai').onchange = async (e) => {
+          const files = [...e.target.files].slice(0, 3); if (!files.length) return;
+          const imgs = [];
+          for (const f of files) { const u = await TH.shrinkImage(f, 1100); imgs.push(u); if (shots.length < 3) shots.push(u); }
+          drawThumbs();
+          $('cands').innerHTML = '<p class="muted small">AI 正在讀截圖、到 Google 地圖找位置…（約 10 秒）</p>';
+          try {
+            const r = await TH.api('ai.shot', { images: imgs, hint: $('city').value.trim() });
+            const ps = r.places.filter((p) => p.cands.length);
+            if (!r.places.length) { $('cands').innerHTML = '<p class="small">截圖裡看不出店名，請直接在上面輸入搜尋。</p>'; return; }
+            if (r.places.length === 1 && ps.length === 1) return apply(ps[0].cands[0], ps[0]);
+            $('cands').innerHTML = '<p class="small" style="margin:4px 0">截圖裡有 ' + r.places.length + ' 個地點，選一個收藏（其他的可以再按「＋ 收藏」）：</p>' +
+              r.places.map((p, i) => '<button type="button" class="opt" data-ai="' + i + '" style="width:100%;text-align:left"' + (p.cands.length ? '' : ' disabled') + '><span><b>' + esc(p.name) + '</b>' + (p.local && p.local !== p.name ? ' <span class="small muted">' + esc(p.local) + '</span>' : '') +
+                '<br><span class="small muted">' + (p.cands.length ? '📍 ' + esc(p.cands[0].gname) + '・' + esc(p.cands[0].addr) : 'Google 上找不到') + '</span></span><span class="small">選</span></button>').join('');
+            c.querySelectorAll('[data-ai]').forEach((b) => (b.onclick = () => { const p = r.places[+b.dataset.ai]; apply(p.cands[0], p); }));
+          } catch (err) {
+            $('cands').innerHTML = '<p class="small">辨識失敗：' + esc(err.message) + (/GEMINI_KEY/.test(err.message) ? '（還沒設定 AI 金鑰）' : '') + '。可以直接在上面輸入店名搜尋。</p>';
+          }
+          e.target.value = '';
+        };
+
+        // 貼上網址：Google 地圖網址直接帶名稱搜尋
+        const onUrl = () => {
+          const v = $('url').value.trim(); if (!v) return;
+          const m = TH.parseMapsUrl(v);
+          if (m.name) { $('q').value = m.name; doSearch(); }
+          else if (m.lat != null && geo.lat == null) geo = Object.assign({}, geo, { lat: m.lat, lng: m.lng });
+          else if (m.short) TH.toast('Google 地圖短網址讀不到店名，請在上面輸入店名搜尋');
+        };
+        $('url').onchange = onUrl;
+        $('paste').onclick = async () => {
+          try { const t = (await navigator.clipboard.readText()).trim(); if (!t) throw 0; $('url').value = t; c.querySelector('details').open = true; onUrl(); TH.toast('已貼上'); }
+          catch (e) { c.querySelector('details').open = true; $('url').focus(); TH.toast('請在「貼文或網頁網址」欄長按貼上'); }
+        };
+
         if (!doc) {
           TH.meta.get(DRAFT, null).then((dr) => {
             if (!dr) return;
@@ -217,60 +345,33 @@
             TH.$('#p_draft', c).innerHTML = '<div class="draft"><span>已帶回上次沒存完的內容</span><button type="button" class="btn sec small" id="p_clear">清空</button></div>';
             TH.$('#p_clear', c).onclick = async () => { await TH.meta.set(DRAFT, null); TH.sheet.close(); edit(); };
           });
+          setTimeout(() => $('q').focus(), 250);
         }
+        drawFound();
         TH.sheet._onClose = async () => {
           if (!doc && hasInput()) { await TH.meta.set(DRAFT, read()); TH.toast('已先存成草稿，下次按「＋ 收藏」會帶回來'); }
           return true;
         };
-        TH.$('#p_cancel', c).onclick = () => TH.sheet.dismiss();
+        $('cancel').onclick = () => TH.sheet.dismiss();
 
-        TH.$('#p_url', c).onchange = () => {
-          const m = TH.parseMapsUrl(TH.$('#p_url', c).value.trim());
-          if (m.name && !TH.$('#p_name', c).value.trim()) TH.$('#p_name', c).value = m.name;
-          if (m.lat != null) geo = { lat: m.lat, lng: m.lng };
-          if (m.name || m.lat != null) TH.toast('已從 Google 地圖網址帶入名稱');
-          else if (m.short) TH.toast('這是 Google 地圖短網址，請填店名後按「自動填地區」');
-        };
-
-        TH.$('#p_geo', c).onclick = async () => {
-          const name = TH.$('#p_name', c).value.trim();
-          const msg = TH.$('#p_geomsg', c), box = TH.$('#p_geolist', c);
-          if (!name) { msg.textContent = '先填店名或景點名稱'; return; }
-          msg.textContent = '查詢中…'; box.innerHTML = '';
-          const q = [name, TH.$('#p_city', c).value.trim(), TH.$('#p_country', c).value.trim()].filter(Boolean).join(' ');
-          try {
-            let rs = await TH.geoSearch(q);
-            if (!rs.length && q !== name) rs = await TH.geoSearch(name);
-            if (!rs.length) {
-              msg.innerHTML = '找不到，請手動填。<a href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(name) + '" target="_blank" rel="noopener">在 Google 地圖查</a>';
-              return;
-            }
-            msg.textContent = '選一個（資料來源 OpenStreetMap）';
-            box.innerHTML = rs.map((r, i) => '<button type="button" class="opt" data-g="' + i + '"><b>' + esc([r.country, r.city, r.area].filter(Boolean).join('・')) + '</b><br><span class="muted small">' + esc(r.label) + '</span></button>').join('');
-            box.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => {
-              const r = rs[+b.dataset.g];
-              TH.$('#p_country', c).value = r.country; TH.$('#p_city', c).value = r.city; TH.$('#p_area', c).value = r.area;
-              geo = { lat: r.lat, lng: r.lng }; box.innerHTML = ''; msg.textContent = '已填入';
-            }));
-          } catch (e) { msg.textContent = '查詢失敗（' + e.message + '），請手動填'; }
-        };
-
-        const drawThumbs = () => { TH.$('#p_thumbs', c).innerHTML = shots.map((s, i) => '<img src="' + esc(TH.fileUrl(s)) + '" data-i="' + i + '" alt="截圖 ' + (i + 1) + '，點一下移除">').join(''); c.querySelectorAll('#p_thumbs img').forEach((im) => (im.onclick = () => { shots.splice(+im.dataset.i, 1); drawThumbs(); })); };
+        const drawThumbs = () => { $('thumbs').innerHTML = shots.map((s, i) => '<img src="' + esc(TH.fileUrl(s)) + '" data-i="' + i + '" alt="截圖 ' + (i + 1) + '，點一下移除">').join(''); c.querySelectorAll('#p_thumbs img').forEach((im) => (im.onclick = () => { shots.splice(+im.dataset.i, 1); drawThumbs(); })); };
         drawThumbs();
-        TH.$('#p_shots', c).onchange = async (e) => {
+        $('shots').onchange = async (e) => {
           for (const f of [...e.target.files]) { if (shots.length >= 3) break; shots.push(await TH.shrinkImage(f, 1100)); }
           drawThumbs();
         };
-        TH.$('#p_save', c).onclick = async () => {
-          const name = TH.$('#p_name', c).value.trim(), url = TH.$('#p_url', c).value.trim();
-          if (!name && !url) return TH.toast('至少填名稱或網址');
+        $('save').onclick = async () => {
+          const name = $('name').value.trim(), url = $('url').value.trim();
+          if (!name && !url && !geo.gid) return TH.toast('先搜尋地點，或至少填名稱');
           await TH.docs.save('place', Object.assign({}, d, {
-            name: name || '（待確認）' + platformOf(url) + ' 收藏', url, platform: platformOf(url),
-            country: TH.$('#p_country', c).value.trim(), city: TH.$('#p_city', c).value.trim(), area: TH.$('#p_area', c).value.trim(),
-            type: TH.$('#p_type', c).value, chain: TH.$('#p_chain', c).value.trim(),
-            tags: TH.$('#p_tags', c).value.split(/\s+/).filter(Boolean), note: TH.$('#p_note', c).value.trim(), shots,
-            status: name ? (d.status || '已確認') : '待確認',
+            name: name || geo.gname || '（待確認）' + platformOf(url) + ' 收藏', url, platform: url ? platformOf(url) : (d.platform || ''),
+            country: $('country').value.trim(), city: $('city').value.trim(), area: $('area').value.trim(),
+            type: $('type').value, chain: $('chain').value.trim(),
+            tags: $('tags').value.split(/\s+/).filter(Boolean), note: $('note').value.trim(), shots,
+            costs: readCosts().filter((x) => x.amt > 0).map((x) => Object.assign(x, { label: x.label || '費用' })), cost: null,
+            status: name || geo.gid ? (geo.gid ? '已確認' : (d.status || '已確認')) : '待確認',
             lat: geo.lat != null ? geo.lat : null, lng: geo.lng != null ? geo.lng : null,
+            gid: geo.gid || '', gname: geo.gname || '', geoAt: geo.geoAt || 0, geoSrc: geo.geoSrc || '',
           }), { id: doc && doc.id, trip: null });
           if (!doc) await TH.meta.set(DRAFT, null);
           TH.sheet.close(); TH.toast('已收藏'); TH.render();

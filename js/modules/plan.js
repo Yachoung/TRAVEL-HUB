@@ -145,7 +145,7 @@
       } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
       const mine = (await TH.docs.list('place')).filter((p) => p.data.lat != null && w.areas.some((a) => [p.data.area, p.data.city].some((x) => x && (a.includes(x) || x.includes(a.split('・')[0])))));
       const all = [];
-      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, desc: p.data.note, mine: true, wd: p.data.wd }));
+      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, desc: p.data.note, mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [] }));
       w.areas.forEach((a) => (w.lib[a] || []).forEach((p) => {
         if (p.status === '不去' || p.cat === '住宿' || p.lat === '' || p.lat == null) return;
         if (all.some((x) => x.wd && x.wd === p.id)) return;

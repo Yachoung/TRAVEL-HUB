@@ -200,21 +200,46 @@ var HUB_EXPORT = (function () {
     var key = key_('GOOGLE_MAPS_KEY');
     var reqs = list.map(function (pl) {
       return { url: 'https://places.googleapis.com/v1/places:searchText', method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
+        headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.addressComponents,places.location,places.primaryType,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
         payload: JSON.stringify({ textQuery: [pl.local || pl.name, pl.city || hint || ''].join(' ').trim(), languageCode: 'zh-TW', maxResultCount: 3 }) };
     });
     return UrlFetchApp.fetchAll(reqs).map(function (r) {
       var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
       return (j.places || []).map(function (x) {
-        return { gid: x.id, gname: (x.displayName || {}).text || '', addr: x.formattedAddress || '', lat: x.location ? x.location.latitude : null,
-          lng: x.location ? x.location.longitude : null, gtype: (x.primaryTypeDisplayName || {}).text || '', status: x.businessStatus || '', maps: x.googleMapsUri || '' };
+        var ad = addr_(x.addressComponents || []);
+        return { gid: x.id, gname: (x.displayName || {}).text || '', addr: x.shortFormattedAddress || x.formattedAddress || '', lat: x.location ? x.location.latitude : null,
+          lng: x.location ? x.location.longitude : null, gtype: (x.primaryTypeDisplayName || {}).text || '', kind: kind_(x.primaryType || ''),
+          country: ad.country, city: ad.city, area: ad.area, status: x.businessStatus || '', maps: x.googleMapsUri || '' };
       });
     });
   }
 
+
+  /** Google 地址元件 → 國家、縣市、地區（給口袋名單分類用） */
+  function addr_(comps) {
+    var g = function (t) { for (var i = 0; i < comps.length; i++) if ((comps[i].types || []).indexOf(t) >= 0) return comps[i].longText || ''; return ''; };
+    var country = g('country'), a1 = g('administrative_area_level_1'), loc = g('locality'), sub = g('sublocality_level_1') || g('sublocality') || g('administrative_area_level_2');
+    var city = loc || a1, area = sub && sub !== city ? sub : '';
+    return { country: country, city: city, area: area };
+  }
+  /** Google 地點類型 → 口袋名單類型 */
+  function kind_(t) {
+    if (!t) return '';
+    if (/cafe|coffee|bakery|dessert|confectionery|ice_cream|tea_house|donut|chocolate|juice/.test(t)) return '咖啡甜點';
+    if (/restaurant|food|bar$|pub|izakaya|meal|diner|steak|ramen|sushi|bistro|brunch|deli/.test(t)) return '餐廳';
+    if (/department_store|shopping_mall/.test(t)) return '百貨';
+    if (/store|shop|market|supermarket|outlet|pharmacy|drugstore/.test(t)) return '購物';
+    if (/hotel|lodging|inn|hostel|resort|guest_house|ryokan|motel/.test(t)) return '住宿';
+    if (/museum|park|temple|shrine|church|tourist|attraction|garden|zoo|aquarium|castle|landmark|gallery|amusement|historical|beach|hiking|national_park|observation|monument|plaza|spa|onsen|theme_park|cultural/.test(t)) return '景點';
+    return '其他';
+  }
+  var SHOT_PROMPT = '這是社群貼文或網頁的截圖（IG、Threads、FB、部落格等），內容是介紹店家或景點。請用繁體中文整理成 JSON，不要輸出其他文字：' +
+    '{"places":[{"name":"店名或景點中文名稱","local":"當地語言原文名稱（含分店名，越精確越好）","city":"城市","type":"餐廳｜咖啡甜點｜景點｜購物｜百貨｜伴手禮｜住宿｜其他 選一",' +
+    '"items":"推薦品項","tips":"注意事項：排隊、預約、公休、只收現金、營業時間、季節限定","price":"價格或門票（原文幣別，例如 1,200 円）"}]}。只列截圖裡真的有寫或拍到的地點，最多 10 個；看不出地點就回 {"places":[]}。';
+
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 5 }; },
+    'ping': function () { return { pong: true, version: 6 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -401,6 +426,20 @@ var HUB_EXPORT = (function () {
     'places.search': function (a, who) {
       need_(who, 'viewer');
       return { cands: matchMany_([{ name: a.q, city: a.city || '' }], '')[0] || [] };
+    },
+
+    /** 讀截圖：AI 找出店名，再到 Google 地圖定位。images: data URL 陣列（最多 3 張） */
+    'ai.shot': function (a, who) {
+      need_(who, 'editor');
+      var imgs = (a.images || []).slice(0, 3).map(function (u) { var m = String(u).match(/^data:(image\/[a-z+]+);base64,(.+)$/); return m ? { inlineData: { mimeType: m[1], data: m[2] } } : null; }).filter(Boolean);
+      if (!imgs.length) throw new Error('沒有收到截圖');
+      use_('ai');
+      var hint = String(a.hint || '').trim();
+      var ai = gemini_(imgs.concat([{ text: SHOT_PROMPT + (a.text ? '\n貼文文字：' + String(a.text).slice(0, 4000) : '') + (hint ? '\n提示：地點在「' + hint + '」。' : '') }]));
+      var places = ((ai.data || {}).places || []).slice(0, 10), cands = [];
+      try { cands = matchMany_(places, hint); } catch (e) {}
+      places.forEach(function (pl, i) { pl.cands = cands[i] || []; });
+      return { places: places, model: ai.model };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');
