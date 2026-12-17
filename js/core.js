@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.1.2';
+  TH.VERSION = '0.1.3';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -199,14 +199,67 @@
 
   /* ---------- 底部面板（表單用） ---------- */
   TH.sheet = {
-    open(html, onMount) {
+    /* opts.onClose()：按 ✕、點外面、按 Esc 時先呼叫（例如存草稿），回傳 false 就不關 */
+    open(html, onMount, opts) {
       const sh = document.getElementById('sheet'), card = sh.firstElementChild;
-      card.innerHTML = html; sh.hidden = false;
-      sh.onclick = (e) => { if (e.target === sh) TH.sheet.close(); };
+      card.innerHTML = '<div class="sheet-bar"><button type="button" class="sheet-x" aria-label="關閉">✕</button></div>' + html;
+      sh.hidden = false; card.scrollTop = 0;
+      TH.sheet._onClose = (opts && opts.onClose) || null;
+      sh.onclick = (e) => { if (e.target === sh) TH.sheet.dismiss(); };
+      card.querySelector('.sheet-x').onclick = () => TH.sheet.dismiss();
       if (onMount) onMount(card);
       return card;
     },
-    close() { document.getElementById('sheet').hidden = true; },
+    /* 使用者主動關閉（會先跑 onClose） */
+    async dismiss() {
+      const f = TH.sheet._onClose;
+      if (f && (await f()) === false) return;
+      TH.sheet.close();
+    },
+    /* 程式關閉（存好之後用，不跑 onClose） */
+    close() { TH.sheet._onClose = null; document.getElementById('sheet').hidden = true; },
+  };
+
+  /* ---------- 分享（iPhone 會跳出分享選單：LINE、訊息、複製連結…） ---------- */
+  TH.appUrl = () => location.origin + location.pathname;
+  TH.share = async function (o) {
+    const data = { title: o.title || '旅遊整合', text: o.text || '', url: o.url || '' };
+    if (!data.text) delete data.text;
+    if (!data.url) delete data.url;
+    if (navigator.share) {
+      try { await navigator.share(data); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    const txt = [o.text, o.url].filter(Boolean).join('\n');
+    try { await navigator.clipboard.writeText(txt); TH.toast('已複製，可以貼給朋友'); }
+    catch (e) { prompt('複製下面的內容分享給朋友', txt); }
+  };
+
+  /* ---------- 用名稱找地區（OpenStreetMap，免費、不用金鑰；找不到就手動填） ---------- */
+  TH.geoSearch = async function (q) {
+    const u = 'https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&accept-language=zh-TW&q=' + encodeURIComponent(q);
+    const r = await fetch(u, { headers: { Accept: 'application/json' } });
+    if (!r.ok) throw new Error('查詢失敗 ' + r.status);
+    return (await r.json()).map((x) => {
+      const a = x.address || {};
+      return {
+        label: x.display_name, name: x.name || '',
+        country: a.country || '',
+        city: a.city || a.town || a.village || a.county || a.state || a.province || '',
+        area: a.city_district || a.suburb || a.quarter || a.neighbourhood || a.borough || '',
+        lat: Number(x.lat), lng: Number(x.lon),
+      };
+    });
+  };
+
+  /* ---------- 從 Google 地圖網址抓名稱和座標 ---------- */
+  TH.parseMapsUrl = function (url) {
+    const out = {};
+    const m = /google\.[^/]+\/maps\/place\/([^/?#]+)/.exec(url || '');
+    if (m) { try { out.name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { out.name = m[1]; } }
+    const c = /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(url || '') || /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(url || '');
+    if (c) { out.lat = Number(c[1]); out.lng = Number(c[2]); }
+    out.short = /maps\.app\.goo\.gl|goo\.gl\/maps/.test(url || '');
+    return out;
   };
 
   /* ---------- 圖片壓縮（截圖存手機用） ---------- */

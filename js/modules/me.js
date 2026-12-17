@@ -15,6 +15,10 @@
         '<label class="f"><span>住宿開業或翻新（幾年內）</span><input type="number" id="s_years" inputmode="numeric" value="' + esc(s.hotelYears) + '"></label></div>' +
         '<label class="f"><span>機票雷達網址</span><input type="url" id="s_radar" value="' + esc(s.radarUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
         '<button class="btn" id="s_save">儲存</button></div>' +
+        '<h2>分享給朋友</h2><div class="card"><div class="row" style="flex-wrap:wrap">' +
+        '<button class="btn sec" id="s_shareapp">分享旅遊整合 App</button>' +
+        (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') +
+        '</div><p class="muted small" style="margin-bottom:0">朋友打開後可以加到主畫面。現在資料只存在你的手機，朋友看不到你的收藏和行程；設定雲端同步後才能一起看。</p></div>' +
         '<h2>雲端同步</h2><div class="card">' +
         '<p class="muted small" style="margin-top:0">沒設定時，資料只存在這支手機。設定後端後，資料會同步到你的 Google 試算表，其他成員也看得到。</p>' +
         '<label class="f"><span>後端網址</span><input type="url" id="s_url" value="' + esc(s.backendUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
@@ -23,6 +27,9 @@
         '<h2>備份</h2><div class="card"><div class="kv"><span>手機裡的資料</span><b>' + all.filter((d) => !d.deleted).length + ' 筆</b></div>' +
         '<div style="margin-top:10px"><button class="btn sec small" id="s_export">匯出備份檔</button></div></div>' +
         '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
+      TH.$('#s_shareapp', view).onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
+      const sr = TH.$('#s_shareradar', view);
+      if (sr) sr.onclick = () => TH.share({ title: '便宜機票雷達', text: '高雄出發的便宜機票，每週自動更新', url: s.radarUrl });
       TH.$('#s_save', view).onclick = async () => {
         await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5, radarUrl: TH.$('#s_radar', view).value.trim() });
         TH.toast('已儲存');
