@@ -7,6 +7,103 @@
   const { esc } = TH;
   const TYPES = ['餐廳', '咖啡甜點', '景點', '購物', '百貨', '伴手禮', '住宿', '其他'];
   let filter = { q: '', area: '' };
+  let mode = 'mine'; // mine＝我的收藏；lib＝城市景點庫
+  const LIB = { areas: null, area: '', cat: '', places: {}, showNo: false, err: '' };
+  const CAT_TO_TYPE = { '市場・購物': '購物', '住宿': '住宿' };
+
+  function segHTML() {
+    return '<div class="seg"><button data-mode="mine" class="' + (mode === 'mine' ? 'cur' : '') + '">我的收藏</button>' +
+      '<button data-mode="lib" class="' + (mode === 'lib' ? 'cur' : '') + '">城市景點庫</button></div>';
+  }
+  function bindSeg(view) {
+    view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => { mode = b.dataset.mode; render(view); }));
+  }
+  function render(view) { return mode === 'lib' ? lib(view) : list(view); }
+
+  const stars = (pop) => (pop >= 20 ? '★★★' : pop >= 8 ? '★★' : '★');
+  const imgUrl = (u) => (u ? String(u).replace(/^http:/, 'https:') + (String(u).includes('?') ? '&' : '?') + 'width=360' : '');
+
+  async function lib(view) {
+    const s = await TH.settings.all();
+    if (!s.backendUrl) {
+      view.innerHTML = segHTML() + '<div class="empty"><div class="big">🗺️</div><p>要先設定雲端同步</p><p class="muted">到「我 › 雲端同步」貼上後端網址和權杖。</p></div>';
+      return bindSeg(view);
+    }
+    if (!LIB.areas) {
+      view.innerHTML = segHTML() + '<div class="empty"><p class="muted">讀取景點庫…</p></div>'; bindSeg(view);
+      try { LIB.areas = (await TH.api('places.areas')).areas; LIB.err = ''; } catch (e) { LIB.err = e.message; LIB.areas = null; }
+      if (!LIB.areas) { view.innerHTML = segHTML() + '<div class="empty"><p>讀不到景點庫</p><p class="muted small">' + esc(LIB.err) + '</p></div>'; return bindSeg(view); }
+      if (!LIB.area && LIB.areas[0]) LIB.area = LIB.areas[0].area;
+    }
+    let h = segHTML() + '<div class="chips scroll">' + LIB.areas.map((a) =>
+      '<button data-la="' + esc(a.area) + '" class="' + (LIB.area === a.area ? 'cur' : '') + '">' + esc(a.area) + ' <span class="muted">' + a.total + '</span></button>').join('') + '</div>';
+    let ps = LIB.places[LIB.area];
+    if (!ps) {
+      view.innerHTML = h + '<div class="empty"><p class="muted">讀取「' + esc(LIB.area) + '」…</p></div>'; bindLib(view);
+      try { ps = LIB.places[LIB.area] = (await TH.api('places.list', { area: LIB.area })).places; }
+      catch (e) { view.innerHTML = h + '<div class="empty"><p>讀取失敗</p><p class="muted small">' + esc(e.message) + '</p></div>'; return bindLib(view); }
+    }
+    const cats = [...new Set(ps.map((p) => p.cat))];
+    const shown = ps.filter((p) => (!LIB.cat || p.cat === LIB.cat) && (LIB.showNo || p.status !== '不去'));
+    h += '<div class="chips"><button data-lc="" class="' + (LIB.cat ? '' : 'cur') + '">全部</button>' +
+      cats.map((c) => '<button data-lc="' + esc(c) + '" class="' + (LIB.cat === c ? 'cur' : '') + '">' + esc(c) + '</button>').join('') + '</div>' +
+      '<div class="row small muted" style="margin:0 2px 8px"><span class="grow">依人氣排序・' + shown.length + ' 個</span>' +
+      '<label><input type="checkbox" id="l_no"' + (LIB.showNo ? ' checked' : '') + '> 顯示「不去」</label></div>' +
+      shown.map(pcard).join('') +
+      '<p class="muted small">景點清單來自 Wikidata（公共領域資料），人氣＝有幾種語言的維基百科介紹它。按「想去」會同時加進你的口袋名單。</p>';
+    view.innerHTML = h; bindLib(view);
+  }
+
+  function pcard(p) {
+    const st = p.status && p.status !== '未看' ? '<span class="tag ' + (p.status === '想去' ? 'ok' : '') + '">' + esc(p.status) + '</span>' : '';
+    return '<div class="card place"><div class="row" style="align-items:flex-start">' +
+      (p.img ? '<img class="pimg" loading="lazy" src="' + esc(imgUrl(p.img)) + '" alt="">' : '') +
+      '<div class="grow"><div class="title">' + esc(p.name) + ' ' + st + '</div>' +
+      (p.ja && p.ja !== p.name ? '<div class="muted small">' + esc(p.ja) + '</div>' : '') +
+      '<div class="small" style="color:var(--sub)">' + esc(p.cat) + (p.adm ? '・' + esc(p.adm) : '') + ' <span class="stars">' + stars(Number(p.pop) || 0) + '</span></div>' +
+      (p.desc ? '<div class="small" style="margin-top:4px">' + esc(p.desc) + '</div>' : '') + '</div></div>' +
+      '<div class="row" style="margin-top:8px;flex-wrap:wrap">' +
+      '<button class="btn small" data-want="' + esc(p.id) + '">' + (p.status === '想去' ? '已想去' : '想去') + '</button>' +
+      '<button class="btn sec small" data-no="' + esc(p.id) + '">' + (p.status === '不去' ? '取消不去' : '不去') + '</button>' +
+      '<a class="btn sec small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent((p.ja || p.name) + (p.lat ? ' ' : '')) + '">Google 地圖・評論</a>' +
+      (p.wiki ? '<a class="btn sec small" target="_blank" rel="noopener" href="' + esc(p.wiki) + '">維基百科</a>' : '') + '</div></div>';
+  }
+
+  function bindLib(view) {
+    bindSeg(view);
+    view.querySelectorAll('[data-la]').forEach((b) => (b.onclick = () => { LIB.area = b.dataset.la; LIB.cat = ''; lib(view); }));
+    view.querySelectorAll('[data-lc]').forEach((b) => (b.onclick = () => { LIB.cat = b.dataset.lc; lib(view); }));
+    const no = TH.$('#l_no', view); if (no) no.onchange = () => { LIB.showNo = no.checked; lib(view); };
+    const find = (id) => (LIB.places[LIB.area] || []).find((x) => x.id === id);
+    view.querySelectorAll('[data-want]').forEach((b) => (b.onclick = async () => {
+      const p = find(b.dataset.want); if (!p) return;
+      const next = p.status === '想去' ? '未看' : '想去';
+      b.disabled = true;
+      try {
+        await TH.api('places.mark', { id: p.id, status: next });
+        p.status = next;
+        if (next === '想去') {
+          const mine = await TH.docs.list('place');
+          if (!mine.some((x) => x.data.wd === p.id)) {
+            await TH.docs.save('place', {
+              name: p.name, type: CAT_TO_TYPE[p.cat] || '景點', country: '', city: p.adm || '', area: p.area || '',
+              note: p.desc || '', tags: [p.cat], shots: [], url: p.wiki || '', lat: p.lat || null, lng: p.lng || null,
+              wd: p.id, status: '已確認', source: 'wikidata',
+            }, { trip: null });
+          }
+          TH.toast('已加進口袋名單');
+        }
+      } catch (e) { TH.toast('失敗：' + e.message); }
+      lib(view);
+    }));
+    view.querySelectorAll('[data-no]').forEach((b) => (b.onclick = async () => {
+      const p = find(b.dataset.no); if (!p) return;
+      const next = p.status === '不去' ? '未看' : '不去';
+      b.disabled = true;
+      try { await TH.api('places.mark', { id: p.id, status: next }); p.status = next; } catch (e) { TH.toast('失敗：' + e.message); }
+      lib(view);
+    }));
+  }
 
   const platformOf = (url) => {
     if (!url) return '';
@@ -27,7 +124,7 @@
       if (!q) return true;
       return [d.name, d.country, d.city, d.area, d.type, d.note, (d.tags || []).join(' ')].join(' ').toLowerCase().includes(q);
     });
-    view.innerHTML =
+    view.innerHTML = segHTML() +
       '<div class="searchbar"><input type="text" id="q" placeholder="搜尋名稱、地區、標籤" value="' + esc(filter.q) + '"></div>' +
       (areas.length ? '<div class="chips"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' +
         areas.map((a) => '<button data-a="' + esc(a) + '" class="' + (filter.area === a ? 'cur' : '') + '">' + esc(a) + '</button>').join('') + '</div>' : '') +
@@ -40,6 +137,7 @@
     view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = async () => edit(await TH.docs.get(b.dataset.edit))));
     view.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async () => sharePlace(await TH.docs.get(b.dataset.share))));
     TH.$('#add', view).onclick = () => edit();
+    bindSeg(view);
   }
 
   function card(p) {
@@ -164,5 +262,5 @@
       });
   }
 
-  TH.register({ id: 'explore', title: '探索・口袋名單', tab: '探索', icon: '📌', render: (v) => list(v) });
+  TH.register({ id: 'explore', title: '探索・口袋名單', tab: '探索', icon: '📌', render: (v) => render(v) });
 })();
