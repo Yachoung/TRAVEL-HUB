@@ -344,7 +344,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 15 }; },
+    'ping': function () { return { pong: true, version: 16 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -672,7 +672,7 @@ var HUB_EXPORT = (function () {
       var retry = []; res.forEach(function (x, i) { if (!x && modes[i] === 'TRANSIT') retry.push(i); });
       if (retry.length) {
         var r2 = UrlFetchApp.fetchAll(retry.map(function (i) { return req(legs[i], 'DRIVE'); }));
-        retry.forEach(function (i, k) { res[i] = parse(r2[k], 'DRIVE'); });
+        retry.forEach(function (i, k) { res[i] = parse(r2[k], 'DRIVE'); if (res[i]) res[i].noTransit = true; });   // Google 不提供日本的大眾運輸路線給 API
       }
       return { legs: res, errs: errs.slice(0, 3) };
     },

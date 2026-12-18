@@ -35,6 +35,7 @@
   const MODE_TXT = { WALK: '走路', TRANSIT: '電車／巴士', DRIVE: '開車／計程車' };
   function realLeg(a, b, rt) {
     if (!rt || rt.k !== legKey(a, b) || !rt.min) return null;
+    if (rt.noTransit) { const e = leg(a, b); return Object.assign({}, e, { mode: e.mode + '（估算・計程車約 ' + rt.min + ' 分）', real: true }); }
     const mode = (MODE_TXT[rt.mode] || '移動') + (rt.lines && rt.lines.length ? '（' + rt.lines.slice(0, 3).join('→') + '）' : '');
     return { mode, min: rt.min + (rt.mode === 'TRANSIT' ? 5 : 0), steps: rt.mode === 'WALK' ? Math.round(rt.km * 1350) : rt.mode === 'TRANSIT' ? 900 : 200, km: rt.km, real: true, walk: rt.mode === 'WALK' };
   }
@@ -358,7 +359,7 @@
     }
     h += (day > 0 && list.length ? '<button class="btn block" id="p_rt" style="margin-top:8px">🚃 ' + (sc.real ? '重新查' : '用 Google 查') + '這天的真實交通時間</button>' : '') +
       '<div class="wnav"><button class="btn sec" id="p_redo">重新引導</button><button class="btn sec" id="p_map">整天路線地圖</button></div>' +
-      '<p class="small muted">' + (sc.real ? '交通時間來自 Google 路線（大眾運輸另加 5 分鐘找月台、等車）。調整順序後要再按一次。' : '目前的交通時間是直線距離估算（1.2 公里內算走路，其他算搭車）。按上面的按鈕改用 Google 真實路線。') + '</p>';
+      '<p class="small muted">' + (sc.real ? '走路和計程車時間來自 Google 路線；日本的電車、巴士 Google 不提供給程式查，所以用估算，出發時按「導航」看 Google 地圖的實際班次。調整順序後要再按一次。' : '目前的交通時間是直線距離估算（1.2 公里內算走路，其他算搭車）。按上面的按鈕改用 Google 真實路線。') + '</p>';
     view.innerHTML = h;
 
     const save = (s, patch) => TH.docs.save('stop', Object.assign({}, s.data, patch), { id: s.id, trip: tripId });
