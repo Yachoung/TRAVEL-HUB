@@ -20,37 +20,50 @@
 
   /* ---------- 列表＋分析 ---------- */
   async function home(view, seg) {
-    const all = (await TH.docs.list('source')).filter((s) => s.data.platform === 'YouTube').sort((a, b) => b.updated - a.updated);
+    const all = (await TH.docs.list('source')).filter((s) => Array.isArray(s.data.places)).sort((a, b) => b.updated - a.updated);
     const s = await TH.settings.all();
     view.innerHTML = seg +
-      '<div class="card"><div class="title">▶️ 從 YouTube 影片整理重點</div>' +
-      '<p class="small muted" style="margin:4px 0 8px">貼上旅遊影片網址，AI 會整理：重點摘要、介紹的店和景點（先在 Google 地圖找好位置）、必買伴手禮、交通資訊。勾選後一鍵加進口袋名單。</p>' +
-      '<input type="url" id="v_url" placeholder="https://youtu.be/…" inputmode="url">' +
+      '<div class="card"><div class="title">▶️ 從影片、文章整理重點</div>' +
+      '<p class="small muted" style="margin:4px 0 8px">貼上 YouTube、Threads、IG、部落格或旅遊網站的網址，AI 會整理：重點摘要、介紹的店和景點（先在 Google 地圖找好位置）、必買伴手禮、交通資訊。勾選後一鍵加進口袋名單。</p>' +
+      '<input type="url" id="v_url" placeholder="貼上網址" inputmode="url">' +
+      '<label class="btn sec block" style="margin-top:8px;text-align:center">📹 上傳影片（IG、Threads 影片用螢幕錄影）<input type="file" id="v_file" accept="video/*" hidden></label><div id="v_fname" class="small muted"></div>' +
       '<input type="text" id="v_hint" placeholder="城市（選填，例如：金澤）" style="margin-top:8px">' +
-      '<details style="margin-top:8px"><summary class="small">影片太長或分析失敗？改貼逐字稿</summary>' +
-      '<p class="small muted">YouTube App：影片下方「…更多」›「顯示轉錄稿」，全選複製後貼在這裡。</p>' +
-      '<textarea id="v_tr" rows="5" placeholder="貼上逐字稿（選填）"></textarea></details>' +
+      '<details style="margin-top:8px"><summary class="small">讀不到或分析失敗？改貼文字</summary>' +
+      '<p class="small muted">YouTube：影片下方「…更多」›「顯示轉錄稿」全選複製。文章或貼文：直接複製內文。</p>' +
+      '<textarea id="v_tr" rows="5" placeholder="貼上逐字稿或文章文字（選填）"></textarea></details>' +
       '<button class="btn" id="v_go" style="width:100%;margin-top:10px"' + (s.backendUrl ? '' : ' disabled') + '>開始分析</button>' +
-      '<div id="v_msg" class="small muted" style="margin-top:6px">' + (s.backendUrl ? '一支 20 分鐘的影片大約要 30～60 秒。' : '要先到「我 › 雲端同步」設定後端。') + '</div></div>' +
-      (all.length ? '<h2>分析過的影片</h2>' + all.map((x) => {
+      '<div id="v_msg" class="small muted" style="margin-top:6px">' + (s.backendUrl ? '影片約 30～60 秒，文章約 15 秒。' : '要先到「我 › 雲端同步」設定後端。') + '</div></div>' +
+      (all.length ? '<h2>分析過的影片和文章</h2>' + all.map((x) => {
         const d = x.data, n = (d.places || []).length, added = (d.places || []).filter((p) => p.placeId).length;
         return '<div class="card tap row" data-src="' + esc(x.id) + '" style="gap:10px">' + (d.thumb ? '<img src="' + esc(d.thumb) + '" alt="" style="width:96px;height:54px;object-fit:cover;border-radius:8px">' : '') +
-          '<div class="grow"><div class="title" style="font-size:15px">' + esc(d.title || '（沒有標題）') + '</div><div class="small muted">' + esc([d.channel, d.city].filter(Boolean).join('・')) + '・' + n + ' 個地點' + (added ? '・已收藏 ' + added : '') + '</div></div></div>';
+          '<div class="grow"><div class="title" style="font-size:15px">' + esc(d.title || '（沒有標題）') + '</div><div class="small muted">' + esc([d.platform, d.channel, d.city].filter(Boolean).join('・')) + '・' + n + ' 個地點' + (added ? '・已收藏 ' + added : '') + '</div></div></div>';
       }).join('') : '');
     view.querySelectorAll('[data-src]').forEach((el) => (el.onclick = () => TH.go('#/explore/video/' + el.dataset.src)));
     const go = TH.$('#v_go', view); const msg = TH.$('#v_msg', view);
+    let vfile = null;
+    TH.$('#v_file', view).onchange = (e) => {
+      vfile = e.target.files[0] || null;
+      if (vfile && vfile.size > 18e6) { TH.toast('影片太大（上限約 18MB），請剪短或只錄重點那段'); vfile = null; e.target.value = ''; }
+      TH.$('#v_fname', view).textContent = vfile ? '已選：' + vfile.name + '（' + (vfile.size / 1e6).toFixed(1) + 'MB）。可以在上面貼原貼文網址（選填）' : '';
+    };
+    const toData = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
     go.onclick = async () => {
       if (busy) return;
       const url = TH.$('#v_url', view).value.trim(), tr = TH.$('#v_tr', view).value.trim();
-      if (!url && !tr) return TH.toast('請貼上影片網址');
+      if (!url && !tr && !vfile) return TH.toast('請貼上網址，或上傳影片');
       const vid = (url.match(/(?:youtu\.be\/|v=|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
-      const old = vid && all.find((x) => x.data.vid === vid);
+      const base = url.split('?')[0];
+      const old = !vfile && (vid ? all.find((x) => x.data.vid === vid) : url && all.find((x) => x.data.url && x.data.url.split('?')[0] === base));
       if (old && !tr && !confirm('這支影片分析過了，要重新分析嗎？（按取消直接打開舊的結果）')) return TH.go('#/explore/video/' + old.id);
-      busy = true; go.disabled = true; msg.textContent = 'AI 正在看影片、整理重點，再到 Google 地圖找位置…（請不要切出 App）';
+      busy = true; go.disabled = true; msg.textContent = 'AI 正在' + (vfile || vid ? '看影片' : '讀文章') + '、整理重點，再到 Google 地圖找位置…（請不要切出 App）';
       try {
-        const r = await TH.api('video.analyze', { url, hint: TH.$('#v_hint', view).value.trim(), transcript: tr });
+        const hint = TH.$('#v_hint', view).value.trim();
+        let r;
+        if (vfile) { msg.textContent = '上傳影片中…'; r = await TH.api('video.analyze', { file: await toData(vfile), url, title: vfile.name.replace(/\.\w+$/, ''), hint }); r.platform = /threads/i.test(url) ? 'Threads' : /instagram/i.test(url) ? 'Instagram' : '影片檔'; }
+        else if (vid || (tr && !url)) { r = await TH.api('video.analyze', { url, hint, transcript: tr }); r.platform = vid ? 'YouTube' : '貼上文字'; }
+        else r = await TH.api('web.analyze', { url, hint, text: tr });
         const places = r.places.map((p) => Object.assign({}, p, { pick: p.cands.length ? 0 : -1, on: !!p.cands.length && (!p.cands[0] || p.cands[0].status !== 'CLOSED_PERMANENTLY') }));
-        const data = Object.assign({}, r.meta, { platform: 'YouTube', summary: r.summary, city: r.city, country: r.country, points: r.points, souvenirs: r.souvenirs, transport: r.transport, model: r.model, analyzedAt: Date.now(),
+        const data = Object.assign({}, r.meta, { platform: r.platform || 'YouTube', summary: r.summary, city: r.city, country: r.country, points: r.points, souvenirs: r.souvenirs, transport: r.transport, model: r.model, analyzedAt: Date.now(),
           places: places.map(slim) });
         const doc = await TH.docs.save('source', data, { id: old ? old.id : undefined, trip: null });
         CAND[doc.id] = places.map((p) => p.cands);
@@ -67,6 +80,7 @@
   function slim(p) {
     const c = p.pick >= 0 ? p.cands[p.pick] : null;
     return { name: p.name, local: p.local, city: p.city, type: TYPES.includes(p.type) ? p.type : '其他', why: p.why, items: p.items, tips: p.tips, t: p.t,
+      img: p.img || '', addr: p.addr || '', hours: p.hours || '',
       gid: c ? c.gid : '', gname: c ? c.gname : '', lat: c ? c.lat : null, lng: c ? c.lng : null, geoAt: c ? Date.now() : 0, on: !!p.on, placeId: p.placeId || '' };
   }
 
@@ -74,7 +88,7 @@
   async function result(view, id) {
     const doc = await TH.docs.get(id);
     if (!doc) { view.innerHTML = '<div class="empty">找不到這筆分析</div>'; return; }
-    TH.setTitle('影片重點', '#/explore/video');
+    TH.setTitle('影片・文章重點', '#/explore/video');
     const d = doc.data, P = d.places || [], cands = CAND[id] || [];
     const save = () => TH.docs.save('source', d, { id, trip: null });
     let h = '<div class="card">' + (d.thumb ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener"><img src="' + esc(d.thumb) + '" alt="影片縮圖" style="width:100%;border-radius:10px"></a>' : '') +
@@ -89,10 +103,12 @@
       return '<div class="card" style="padding:12px">' +
         '<div class="row" style="align-items:flex-start;gap:10px">' +
         (p.placeId ? '<span class="pill ok" title="已在口袋名單">✓</span>' : '<input type="checkbox" class="chk" data-on="' + i + '"' + (p.on ? ' checked' : '') + (ok ? '' : ' disabled') + ' aria-label="加入口袋名單">') +
-        '<div class="grow"><div class="title" style="font-size:16px">' + (ICON[p.type] || '📌') + ' ' + esc(p.name) + '</div>' +
+        '<div class="grow">' + (p.img ? '<img src="' + esc(p.img) + '" referrerpolicy="no-referrer" loading="lazy" alt="" style="width:100%;max-height:180px;object-fit:cover;border-radius:10px;margin-bottom:6px" onerror="this.remove()">' : '') +
+        '<div class="title" style="font-size:16px">' + (ICON[p.type] || '📌') + ' ' + esc(p.name) + '</div>' +
         (p.local && p.local !== p.name ? '<div class="small muted">' + esc(p.local) + '</div>' : '') +
         (p.why ? '<div class="small" style="margin-top:4px">' + tlink(d, p.t) + esc(p.why) + '</div>' : '') +
         (p.items ? '<div class="small">🍴 ' + esc(p.items) + '</div>' : '') +
+        (p.hours ? '<div class="small">🕘 ' + esc(p.hours) + '</div>' : '') +
         (p.tips ? '<div class="small" style="color:var(--warn,#b45309)">⚠️ ' + esc(p.tips) + '</div>' : '') +
         '<div class="small" style="margin-top:6px;padding:6px 8px;background:var(--bg2,#f3f1ec);border-radius:8px">' +
         (ok ? '📍 <b>' + esc(p.gname) + '</b>' + (c[0] && c.find((x) => x.gid === p.gid) ? '<br><span class="muted">' + esc(c.find((x) => x.gid === p.gid).addr) + '</span>' + (STATUS[c.find((x) => x.gid === p.gid).status] ? ' ' + STATUS[c.find((x) => x.gid === p.gid).status] : '') : '')
@@ -125,8 +141,8 @@
         const note = [p.why, p.items ? '推薦：' + p.items : '', p.tips ? '注意：' + p.tips : ''].filter(Boolean).join('\n');
         const pd = await TH.docs.save('place', {
           name: p.name, local: p.local || '', type: p.type, country: d.country || '', city: p.city || d.city || '', area: '',
-          note, tags: ['YouTube'], shots: [], url: at(d, p.t) || d.url, platform: 'YouTube', srcId: id,
-          gid: p.gid, lat: p.lat, lng: p.lng, geoAt: p.geoAt, status: '已確認', source: 'youtube',
+          note: [note, p.hours ? '營業：' + p.hours : ''].filter(Boolean).join('\n'), tags: [d.platform || 'YouTube'], shots: [], img: p.img || '', url: at(d, p.t) || d.url, platform: d.platform || 'YouTube', srcId: id,
+          gid: p.gid, lat: p.lat, lng: p.lng, geoAt: p.geoAt, status: '已確認', source: String(d.platform || 'youtube').toLowerCase(),
         }, { trip: null });
         p.placeId = pd.id; n++;
       }

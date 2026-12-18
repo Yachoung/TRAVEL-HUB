@@ -201,7 +201,7 @@ var HUB_EXPORT = (function () {
     var reqs = list.map(function (pl) {
       return { url: 'https://places.googleapis.com/v1/places:searchText', method: 'post', contentType: 'application/json', muteHttpExceptions: true,
         headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.addressComponents,places.location,places.primaryType,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
-        payload: JSON.stringify({ textQuery: [pl.local || pl.name, pl.city || hint || ''].join(' ').trim(), languageCode: 'zh-TW', maxResultCount: 3 }) };
+        payload: JSON.stringify({ textQuery: [pl.local || pl.name, pl.addr || pl.city || hint || ''].join(' ').trim(), languageCode: 'zh-TW', maxResultCount: 3 }) };
     });
     return UrlFetchApp.fetchAll(reqs).map(function (r) {
       var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
@@ -237,9 +237,68 @@ var HUB_EXPORT = (function () {
     '{"places":[{"name":"店名或景點中文名稱","local":"當地語言原文名稱（含分店名，越精確越好）","city":"城市","type":"餐廳｜咖啡甜點｜景點｜購物｜百貨｜伴手禮｜住宿｜其他 選一",' +
     '"items":"推薦品項","tips":"注意事項：排隊、預約、公休、只收現金、營業時間、季節限定","price":"價格或門票（原文幣別，例如 1,200 円）"}]}。只列截圖裡真的有寫或拍到的地點，最多 10 個；看不出地點就回 {"places":[]}。';
 
+
+  /* ---------- 網頁文章（部落格、旅遊網站）→ 純文字＋圖片清單 ---------- */
+  var TRACK = /^(utm_\w+|cid|ud\d|gad_source|gclid|fbclid|ccy|is_trans_source|igshid|si|ref|ref_src|mc_\w+|_ga|yclid|msclkid)$/i;
+  function cleanUrl_(u) {
+    var m = String(u || '').trim().match(/^(https?:\/\/[^?#]+)(\?[^#]*)?/i);
+    if (!m) return '';
+    var q = (m[2] || '').slice(1).split('&').filter(function (kv) { return kv && !TRACK.test(kv.split('=')[0]); });
+    return m[1] + (q.length ? '?' + q.join('&') : '');
+  }
+  function absUrl_(src, base) {
+    if (!src) return '';
+    if (/^https?:\/\//i.test(src)) return src;
+    if (/^\/\//.test(src)) return 'https:' + src;
+    var o = base.match(/^(https?:\/\/[^\/]+)/i)[1];
+    return src.charAt(0) === '/' ? o + src : base.replace(/[^\/]*$/, '') + src;
+  }
+  function decode_(t) {
+    return t.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+      .replace(/&#(\d+);/g, function (m, n) { return String.fromCharCode(+n); }).replace(/&#x([0-9a-f]+);/gi, function (m, n) { return String.fromCharCode(parseInt(n, 16)); });
+  }
+  function socialText_(url) {
+    // Threads／IG／FB 會擋一般程式，但會給「分享預覽」用的資料（貼文文字＋封面）
+    var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)', 'Accept-Language': 'zh-TW,zh;q=0.9' } });
+    var html = res.getContentText() || '';
+    var meta = function (p) { var m = html.match(new RegExp('<meta[^>]+(?:property|name)=["\']' + p + '["\'][^>]*content=["\']([^"\']*)', 'i')) || html.match(new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']' + p + '["\']', 'i')); return m ? decode_(m[1]) : ''; };
+    var desc = meta('og:description') || meta('description'), title = meta('og:title');
+    if (!desc || desc.length < 15) throw new Error('這則貼文讀不到文字（可能是私人帳號，或平台擋住了）。可以改用「上傳影片」（螢幕錄影也行）或截圖');
+    return { title: title, site: /threads/i.test(url) ? 'Threads' : /instagram/i.test(url) ? 'Instagram' : 'Facebook', cover: meta('og:image'), imgs: meta('og:image') ? [{ src: meta('og:image'), alt: '封面' }] : [], text: (title + '\n' + desc).slice(0, 20000), social: true };
+  }
+  function pageText_(url) {
+    if (/^https?:\/\/([\w-]+\.)?(threads\.(net|com)|instagram\.com|facebook\.com|fb\.watch)\//i.test(url)) return socialText_(url);
+    var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true,
+      headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'zh-TW,zh;q=0.9,ja;q=0.8' } });
+    var code = res.getResponseCode();
+    if (code >= 400) throw new Error('網站不讓程式讀取（HTTP ' + code + '）。可以改貼文章文字');
+    var html = res.getContentText();
+    var meta = function (p) { var m = html.match(new RegExp('<meta[^>]+(?:property|name)=["\']' + p + '["\'][^>]*content=["\']([^"\']*)', 'i')) || html.match(new RegExp('<meta[^>]+content=["\']([^"\']*)["\'][^>]*(?:property|name)=["\']' + p + '["\']', 'i')); return m ? decode_(m[1]) : ''; };
+    var title = meta('og:title') || decode_(((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '').trim());
+    var site = meta('og:site_name'), cover = absUrl_(meta('og:image'), url);
+    var body = (html.match(/<article[\s\S]*<\/article>/i) || html.match(/<main[\s\S]*<\/main>/i) || html.match(/<body[\s\S]*<\/body>/i) || [html])[0];
+    body = body.replace(/<(script|style|noscript|svg|iframe|form|nav|footer|header|aside)[\s\S]*?<\/\1>/gi, ' ');
+    var imgs = [];
+    body = body.replace(/<img\b[^>]*>/gi, function (tag) {
+      var src = (tag.match(/\b(?:data-src|data-lazy-src|data-original|src)=["']([^"']+)["']/i) || [])[1] || '';
+      var alt = decode_((tag.match(/\balt=["']([^"']*)["']/i) || [])[1] || '');
+      src = absUrl_(src, url);
+      if (!src || /^data:|\.svg(\?|$)|logo|icon|avatar|banner|sprite|pixel|tracking/i.test(src) || imgs.length >= 60) return ' ';
+      imgs.push({ src: src, alt: alt.slice(0, 80) });
+      return '\n[圖' + imgs.length + (alt ? '：' + alt.slice(0, 40) : '') + ']\n';
+    });
+    var text = decode_(body.replace(/<\/(p|div|h\d|li|tr|section|br)>|<br\s*\/?>/gi, '\n').replace(/<h(\d)[^>]*>/gi, '\n## ').replace(/<[^>]+>/g, ' '))
+      .replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+    if (text.length < 200) throw new Error('讀不到文章內容（可能要登入或是用程式產生的頁面）。可以改貼文章文字');
+    return { title: title, site: site, cover: cover, imgs: imgs, text: text.slice(0, 60000) };
+  }
+  var WEB_PROMPT = VIDEO_PROMPT.replace('請看這支旅遊影片（或下面的逐字稿）', '請讀下面這篇旅遊文章')
+    .replace('"t":"影片時間 mm:ss（逐字稿沒有就空白）"', '"t":""').replace('"t":"出現的影片時間 mm:ss"}]', '"t":"","img":"這個地點最具代表性的圖片編號（文章裡的 [圖N] 的 N，沒有就 0）","addr":"文章寫的地址（沒有就空白）","hours":"文章寫的營業時間或公休（沒有就空白）"}]')
+    .replace('只列影片裡真的有出現或介紹的地點', '只列文章裡真的有介紹的地點，廣告和其他文章連結不要列');
+
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 10 }; },
+    'ping': function () { return { pong: true, version: 12 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -402,7 +461,9 @@ var HUB_EXPORT = (function () {
     'video.analyze': function (a, who) {
       need_(who, 'editor');
       var vid = ytId_(a.url), transcript = String(a.transcript || '').trim();
-      if (!vid && !transcript) throw new Error('看不懂這個網址，請貼 YouTube 影片網址');
+      var fm = String(a.file || '').match(/^data:(video\/[\w.+-]+);base64,(.+)$/);
+      if (!vid && !transcript && !fm) throw new Error('看不懂這個網址，請貼 YouTube 影片網址');
+      if (fm && fm[2].length > 26e6) throw new Error('影片太大（上限約 18MB）。請剪短一點，或只錄重點那段');
       var meta = { vid: vid, url: vid ? 'https://www.youtube.com/watch?v=' + vid : String(a.url || ''), title: '', channel: '', thumb: vid ? 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg' : '' };
       if (vid) {
         try {
@@ -413,7 +474,10 @@ var HUB_EXPORT = (function () {
       use_('ai');
       var hint = String(a.hint || '').trim();
       var prompt = VIDEO_PROMPT + (hint ? '\n提示：影片地點在「' + hint + '」附近。' : '') + (meta.title ? '\n影片標題：' + meta.title : '');
-      var parts = transcript ? [{ text: prompt + '\n\n逐字稿：\n' + transcript.slice(0, 60000) }] : [{ fileData: { fileUri: meta.url, mimeType: 'video/*' } }, { text: prompt }];
+      var parts = transcript ? [{ text: prompt + '\n\n逐字稿：\n' + transcript.slice(0, 60000) }]
+        : fm ? [{ inlineData: { mimeType: fm[1], data: fm[2] } }, { text: prompt + (a.url ? '\n影片來源：' + a.url : '') + (a.caption ? '\n貼文文字：' + String(a.caption).slice(0, 4000) : '') }]
+        : [{ fileData: { fileUri: meta.url, mimeType: 'video/*' } }, { text: prompt }];
+      if (fm) { meta.title = meta.title || String(a.title || '上傳的影片'); meta.url = a.url ? cleanUrl_(a.url) : ''; meta.thumb = ''; }
       var ai = gemini_(parts), d = ai.data || {};
       var places = (d.places || []).slice(0, 25);
       var cands = [];
@@ -469,6 +533,25 @@ var HUB_EXPORT = (function () {
       need_(who, 'owner');
       var r = gemini_([{ text: '只回傳 JSON：{"ok":true,"msg":"用一句繁體中文打招呼"}' }]);
       return { model: r.model, reply: (r.data || {}).msg || '' };
+    },
+
+    /* ---------- 網頁文章重點 → 口袋名單 ---------- */
+    'web.analyze': function (a, who) {
+      need_(who, 'editor');
+      var url = cleanUrl_(a.url), pasted = String(a.text || '').trim();
+      if (!url && !pasted) throw new Error('請貼網址');
+      var pg = pasted ? { title: '', site: '', cover: '', imgs: [], text: pasted.slice(0, 60000) } : pageText_(url);
+      use_('ai');
+      var hint = String(a.hint || '').trim();
+      var ai = gemini_([{ text: WEB_PROMPT + (pg.social ? '\n這是社群貼文（影片的說明文字），只有文字沒有影片內容，盡量從文字找出店名和地點。' : '') + (hint ? '\n提示：文章地點在「' + hint + '」附近。' : '') + '\n\n文章標題：' + pg.title + '\n\n文章內容：\n' + pg.text }]), d = ai.data || {};
+      var places = (d.places || []).slice(0, 25);
+      places.forEach(function (pl) { var n = parseInt(pl.img, 10); pl.img = n > 0 && pg.imgs[n - 1] ? pg.imgs[n - 1].src : ''; });
+      var cands = [];
+      try { cands = matchMany_(places, hint || d.city); } catch (e) { d.matchError = e.message; }
+      places.forEach(function (pl, i) { pl.cands = cands[i] || []; });
+      return { platform: pg.site && pg.social ? pg.site : 'Web', meta: { url: url, title: pg.title, channel: pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1] || '', thumb: pg.cover || (pg.imgs[0] || {}).src || '', vid: '' },
+        model: ai.model, summary: d.summary || '', city: d.city || '', country: d.country || '', points: d.points || [], places: places,
+        souvenirs: d.souvenirs || [], transport: d.transport || [], images: pg.imgs.slice(0, 40), matchError: d.matchError || '' };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');

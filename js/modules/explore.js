@@ -14,7 +14,7 @@
   function segHTML() {
     return '<div class="seg"><button data-mode="mine" class="' + (mode === 'mine' ? 'cur' : '') + '">我的收藏</button>' +
       '<button data-mode="lib" class="' + (mode === 'lib' ? 'cur' : '') + '">城市景點庫</button>' +
-      '<button data-mode="video" class="' + (mode === 'video' ? 'cur' : '') + '">影片重點</button></div>';
+      '<button data-mode="video" class="' + (mode === 'video' ? 'cur' : '') + '">影片・文章</button></div>';
   }
   function bindSeg(view) {
     view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => {
@@ -168,7 +168,7 @@
       '<button class="btn sec small" data-share="' + esc(p.id) + '">分享</button><button class="btn sec small" data-edit="' + esc(p.id) + '">修改</button></div>' +
       (d.note ? '<div class="small" style="margin-top:6px;white-space:pre-wrap">' + esc(d.note) + '</div>' : '') +
       ((d.tags || []).length ? '<div>' + d.tags.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
-      ((d.shots || []).length ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
+      ((d.shots || []).length || d.img ? '<div class="thumbs">' + (d.img ? '<img src="' + esc(d.img) + '" referrerpolicy="no-referrer" alt="文章圖片" onerror="this.remove()">' : '') + (d.shots || []).map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
       '<div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
       (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">📍 Google 地圖</a>' : '') +
       TH.quickSearch(d.name, d.city).filter((x) => !(d.gid && /地圖/.test(x[0]))).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '</div></div>';
