@@ -239,7 +239,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 8 }; },
+    'ping': function () { return { pong: true, version: 9 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -443,6 +443,13 @@ var HUB_EXPORT = (function () {
     },
 
     /* ---------- 設定金鑰（擁有者用手機設定，不用開 Apps Script） ---------- */
+    /** 擁有者權杖外流時換一組新的（舊的立刻失效） */
+    'token.rotateOwner': function (a, who) {
+      need_(who, 'owner');
+      var t = Utilities.getUuid().replace(/-/g, '');
+      PropertiesService.getScriptProperties().setProperty('OWNER_TOKEN', t);
+      return { token: t };
+    },
     'config.status': function (a, who) {
       need_(who, 'owner');
       var p = PropertiesService.getScriptProperties(), out = {};

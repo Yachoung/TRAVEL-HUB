@@ -22,8 +22,9 @@
         '<h2>雲端同步</h2><div class="card">' +
         '<p class="muted small" style="margin-top:0">沒設定時，資料只存在這支手機。設定後端後，資料會同步到你的 Google 試算表，其他成員也看得到。</p>' +
         '<label class="f"><span>後端網址</span><input type="url" id="s_url" value="' + esc(s.backendUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
-        '<label class="f"><span>通行權杖</span><input type="text" id="s_tok" value="' + esc(s.token) + '" autocomplete="off"></label>' +
-        '<div class="row"><button class="btn" id="s_conn">儲存並同步</button><span class="muted small">' + (dirty ? dirty + ' 筆還沒上傳' : '') + '</span></div></div>' +
+        '<label class="f"><span>通行權杖（像密碼一樣，不要截圖給別人）</span><input type="password" id="s_tok" value="' + esc(s.token) + '" autocomplete="off"></label>' +
+        '<div class="row"><button class="btn" id="s_conn">儲存並同步</button><span class="muted small">' + (dirty ? dirty + ' 筆還沒上傳' : '') + '</span></div>' +
+        (s.token ? '<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap"><button class="btn sec small" id="s_show">顯示權杖</button><button class="btn sec small" id="s_rot">🔄 換一組新的權杖</button></div>' : '') + '</div>' +
         '<h2>AI 金鑰</h2><div class="card"><div class="small muted" id="k_st">讀取中…</div>' +
         '<label class="f"><span>Gemini 金鑰（貼上後按儲存；只會存進你自己的後端，不會出現在 App 或手機裡）</span><input type="password" id="k_val" autocomplete="off" placeholder="AIza…"></label>' +
         '<div class="row"><button class="btn" id="k_save">儲存</button><button class="btn sec" id="k_test">測試</button></div>' +
@@ -37,6 +38,17 @@
       TH.$('#s_save', view).onclick = async () => {
         await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5, radarUrl: TH.$('#s_radar', view).value.trim() });
         TH.toast('已儲存');
+      };
+      const tokIn = TH.$('#s_tok', view);
+      if (TH.$('#s_show', view)) TH.$('#s_show', view).onclick = (e) => { tokIn.type = tokIn.type === 'password' ? 'text' : 'password'; e.target.textContent = tokIn.type === 'password' ? '顯示權杖' : '隱藏權杖'; };
+      if (TH.$('#s_rot', view)) TH.$('#s_rot', view).onclick = async () => {
+        if (!confirm('換新的權杖後，舊的立刻失效。\n這支手機會自動換好；電腦或其他裝置要重新貼上新的權杖。\n確定要換嗎？')) return;
+        try {
+          const r = await TH.api('token.rotateOwner');
+          await TH.settings.set({ token: r.token });
+          tokIn.value = r.token; tokIn.type = 'text';
+          TH.toast('已換新權杖。電腦上請貼上新的權杖再按「儲存並同步」', 6000);
+        } catch (e) { TH.toast('更換失敗：' + e.message); }
       };
       const kst = TH.$('#k_st', view);
       const kload = async () => { try { const r = await TH.api('config.status'); kst.innerHTML = 'Gemini：' + (r.GEMINI_KEY ? '✅ ' + TH.esc(r.GEMINI_KEY) : '⚠️ 還沒設定') + '<br>Google 地圖：' + (r.GOOGLE_MAPS_KEY ? '✅' : '⚠️ 還沒設定') + '　SerpApi：' + (r.SERPAPI_KEY ? '✅' : '⚠️ 還沒設定'); } catch (e) { kst.textContent = /權限|owner|擁有者/.test(e.message) ? '只有擁有者可以設定金鑰' : '要先設定雲端同步（' + e.message + '）'; } };
