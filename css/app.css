@@ -137,3 +137,6 @@ label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px
 .paid{color:#15803d;font-weight:700;white-space:nowrap}
 .lnk{border:0;background:none;color:var(--accent);font-size:13px;font-weight:700}
 label.chip{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:99px;background:#f1ede4;font-size:14px}
+.card.fresh{border:2px solid #f5b041;background:#fffaf0}
+.sc-steps{padding-left:20px;line-height:1.7}.sc-steps li{margin-bottom:6px}
+.sc-steps code{background:#f1ede4;padding:1px 5px;border-radius:5px;font-size:13px}

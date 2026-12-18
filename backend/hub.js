@@ -296,9 +296,30 @@ var HUB_EXPORT = (function () {
     .replace('"t":"影片時間 mm:ss（逐字稿沒有就空白）"', '"t":""').replace('"t":"出現的影片時間 mm:ss"}]', '"t":"","img":"這個地點最具代表性的圖片編號（文章裡的 [圖N] 的 N，沒有就 0）","addr":"文章寫的地址（沒有就空白）","hours":"文章寫的營業時間或公休（沒有就空白）"}]')
     .replace('只列影片裡真的有出現或介紹的地點', '只列文章裡真的有介紹的地點，廣告和其他文章連結不要列');
 
+
+  /* ---------- iPhone 捷徑一鍵收藏：手機辨識出的文字 → AI 找地點、商品、價格 → 直接存進口袋名單 ---------- */
+  var QUICK_PROMPT = '下面是使用者用 iPhone 從社群貼文、影片畫面、網頁辨識出來的文字（可能有錯字、順序亂、夾雜按鈕文字）。' +
+    '請找出裡面介紹的店家、景點、商場，用繁體中文整理成 JSON，不要輸出其他文字：' +
+    '{"city":"主要城市","country":"國家","places":[{"name":"中文名稱","local":"當地語言原文名稱（含分店名）","city":"城市","type":"餐廳｜咖啡甜點｜景點｜購物｜百貨｜伴手禮｜住宿｜其他 選一",' +
+    '"items":"推薦品項或商品（含價格，例如：草莓大福 450 円）","tips":"注意事項：排隊、預約、公休、只收現金、季節限定","price":"代表價格或門票（原文幣別）","hours":"營業時間（有寫才填）","addr":"地址（有寫才填）"}]}' +
+    '規則：只列文字裡真的有提到的地點，不要自己補充；同一家只列一次；最多 10 個；找不到地點就回 {"places":[]}。';
+  var B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  function newId_(prefix) {
+    var t = Date.now(), ts = '', r = '';
+    for (var i = 0; i < 10; i++) { ts = B32.charAt(t % 32) + ts; t = Math.floor(t / 32); }
+    for (var j = 0; j < 16; j++) r += B32.charAt(Math.floor(Math.random() * 32));
+    return prefix + '_' + ts + r;
+  }
+  var CUR_BY_COUNTRY = { '日本': 'JPY', '韓國': 'KRW', '南韓': 'KRW', '泰國': 'THB', '台灣': 'TWD', '新加坡': 'SGD', '馬來西亞': 'MYR', '越南': 'VND', '菲律賓': 'PHP' };
+  function priceToCost_(price, country, type) {
+    var m = String(price || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); if (!m) return [];
+    var p = String(price), cur = /円|¥|yen/i.test(p) ? 'JPY' : /NT|台幣/.test(p) ? 'TWD' : /₩|원|韓元/.test(p) ? 'KRW' : /฿|泰銖/.test(p) ? 'THB' : /US\$|美元/.test(p) ? 'USD' : (CUR_BY_COUNTRY[country] || 'JPY');
+    return [{ label: /餐|咖啡|甜點/.test(type || '') ? '餐費' : /購物|伴手禮|百貨/.test(type || '') ? '購物' : '門票', amt: +m[1], cur: cur, per: 'person' }];
+  }
+
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 12 }; },
+    'ping': function () { return { pong: true, version: 13 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -552,6 +573,45 @@ var HUB_EXPORT = (function () {
       return { platform: pg.site && pg.social ? pg.site : 'Web', meta: { url: url, title: pg.title, channel: pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1] || '', thumb: pg.cover || (pg.imgs[0] || {}).src || '', vid: '' },
         model: ai.model, summary: d.summary || '', city: d.city || '', country: d.country || '', points: d.points || [], places: places,
         souvenirs: d.souvenirs || [], transport: d.transport || [], images: pg.imgs.slice(0, 40), matchError: d.matchError || '' };
+    },
+
+    /** iPhone 捷徑用：{text, url, hint, dryRun}。永遠回 {msg}，捷徑直接顯示成通知 */
+    'quick.add': function (a, who) {
+      need_(who, 'editor');
+      var text = String(a.text || '').trim(), url = cleanUrl_(a.url || '') || String(a.url || '').slice(0, 500), hint = String(a.hint || '').trim();
+      if (text.length < 4 && !url) return { msg: '沒有收到文字。請分享截圖、網頁，或先複製文字再執行捷徑', added: [] };
+      try {
+        use_('ai');
+        var ai = gemini_([{ text: QUICK_PROMPT + (hint ? '\n提示：地點在「' + hint + '」。' : '') + (url ? '\n來源網址：' + url : '') + '\n\n辨識出的文字：\n' + text.slice(0, 20000) }]);
+        var d = ai.data || {}, places = (d.places || []).slice(0, 10);
+        if (!places.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
+        var cands = matchMany_(places, hint || d.city);
+        var lock = LockService.getScriptLock(); lock.waitLock(20000);
+        var added = [], dup = [], miss = [];
+        try {
+          var t = readDocs_(), have = {};
+          t.rows.forEach(function (r) { if (r[1] === 'place' && !r[5]) { try { var g = JSON.parse(r[3]).data.gid; if (g) have[g] = 1; } catch (e) {} } });
+          places.forEach(function (pl, i) {
+            var c = (cands[i] || [])[0];
+            if (!c) { miss.push(pl.name); return; }
+            if (have[c.gid]) { dup.push(pl.name); return; }
+            have[c.gid] = 1;
+            var type = ['餐廳', '咖啡甜點', '景點', '購物', '百貨', '伴手禮', '住宿', '其他'].indexOf(pl.type) >= 0 ? pl.type : (c.kind || '其他');
+            var note = [pl.items ? '推薦：' + pl.items : '', pl.tips ? '注意：' + pl.tips : '', pl.hours ? '營業：' + pl.hours : ''].filter(String).join('\n');
+            var doc = { id: newId_('plc'), kind: 'place', trip: null, owner: who.name || '捷徑', v: 1, updated: Date.now(), deleted: false, schema: 1,
+              data: { name: pl.name || c.gname, local: pl.local || '', type: type, country: c.country || d.country || '', city: c.city || pl.city || '', area: c.area || '',
+                note: note, tags: ['捷徑'], shots: [], url: url, platform: /threads/i.test(url) ? 'Threads' : /instagram/i.test(url) ? 'Instagram' : /youtu/i.test(url) ? 'YouTube' : url ? 'Web' : '',
+                costs: priceToCost_(pl.price, c.country || d.country, type), gid: c.gid, gname: c.gname, lat: c.lat, lng: c.lng, geoAt: Date.now(), geoSrc: 'google',
+                status: '待確認', source: 'shortcut', srcText: text.slice(0, 1500) } };
+            if (!a.dryRun) writeDoc_(t, doc);
+            added.push(pl.name + (c.gname && c.gname !== pl.name ? '（' + c.gname + '）' : ''));
+          });
+        } finally { lock.releaseLock(); }
+        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
+        return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss };
+      } catch (e) {
+        return { msg: '失敗：' + (e.message || e), added: [] };
+      }
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');

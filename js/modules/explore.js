@@ -155,13 +155,17 @@
     view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = async () => edit(await TH.docs.get(b.dataset.edit))));
     view.querySelectorAll('[data-loc]').forEach((b) => (b.onclick = async () => locate(await TH.docs.get(b.dataset.loc))));
     view.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async () => sharePlace(await TH.docs.get(b.dataset.share))));
+    view.querySelectorAll('[data-ok]').forEach((b) => (b.onclick = async () => { const x = await TH.docs.get(b.dataset.ok); await TH.docs.save('place', Object.assign({}, x.data, { status: '已確認' }), { id: x.id, trip: null }); list(view); }));
+    view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (!confirm('刪除這筆收藏？')) return; await TH.docs.remove(b.dataset.del); list(view); }));
     TH.$('#add', view).onclick = () => edit();
     bindSeg(view);
   }
 
   function card(p) {
     const d = p.data;
-    return '<div class="card"><div class="row"><div class="grow"><div class="title">' + esc(d.name) + '</div>' +
+    const fresh = d.status === '待確認' && d.source === 'shortcut';
+    return '<div class="card' + (fresh ? ' fresh' : '') + '">' + (fresh ? '<div class="row small" style="margin-bottom:6px;gap:6px"><span class="grow">📲 捷徑自動加入，請確認地點對不對</span><button class="btn small" data-ok="' + esc(p.id) + '">✓ 沒問題</button><button class="btn sec small" data-del="' + esc(p.id) + '">刪除</button></div>' : '') +
+      '<div class="row"><div class="grow"><div class="title">' + esc(d.name) + '</div>' +
       '<div class="muted small">' + esc([d.type, [d.country, d.city, d.area].filter(Boolean).join('・')].filter(Boolean).join('｜')) + '</div>' +
       '<div class="small" style="margin-top:2px">' + (d.gid ? '<span class="loc ok">📍 已定位</span>' : '<button class="loc no" data-loc="' + esc(p.id) + '">⚠️ 未定位・點這裡定位</button>') +
       (d.costs || (d.cost ? [d.cost] : [])).map((x) => ' <span class="loc">🎫 ' + esc((x.label ? x.label + ' ' : '') + TH.costText(x)) + '</span>').join('') + '</div></div>' +
