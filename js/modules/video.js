@@ -30,7 +30,7 @@
       '<input type="text" id="v_hint" placeholder="城市（選填，例如：金澤）" style="margin-top:8px">' +
       '<details style="margin-top:8px"><summary class="small">讀不到或分析失敗？改貼文字</summary>' +
       '<p class="small muted">YouTube：影片下方「…更多」›「顯示轉錄稿」全選複製。文章或貼文：直接複製內文。</p>' +
-      '<textarea id="v_tr" rows="5" placeholder="貼上逐字稿或文章文字（選填）"></textarea></details>' +
+      '<textarea id="v_tr" rows="5" placeholder="貼上逐字稿或文章文字（選填）"></textarea><button type="button" class="btn sec small" id="v_paste">📋 貼上剪貼簿的文字</button></details>' +
       '<button class="btn" id="v_go" style="width:100%;margin-top:10px"' + (s.backendUrl ? '' : ' disabled') + '>開始分析</button>' +
       '<div id="v_msg" class="small muted" style="margin-top:6px">' + (s.backendUrl ? '影片約 30～60 秒，文章約 15 秒。' : '要先到「我 › 雲端同步」設定後端。') + '</div></div>' +
       (all.length ? '<h2>分析過的影片和文章</h2>' + all.map((x) => {
@@ -45,6 +45,10 @@
       vfile = e.target.files[0] || null;
       if (vfile && vfile.size > 18e6) { TH.toast('影片太大（上限約 18MB），請剪短或只錄重點那段'); vfile = null; e.target.value = ''; }
       TH.$('#v_fname', view).textContent = vfile ? '已選：' + vfile.name + '（' + (vfile.size / 1e6).toFixed(1) + 'MB）。可以在上面貼原貼文網址（選填）' : '';
+    };
+    TH.$('#v_paste', view).onclick = async () => {
+      try { const t = await navigator.clipboard.readText(); if (!t.trim()) throw 0; TH.$('#v_tr', view).value = t; TH.toast('已貼上 ' + t.length + ' 個字'); }
+      catch (e) { TH.$('#v_tr', view).focus(); TH.toast('請在框框裡長按 →「貼上」'); }
     };
     const toData = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
     go.onclick = async () => {
@@ -70,7 +74,11 @@
         busy = false; TH.go('#/explore/video/' + doc.id);
       } catch (e) {
         busy = false; go.disabled = false;
-        msg.innerHTML = '分析失敗：' + esc(e.message) + (/GEMINI_KEY/.test(e.message) ? '<br>要先設定 AI 金鑰（請跟 Claude 說，它會教你）。' : '<br>可以改用「貼逐字稿」再試一次。');
+        const blocked = /不讓程式讀取|讀不到/.test(e.message);
+        msg.innerHTML = '分析失敗：' + esc(e.message) + (/GEMINI_KEY/.test(e.message) ? '<br>要先設定 AI 金鑰。'
+          : blocked ? '<br><b>這個網站擋住程式讀取。</b>請用 Safari 打開文章 → 網址列左邊「⋯」或「大小」按鈕 →「顯示閱讀器」→ 長按文字「全選」→「拷貝」，再按下面「📋 貼上剪貼簿的文字」，按「開始分析」。網址留著，之後可以點回原文。'
+          : '<br>可以改用「貼文字」再試一次。');
+        if (blocked || !/GEMINI_KEY/.test(e.message)) { const dt = view.querySelector('details'); if (dt) dt.open = true; }
       }
     };
   }
