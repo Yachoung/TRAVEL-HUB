@@ -12,14 +12,16 @@
   const CAT_TO_TYPE = { '市場・購物': '購物', '住宿': '住宿' };
 
   function segHTML() {
-    return '<div class="seg"><button data-mode="mine" class="' + (mode === 'mine' ? 'cur' : '') + '">我的收藏</button>' +
-      '<button data-mode="lib" class="' + (mode === 'lib' ? 'cur' : '') + '">城市景點庫</button>' +
-      '<button data-mode="video" class="' + (mode === 'video' ? 'cur' : '') + '">影片・文章</button></div>';
+    return '<div class="seg seg4"><button data-mode="mine" class="' + (mode === 'mine' ? 'cur' : '') + '">收藏</button>' +
+      '<button data-mode="lib" class="' + (mode === 'lib' ? 'cur' : '') + '">景點庫</button>' +
+      '<button data-mode="video" class="' + (mode === 'video' ? 'cur' : '') + '">影片文章</button>' +
+      '<button data-mode="gift" class="' + (mode === 'gift' ? 'cur' : '') + '">伴手禮</button></div>';
   }
   function bindSeg(view) {
     view.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => {
       mode = b.dataset.mode;
-      if (mode === 'video') TH.go('#/explore/video'); else if (location.hash.startsWith('#/explore/video')) TH.go('#/explore'); else render(view);
+      if (mode === 'video') TH.go('#/explore/video'); else if (mode === 'gift') TH.go('#/explore/gift');
+      else if (location.hash.startsWith('#/explore/')) TH.go('#/explore'); else render(view);
     }));
   }
   async function render(view, parts) {
@@ -29,7 +31,8 @@
       if (parts[1]) return TH.video.result(view, parts[1]);
       await TH.video.home(view, segHTML()); return bindSeg(view);
     }
-    if (mode === 'video') mode = 'mine';
+    if (parts[0] === 'gift') { mode = 'gift'; await TH.souvenir.render(view, segHTML()); return bindSeg(view); }
+    if (mode === 'video' || mode === 'gift') mode = 'mine';
     return mode === 'lib' ? lib(view) : list(view);
   }
 
@@ -209,6 +212,23 @@
   async function gsearch(q) { return (await TH.api('places.search', { q })).cands; }
   const pickData = (x) => ({ gid: x.gid, gname: x.gname, lat: x.lat, lng: x.lng, geoAt: Date.now(), geoSrc: 'google' });
 
+  /** 同一個 Google 地點已經收藏過 → 問要不要合併（避免口袋名單重複） */
+  async function mergeIfDup(gid, selfId, data) {
+    if (!gid) return false;
+    const other = (await TH.docs.list('place')).find((p) => p.id !== selfId && p.data.gid === gid);
+    if (!other) return false;
+    if (!confirm('「' + other.data.name + '」已經在口袋名單裡了。\n要把這筆的筆記、截圖、費用合併過去嗎？（按取消會留兩筆）')) return false;
+    const o = other.data, uniq = (a) => [...new Set(a.filter(Boolean))];
+    await TH.docs.save('place', Object.assign({}, o, {
+      note: uniq([o.note, data.note]).join('\n'), shots: uniq((o.shots || []).concat(data.shots || [])).slice(0, 3),
+      costs: (o.costs || []).concat((data.costs || []).filter((c) => !(o.costs || []).some((x) => x.label === c.label && x.amt === c.amt))),
+      tags: uniq((o.tags || []).concat(data.tags || [])), url: o.url || data.url || '', img: o.img || data.img || '', status: '已確認',
+    }), { id: other.id, trip: null });
+    if (selfId) await TH.docs.remove(selfId);
+    TH.toast('已合併到「' + o.name + '」');
+    return true;
+  }
+
   /** 只做定位（卡片上的「📍 定位」） */
   function locate(doc) {
     const d = doc.data;
@@ -217,6 +237,7 @@
       const box = TH.$('#l_list', c); box.innerHTML = '<p class="muted small">搜尋中…</p>';
       try {
         candList(box, await gsearch(TH.$('#l_q', c).value.trim()), async (x) => {
+          if (await mergeIfDup(x.gid, doc.id, d)) { TH.sheet.close(); return TH.render(); }
           await TH.docs.save('place', Object.assign({}, d, pickData(x), { country: d.country || x.country, city: d.city || x.city, area: d.area || x.area,
             name: /^（待確認）/.test(d.name) ? x.gname : d.name, status: '已確認' }), { id: doc.id, trip: null });
           TH.sheet.close(); TH.toast('已定位'); TH.render();
@@ -367,6 +388,10 @@
         $('save').onclick = async () => {
           const name = $('name').value.trim(), url = $('url').value.trim();
           if (!name && !url && !geo.gid) return TH.toast('先搜尋地點，或至少填名稱');
+          if (geo.gid && geo.gid !== d.gid && await mergeIfDup(geo.gid, doc && doc.id, { note: $('note').value.trim(), shots, costs: readCosts().filter((x) => x.amt > 0), tags: $('tags').value.split(/\s+/).filter(Boolean), url })) {
+            if (!doc) await TH.meta.set(DRAFT, null);
+            TH.sheet._onClose = null; TH.sheet.close(); return TH.render();
+          }
           await TH.docs.save('place', Object.assign({}, d, {
             name: name || geo.gname || '（待確認）' + platformOf(url) + ' 收藏', url, platform: url ? platformOf(url) : (d.platform || ''),
             country: $('country').value.trim(), city: $('city').value.trim(), area: $('area').value.trim(),

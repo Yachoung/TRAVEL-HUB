@@ -46,7 +46,8 @@ var HUB_EXPORT = (function () {
     throw new Error('權杖無效或已作廢');
   }
   function need_(who, role) { if (RANK[who.role] < RANK[role]) throw new Error('權限不足'); }
-  function inScope_(who, doc) { return !who.trip || doc.trip === who.trip || doc.id === who.trip; }
+  var SHARED = ['place', 'souvenir', 'source'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
+  function inScope_(who, doc) { return !who.trip || doc.trip === who.trip || doc.id === who.trip || (!doc.trip && SHARED.indexOf(doc.kind) >= 0); }
 
   /* ---------- 檔案：把截圖（data URL）存到 Drive，換成 drive:<編號> ---------- */
   function storeImages_(doc) {
@@ -79,7 +80,8 @@ var HUB_EXPORT = (function () {
     'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
     'serp': { per: 'day', max: 20 },            // SerpApi 確認價格（和機票雷達共用每月 250 次）
-    'ai': { per: 'day', max: 30 }               // Gemini 免費版影片分析（免費版每天可看 8 小時影片）
+    'ai': { per: 'day', max: 30 },
+    'g.basic': { per: 'month', max: 8000 }      // 地點基本資料（日文地址）（Essentials 每月免費 10,000）               // Gemini 免費版影片分析（免費版每天可看 8 小時影片）
   };
   function use_(kind, n) {
     var L = LIMITS[kind], p = PropertiesService.getScriptProperties();
@@ -203,7 +205,7 @@ var HUB_EXPORT = (function () {
         headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.addressComponents,places.location,places.primaryType,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
         payload: JSON.stringify({ textQuery: [pl.local || pl.name, pl.addr || pl.city || hint || ''].join(' ').trim(), languageCode: 'zh-TW', maxResultCount: 3 }) };
     });
-    return UrlFetchApp.fetchAll(reqs).map(function (r) {
+    var out = UrlFetchApp.fetchAll(reqs).map(function (r) {
       var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
       return (j.places || []).map(function (x) {
         var ad = addr_(x.addressComponents || []);
@@ -212,6 +214,29 @@ var HUB_EXPORT = (function () {
           country: ad.country, city: ad.city, area: ad.area, status: x.businessStatus || '', maps: x.googleMapsUri || '' };
       });
     });
+    return localizeJa_(out, key);
+  }
+  /** 日本的地點常沒有中文資料、回英文（Osaka、Chuo Ward）→ 改抓日文（大阪市、中央区），台灣人看得懂 */
+  function localizeJa_(out, key) {
+    var ascii = /^[\x00-\x7F\s]*[A-Za-z][\x00-\x7F\s]*$/, todo = [];
+    out.forEach(function (list) { list.forEach(function (c) { if ((c.country === '日本' || c.country === 'Japan') && (ascii.test(c.city || '') || ascii.test(c.gname || ''))) todo.push(c); }); });
+    if (!todo.length) return out;
+    try {
+      use_('g.basic', todo.length);
+      var res = UrlFetchApp.fetchAll(todo.map(function (c) {
+        return { url: 'https://places.googleapis.com/v1/places/' + encodeURIComponent(c.gid) + '?languageCode=ja', muteHttpExceptions: true,
+          headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'displayName,shortFormattedAddress,addressComponents' } };
+      }));
+      res.forEach(function (r, i) {
+        var x = {}; try { x = JSON.parse(r.getContentText() || '{}'); } catch (e) { return; }
+        var c = todo[i], ad = addr_(x.addressComponents || []);
+        if (ad.city) { c.city = ad.city; c.area = ad.area; }
+        if (x.shortFormattedAddress) c.addr = x.shortFormattedAddress;
+        if (x.displayName && x.displayName.text && ascii.test(c.gname || '')) c.gname = x.displayName.text;
+        c.country = '日本';
+      });
+    } catch (e) {}
+    return out;
   }
 
 
@@ -301,7 +326,7 @@ var HUB_EXPORT = (function () {
   var QUICK_PROMPT = '下面是使用者用 iPhone 從社群貼文、影片畫面、網頁辨識出來的文字（可能有錯字、順序亂、夾雜按鈕文字）。' +
     '請找出裡面介紹的店家、景點、商場，用繁體中文整理成 JSON，不要輸出其他文字：' +
     '{"city":"主要城市","country":"國家","places":[{"name":"中文名稱","local":"當地語言原文名稱（含分店名）","city":"城市","type":"餐廳｜咖啡甜點｜景點｜購物｜百貨｜伴手禮｜住宿｜其他 選一",' +
-    '"items":"推薦品項或商品（含價格，例如：草莓大福 450 円）","tips":"注意事項：排隊、預約、公休、只收現金、季節限定","price":"代表價格或門票（原文幣別）","hours":"營業時間（有寫才填）","addr":"地址（有寫才填）"}]}' +
+    '"items":"推薦品項（含價格）","goods":[{"name":"可以買回家的商品或伴手禮名稱","price":"價格原文","note":"口味、限定、保存期限等"}],"tips":"注意事項：排隊、預約、公休、只收現金、季節限定","price":"代表價格或門票（原文幣別）","hours":"營業時間（有寫才填）","addr":"地址（有寫才填）"}]}' +
     '規則：只列文字裡真的有提到的地點，不要自己補充；同一家只列一次；最多 10 個；找不到地點就回 {"places":[]}。';
   var B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   function newId_(prefix) {
@@ -319,7 +344,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 13 }; },
+    'ping': function () { return { pong: true, version: 14 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -587,7 +612,7 @@ var HUB_EXPORT = (function () {
         if (!places.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
         var cands = matchMany_(places, hint || d.city);
         var lock = LockService.getScriptLock(); lock.waitLock(20000);
-        var added = [], dup = [], miss = [];
+        var added = [], dup = [], miss = [], goodsN = 0;
         try {
           var t = readDocs_(), have = {};
           t.rows.forEach(function (r) { if (r[1] === 'place' && !r[5]) { try { var g = JSON.parse(r[3]).data.gid; if (g) have[g] = 1; } catch (e) {} } });
@@ -604,14 +629,52 @@ var HUB_EXPORT = (function () {
                 costs: priceToCost_(pl.price, c.country || d.country, type), gid: c.gid, gname: c.gname, lat: c.lat, lng: c.lng, geoAt: Date.now(), geoSrc: 'google',
                 status: '待確認', source: 'shortcut', srcText: text.slice(0, 1500) } };
             if (!a.dryRun) writeDoc_(t, doc);
+            (pl.goods || []).slice(0, 8).forEach(function (g) {
+              if (!g || !g.name) return;
+              var sv = { id: newId_('svn'), kind: 'souvenir', trip: null, owner: who.name || '捷徑', v: 1, updated: Date.now(), deleted: false, schema: 1,
+                data: { name: g.name, price: g.price || '', cost: priceToCost_(g.price, doc.data.country, '購物')[0] || null, note: g.note || '', shop: pl.name, placeId: doc.id, placeGid: c.gid,
+                  city: doc.data.city, country: doc.data.country, bought: false, source: 'shortcut', url: url } };
+              if (!a.dryRun) writeDoc_(t, sv);
+              goodsN++;
+            });
             added.push(pl.name + (c.gname && c.gname !== pl.name ? '（' + c.gname + '）' : ''));
           });
         } finally { lock.releaseLock(); }
-        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
+        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
         return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss };
       } catch (e) {
         return { msg: '失敗：' + (e.message || e), added: [] };
       }
+    },
+    /** 真實交通時間：legs=[{from:{lat,lng},to:{lat,lng}}]，1.2 公里內走路，其他大眾運輸（找不到改開車）。回 [{min, km, mode, lines}] */
+    'routes.legs': function (a, who) {
+      need_(who, 'viewer');
+      var legs = (a.legs || []).slice(0, 25);
+      if (!legs.length) return { legs: [] };
+      use_('g.route', legs.length);
+      var key = key_('GOOGLE_MAPS_KEY');
+      var hav = function (p, q) { var R = 6371, dLa = (q.lat - p.lat) * Math.PI / 180, dLo = (q.lng - p.lng) * Math.PI / 180;
+        var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(p.lat * Math.PI / 180) * Math.cos(q.lat * Math.PI / 180) * Math.sin(dLo / 2) * Math.sin(dLo / 2); return 2 * R * Math.asin(Math.sqrt(h)); };
+      var req = function (l, mode) {
+        var body = { origin: { location: { latLng: { latitude: l.from.lat, longitude: l.from.lng } } }, destination: { location: { latLng: { latitude: l.to.lat, longitude: l.to.lng } } }, travelMode: mode, languageCode: 'zh-TW' };
+        return { url: 'https://routes.googleapis.com/directions/v2:computeRoutes', method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body),
+          headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails.transitLine.nameShort,routes.legs.steps.transitDetails.transitLine.name' } };
+      };
+      var modes = legs.map(function (l) { return hav(l.from, l.to) * 1.3 <= 1.2 ? 'WALK' : 'TRANSIT'; });
+      var parse = function (r, mode) {
+        var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
+        var rt = (j.routes || [])[0]; if (!rt) return null;
+        var lines = [];
+        (((rt.legs || [])[0] || {}).steps || []).forEach(function (st) { var tl = st.transitDetails && st.transitDetails.transitLine; if (tl) { var n = tl.nameShort || tl.name; if (n && lines.indexOf(n) < 0) lines.push(n); } });
+        return { min: Math.max(1, Math.round(parseInt(String(rt.duration || '0'), 10) / 60)), km: Math.round((rt.distanceMeters || 0) / 100) / 10, mode: mode, lines: lines };
+      };
+      var res = UrlFetchApp.fetchAll(legs.map(function (l, i) { return req(l, modes[i]); })).map(function (r, i) { return parse(r, modes[i]); });
+      var retry = []; res.forEach(function (x, i) { if (!x && modes[i] === 'TRANSIT') retry.push(i); });
+      if (retry.length) {
+        var r2 = UrlFetchApp.fetchAll(retry.map(function (i) { return req(legs[i], 'DRIVE'); }));
+        retry.forEach(function (i, k) { res[i] = parse(r2[k], 'DRIVE'); });
+      }
+      return { legs: res };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');

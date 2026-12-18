@@ -69,7 +69,7 @@
           '<li>加入動作「<b>取得 URL 內容</b>」：網址貼上①；展開「顯示更多」→ 方法選「<b>POST</b>」→ 要求本文選「<b>JSON</b>」，新增 3 個欄位：<br>　• 文字　鍵 <code>api</code>　值 <code>quick.add</code><br>　• 文字　鍵 <code>token</code>　值 貼上②<br>　• 字典　鍵 <code>args</code>，裡面新增：文字　鍵 <code>text</code>　值 選變數「合併後的文字」</li>' +
           '<li>加入動作「<b>取得字典值</b>」：鍵 <code>data</code>。再加一個「<b>取得字典值</b>」：鍵 <code>msg</code>。</li>' +
           '<li>加入動作「<b>顯示通知</b>」（內容選上一步的「字典值」）。完成！</li></ol>' +
-          '<p class="small muted">使用：截圖後點左下角縮圖 → 分享 →「存到口袋名單」。一次可以選好幾張截圖（影片可以多截幾個畫面）。加入的地點會標「📲 捷徑自動加入」，回 App 按「✓ 沒問題」確認。<br>網頁文章：Safari 閱讀器全選拷貝，到「探索 › 影片・文章」貼上分析。</p>' +
+          '<p class="small muted">使用：截圖後點左下角縮圖 → 分享 →「存到口袋名單」。一次可以選好幾張截圖（影片可以多截幾個畫面）。加入的地點會標「📲 捷徑自動加入」，回 App 按「✓ 沒問題」確認。<br>網頁文章：Safari 閱讀器全選拷貝，到「探索 › 影片文章」貼上分析。</p>' +
           '<button class="btn sec small" id="sc_off" style="color:var(--bad)">停用捷徑權杖（手機遺失時）</button></div>';
         TH.$('#sc_out', view).querySelectorAll('[data-cp]').forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); TH.toast('已複製'); } catch (e) { b.previousElementSibling.select(); TH.toast('請長按拷貝'); } }));
         TH.$('#sc_off', view).onclick = async () => {

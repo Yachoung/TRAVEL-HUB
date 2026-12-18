@@ -140,3 +140,8 @@ label.chip{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;borde
 .card.fresh{border:2px solid #f5b041;background:#fffaf0}
 .sc-steps{padding-left:20px;line-height:1.7}.sc-steps li{margin-bottom:6px}
 .sc-steps code{background:#f1ede4;padding:1px 5px;border-radius:5px;font-size:13px}
+.seg4 button{font-size:14px;padding-left:4px;padding-right:4px}
+.gift{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.gift:first-of-type{border-top:0}
+.gift .gname{font-weight:700}
+.gift.done .gname{text-decoration:line-through;color:var(--sub)}

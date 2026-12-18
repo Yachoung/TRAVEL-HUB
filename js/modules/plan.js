@@ -29,6 +29,16 @@
     if (d <= 1.2) return { mode: '走路', min: Math.round(d * 14) + 3, steps: Math.round(d * 1350), km: d };
     return { mode: d > 25 ? '電車／巴士（長程）' : '電車／巴士', min: Math.round(18 + d * 2.2), steps: 900, km: d };
   }
+  /** Google 真實路線（按「更新交通時間」才會有）：存在站點的 rt／rtBack，起點終點沒變才用 */
+  const ptKey = (p) => (p && p.lat != null ? (+p.lat).toFixed(4) + ',' + (+p.lng).toFixed(4) : '?');
+  const legKey = (a, b) => ptKey(a) + '>' + ptKey(b);
+  const MODE_TXT = { WALK: '走路', TRANSIT: '電車／巴士', DRIVE: '開車／計程車' };
+  function realLeg(a, b, rt) {
+    if (!rt || rt.k !== legKey(a, b) || !rt.min) return null;
+    const mode = (MODE_TXT[rt.mode] || '移動') + (rt.lines && rt.lines.length ? '（' + rt.lines.slice(0, 3).join('→') + '）' : '');
+    return { mode, min: rt.min + (rt.mode === 'TRANSIT' ? 5 : 0), steps: rt.mode === 'WALK' ? Math.round(rt.km * 1350) : rt.mode === 'TRANSIT' ? 900 : 200, km: rt.km, real: true, walk: rt.mode === 'WALK' };
+  }
+  const legOf = (a, b, rt) => realLeg(a, b, rt) || leg(a, b);
   const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   const dayCount = (t) => (t.start && t.end ? Math.round((new Date(t.end) - new Date(t.start)) / 864e5) + 1 : 3);
   const dateOf = (t, i) => { if (!t.start) return '第 ' + i + ' 天'; const d = new Date(t.start + 'T00:00:00'); d.setDate(d.getDate() + i - 1); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + '日一二三四五六'[d.getDay()] + '）'; };
@@ -44,7 +54,7 @@
   function schedule(stops, base, limit) {
     let t = DAY_START, prev = base, steps = BASE_STEPS;
     const rows = stops.map((s) => {
-      const l = leg(prev, s.data);
+      const l = legOf(prev, s.data, s.data.rt);
       t += l.min;
       const row = { s, leg: l, arrive: t, leave: t + (Number(s.data.stay) || 0) };
       t = row.leave;
@@ -52,8 +62,9 @@
       prev = s.data;
       return row;
     });
-    if (stops.length && base) { const back = leg(prev, base); steps += back.steps; t += back.min; }
-    return { rows, end: t, steps, over: steps > limit };
+    if (stops.length && base) { const back = legOf(prev, base, stops[stops.length - 1].data.rtBack); steps += back.steps; t += back.min; }
+    const real = rows.length > 0 && rows.every((r) => r.leg.real);
+    return { rows, end: t, steps, over: steps > limit, real };
   }
 
   /* ---------- 產生草稿 ----------
@@ -332,7 +343,7 @@
       let prev = base;
       sc.rows.forEach((r, i) => {
         const s = r.s, x = s.data;
-        const nav = 'https://www.google.com/maps/dir/?api=1' + (prev && prev.lat != null ? '&origin=' + prev.lat + ',' + prev.lng : '') + '&destination=' + encodeURIComponent(x.lat != null ? x.lat + ',' + x.lng : x.name) + '&travelmode=' + (r.leg.mode === '走路' ? 'walking' : 'transit');
+        const nav = 'https://www.google.com/maps/dir/?api=1' + (prev && prev.lat != null ? '&origin=' + prev.lat + ',' + prev.lng : '') + '&destination=' + encodeURIComponent(x.lat != null ? x.lat + ',' + x.lng : x.name) + '&travelmode=' + (r.leg.mode === '走路' || r.leg.walk ? 'walking' : 'transit');
         h += '<div class="leg small muted">↓ ' + r.leg.mode + ' 約 ' + r.leg.min + ' 分' + (r.leg.km ? '（' + r.leg.km.toFixed(1) + ' km）' : '') + ' <a href="' + esc(nav) + '" target="_blank" rel="noopener">導航</a></div>' +
           '<div class="card stop"><div class="row"><div class="grow"><div class="small" style="color:var(--accent)">' + hhmm(r.arrive) + '–' + hhmm(r.leave) + '</div>' +
           '<div class="title">' + esc(x.name) + '</div><div class="small muted">' + esc(x.cat) + (x.ja && x.ja !== x.name ? '・' + esc(x.ja) : '') + '</div></div>' +
@@ -343,10 +354,11 @@
           (x.cat !== '餐廳' ? '<button class="btn sec small" data-food="' + s.id + '">🍜 附近吃什麼</button>' : '') + '</div></div>';
         prev = x;
       });
-      if (list.length && base) { const b = leg(prev, base); h += '<div class="leg small muted">↓ ' + b.mode + ' 約 ' + b.min + ' 分 回到住宿</div>'; }
+      if (list.length && base) { const b = legOf(prev, base, list[list.length - 1].data.rtBack); h += '<div class="leg small muted">↓ ' + b.mode + ' 約 ' + b.min + ' 分 回到住宿</div>'; }
     }
-    h += '<div class="wnav"><button class="btn sec" id="p_redo">重新引導</button><button class="btn sec" id="p_map">整天路線地圖</button></div>' +
-      '<p class="small muted">時間和步數是用直線距離估算的（1.2 公里內算走路，其他算搭車），之後接上 Google 路線會更準。</p>';
+    h += (day > 0 && list.length ? '<button class="btn block" id="p_rt" style="margin-top:8px">🚃 ' + (sc.real ? '重新查' : '用 Google 查') + '這天的真實交通時間</button>' : '') +
+      '<div class="wnav"><button class="btn sec" id="p_redo">重新引導</button><button class="btn sec" id="p_map">整天路線地圖</button></div>' +
+      '<p class="small muted">' + (sc.real ? '交通時間來自 Google 路線（大眾運輸另加 5 分鐘找月台、等車）。調整順序後要再按一次。' : '目前的交通時間是直線距離估算（1.2 公里內算走路，其他算搭車）。按上面的按鈕改用 Google 真實路線。') + '</p>';
     view.innerHTML = h;
 
     const save = (s, patch) => TH.docs.save('stop', Object.assign({}, s.data, patch), { id: s.id, trip: tripId });
@@ -375,6 +387,24 @@
       const s = find(b.dataset.food);
       findFood(tripId, day, s.data, list, s.id);
     }));
+    const rtb = TH.$('#p_rt', view);
+    if (rtb) rtb.onclick = async () => {
+      if (!base) return TH.toast('還沒有住宿位置，先到引導第 3 步設定');
+      const pts = [base].concat(list.map((x) => x.data)).concat([base]);
+      if (pts.some((p) => p.lat == null)) return TH.toast('有景點沒有位置，先定位');
+      rtb.disabled = true; rtb.textContent = '查詢中…';
+      try {
+        const legs = pts.slice(0, -1).map((p, i) => ({ from: { lat: +p.lat, lng: +p.lng }, to: { lat: +pts[i + 1].lat, lng: +pts[i + 1].lng } }));
+        const r = await TH.api('routes.legs', { legs });
+        for (let i = 0; i < list.length; i++) {
+          const s0 = list[i], rt = r.legs[i] ? Object.assign({ k: legKey(pts[i], pts[i + 1]), at: Date.now() }, r.legs[i]) : null;
+          const extra = { rt };
+          if (i === list.length - 1) { const b = r.legs[i + 1]; extra.rtBack = b ? Object.assign({ k: legKey(pts[i + 1], base), at: Date.now() }, b) : null; }
+          await TH.docs.save('stop', Object.assign({}, s0.data, extra), { id: s0.id, trip: tripId });
+        }
+        TH.toast('已更新交通時間'); board(view, tripId);
+      } catch (e) { TH.toast('查詢失敗：' + e.message); rtb.disabled = false; rtb.textContent = '🚃 用 Google 查這天的真實交通時間'; }
+    };
     TH.$('#p_redo', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard');
     TH.$('#p_map', view).onclick = () => {
       const pts = list.map((s) => s.data).filter((x) => x.lat != null);

@@ -50,21 +50,24 @@
   }
 
   /* ---------- 結算：誰該給誰 ---------- */
-  function settle(paid, members) {
+  function settle(paid, members, keeper) {
     const bal = {}; members.forEach((m) => (bal[m.id] = 0));
-    let fundSpent = 0; const fundShare = {}; members.forEach((m) => (fundShare[m.id] = 0));
+    let fundIn = 0, fundSpent = 0; const fundShare = {}; members.forEach((m) => (fundShare[m.id] = 0));
     paid.forEach((e) => {
-      const d = e.data, twd = Math.round(d.twd || 0), parts = (d.parts || []).filter((p) => p in bal);
-      if (!twd || !parts.length) return;
-      if (d.payer === FUND) {
-        fundSpent += twd; parts.forEach((p) => (fundShare[p] += twd / parts.length)); return;
-      }
+      const d = e.data, twd = Math.round(d.twd || 0);
+      if (!twd) return;
+      if (d.cat === 'deposit') { if (d.payer in bal) { bal[d.payer] += twd; fundIn += twd; } return; }
+      const parts = (d.parts || []).filter((p) => p in bal);
+      if (!parts.length) return;
+      if (d.payer === FUND) { fundSpent += twd; parts.forEach((p) => { fundShare[p] += twd / parts.length; bal[p] -= twd / parts.length; }); return; }
       const others = parts.filter((p) => p !== d.payer);
       const each = Math.ceil(twd / parts.length);            // 零頭進位，由被代墊的人負擔
       if (d.payer in bal) bal[d.payer] += each * others.length;
       others.forEach((p) => (bal[p] -= each));
     });
-    // 簡化成最少筆轉帳
+    const left = fundIn - fundSpent;                         // 公款剩下的錢在保管人手上（負數＝保管人先墊了）
+    if ((fundIn || fundSpent) && keeper in bal) bal[keeper] -= left;
+    Object.keys(bal).forEach((k) => (bal[k] = Math.round(bal[k])));
     const pos = [], neg = [];
     Object.keys(bal).forEach((k) => { if (bal[k] > 0) pos.push([k, bal[k]]); else if (bal[k] < 0) neg.push([k, -bal[k]]); });
     pos.sort((a, b) => b[1] - a[1]); neg.sort((a, b) => b[1] - a[1]);
@@ -72,11 +75,11 @@
     let i = 0, j = 0;
     while (i < neg.length && j < pos.length) {
       const v = Math.min(neg[i][1], pos[j][1]);
-      tx.push([neg[i][0], pos[j][0], v]);
+      if (v > 0) tx.push([neg[i][0], pos[j][0], v]);
       neg[i][1] -= v; pos[j][1] -= v;
       if (!neg[i][1]) i++; if (!pos[j][1]) j++;
     }
-    return { bal, tx, fundSpent, fundShare };
+    return { bal, tx, fundIn, fundSpent, fundLeft: left, fundShare };
   }
 
   /* ---------- 畫面 ---------- */
@@ -87,13 +90,15 @@
     TH.setTitle('預算・記帳', '#/trips/' + tripId);
     const name = (id) => (id === FUND ? '公款' : ((S.members.find((m) => m.id === id) || {}).data || {}).name || '？');
     const estLines = S.lines.reduce((a, l) => a + l.twd, 0), estPlanned = S.planned.reduce((a, e) => a + S.estOf(e), 0);
-    const paidTotal = S.paid.reduce((a, e) => a + (e.data.twd || 0), 0);
+    const paidTotal = S.paid.filter((e) => e.data.cat !== 'deposit').reduce((a, e) => a + (e.data.twd || 0), 0);
+    const keeper = (S.trip.data.fundKeeper && S.members.some((m) => m.id === S.trip.data.fundKeeper)) ? S.trip.data.fundKeeper : (S.members[0] || {}).id;
     const todo = S.lines.filter((l) => !l.paid).reduce((a, l) => a + l.twd, 0) + estPlanned;
 
     let h = '<div class="card"><div class="row" style="justify-content:space-between;text-align:center">' +
       '<div><div class="small muted">預估總花費</div><div class="big2">' + ntd(paidTotal + todo) + '</div></div>' +
       '<div><div class="small muted">已記帳</div><div class="big2" style="color:var(--ok,#15803d)">' + ntd(paidTotal) + '</div></div>' +
       '<div><div class="small muted">還沒買</div><div class="big2" style="color:var(--accent)">' + ntd(todo) + '</div></div></div>' +
+      (S.members.length < 2 ? '<div class="small" style="margin-top:6px;text-align:center;color:var(--accent)">👥 這趟只有你一個人。先回旅程頁「＋ 加成員」（家人或虛擬成員），分帳才算得出來。</div>' : '') +
       '<div class="small muted" style="margin-top:6px;text-align:center">' + S.n + ' 人・每人約 ' + ntd((paidTotal + todo) / S.n) + '・外幣用今天的匯率估算</div></div>';
 
     // 大項
@@ -118,17 +123,21 @@
 
     // 已記帳
     h += '<h2>已記帳（' + S.paid.length + ' 筆）</h2><button class="btn block" id="b_new">＋ 記一筆</button>';
-    h += S.paid.map((e) => { const d = e.data; return '<div class="card tap bline" data-ope="' + e.id + '"><div class="grow"><b>' + esc(d.title) + '</b><div class="small muted">' + esc(d.date || '') + '・' + esc(CATN[d.cat] || '') + '・' + name(d.payer) + ' 付・' + (d.parts || []).length + ' 人分' + ((d.shots || []).length ? '・📎' : '') + '</div></div>' +
+    h += S.paid.map((e) => { const d = e.data; return '<div class="card tap bline" data-ope="' + e.id + '"><div class="grow"><b>' + esc(d.title) + '</b><div class="small muted">' + esc(d.date || '') + '・' + (d.cat === 'deposit' ? name(d.payer) + ' 存入公款' : esc(CATN[d.cat] || '') + '・' + name(d.payer) + ' 付・' + (d.parts || []).length + ' 人分') + ((d.shots || []).length ? '・📎' : '') + '</div></div>' +
       '<div style="text-align:right"><b>' + ntd(d.twd) + '</b>' + (d.cur !== 'TWD' ? '<div class="small muted">' + fmt(d.amt, d.cur) + '</div>' : '') + '</div></div>'; }).join('');
 
     // 結算
+    h += '<h2>公款與結算</h2><div class="card">';
+    const st = settle(S.paid, S.members, keeper);
+    h += '<div class="row small" style="gap:6px;flex-wrap:wrap"><span class="grow">💰 公款：存入 ' + ntd(st.fundIn) + '・花掉 ' + ntd(st.fundSpent) + '・<b>剩 ' + ntd(st.fundLeft) + '</b></span>' +
+      '<label>保管人 <select id="b_keeper">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === keeper ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '</select></label></div>' +
+      '<div class="row" style="gap:6px;margin:8px 0"><button class="btn sec small" id="b_dep">＋ 存入公款</button><button class="btn sec small" id="b_csv">📤 匯出帳目</button></div>';
+    if (st.fundSpent) h += '<div class="small muted">公款每人花了：' + S.members.map((m) => esc(m.data.name) + ' ' + ntd(st.fundShare[m.id])).join('、') + '</div>';
     if (S.paid.length) {
-      const st = settle(S.paid, S.members);
-      h += '<h2>結算（到目前為止）</h2><div class="card">' +
-        (st.tx.length ? st.tx.map((t) => '<div class="row" style="margin:4px 0"><span class="grow"><b>' + esc(name(t[0])) + '</b> → <b>' + esc(name(t[1])) + '</b></span><b>' + ntd(t[2]) + '</b></div>').join('') : '<div class="muted">目前不用互相轉帳。</div>') +
-        (st.fundSpent ? '<div class="small muted" style="margin-top:8px">公款花了 ' + ntd(st.fundSpent) + '：' + S.members.map((m) => esc(m.data.name) + ' ' + ntd(st.fundShare[m.id])).join('、') + '</div>' : '') +
-        '<p class="small muted" style="margin:8px 0 0">規則：分不完的零頭由被代墊的人進位負擔，付錢的人不會吃虧。</p></div>';
+      h += '<div style="margin-top:8px;font-weight:700">要怎麼轉帳</div>' + (st.tx.length ? st.tx.map((t) => '<div class="row" style="margin:4px 0"><span class="grow"><b>' + esc(name(t[0])) + '</b> → <b>' + esc(name(t[1])) + '</b></span><b>' + ntd(t[2]) + '</b></div>').join('') : '<div class="muted">目前不用互相轉帳。</div>') +
+        '<p class="small muted" style="margin:8px 0 0">規則：分不完的零頭由被代墊的人進位負擔，付錢的人不會吃虧；公款剩下的錢算在保管人手上，結算時退給大家。</p>';
     }
+    h += '</div>';
     view.innerHTML = h;
 
     view.querySelectorAll('[data-newp]').forEach((b) => (b.onclick = () => planForm(tripId, S, null, b.dataset.newp)));
@@ -141,7 +150,10 @@
       const costs = (s.data.costs || []).slice(); costs.splice(+i, 1);
       await TH.docs.save('stop', Object.assign({}, s.data, { costs }), { id: s.id, trip: tripId }); render(view, args);
     }));
-    view.querySelectorAll('[data-ope]').forEach((b) => (b.onclick = () => { const e = S.exps.find((x) => x.id === b.dataset.ope); payForm(tripId, S, { doc: e }); }));
+    view.querySelectorAll('[data-ope]').forEach((b) => (b.onclick = () => { const e = S.exps.find((x) => x.id === b.dataset.ope); if (e.data.cat === 'deposit') depositForm(tripId, S, e); else payForm(tripId, S, { doc: e }); }));
+    TH.$('#b_keeper', view).onchange = async (e) => { await TH.docs.save('trip', Object.assign({}, S.trip.data, { fundKeeper: e.target.value }), { id: S.trip.id }); render(view, args); };
+    TH.$('#b_dep', view).onclick = () => depositForm(tripId, S);
+    TH.$('#b_csv', view).onclick = () => exportCsv(S, name, settle(S.paid, S.members, keeper));
     TH.$('#b_new', view).onclick = () => payForm(tripId, S, { title: '', cur: S.trip.data.country === '日本' ? 'JPY' : 'TWD', cat: 'food' });
   }
 
@@ -222,6 +234,46 @@
     };
   }
 
+
+  /* 存入公款 */
+  function depositForm(tripId, S, doc) {
+    const d = Object.assign({ payer: (S.members[0] || {}).id, amt: '', cur: 'TWD', date: today(), note: '' }, doc && doc.data);
+    const c = TH.sheet.open('<h3>💰 ' + (doc ? '修改存入' : '存入公款') + '</h3>' +
+      '<div class="grid2"><label class="f"><span>誰存的</span><select id="d_p">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === d.payer ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '</select></label>' +
+      '<label class="f"><span>日期</span><input id="d_d" type="date" value="' + esc(d.date) + '"></label></div>' +
+      '<div class="grid2"><label class="f"><span>金額</span><input id="d_a" type="number" inputmode="decimal" value="' + esc(d.amt) + '"></label><label class="f"><span>幣別</span>' + curSel('d_c', d.cur) + '</label></div>' +
+      '<label class="f"><span>換成台幣多少（外幣才要填，照實際換匯）</span><input id="d_w" type="number" inputmode="decimal" value="' + esc(d.twdManual ? d.twd : '') + '"></label>' +
+      '<label class="f"><span>備註</span><input id="d_n" value="' + esc(d.note) + '" placeholder="例如 出發前每人先放 1 萬"></label>' +
+      '<div class="row"><button class="btn sec" id="d_x" style="flex:1">' + (doc ? '刪除' : '取消') + '</button><button class="btn" id="d_s" style="flex:2">存入</button></div>');
+    TH.$('#d_x', c).onclick = async () => { if (doc) { if (!confirm('刪除這筆存入？')) return; await TH.docs.remove(doc.id); } TH.sheet.close(); TH.render(); };
+    TH.$('#d_s', c).onclick = async () => {
+      const amt = parseFloat(TH.$('#d_a', c).value), cur = TH.$('#d_c', c).value, w = parseFloat(TH.$('#d_w', c).value);
+      if (!(amt > 0)) return TH.toast('填金額');
+      const twd = w > 0 ? w : Math.round(amt * (S.fx[cur] || 0));
+      const payer = TH.$('#d_p', c).value;
+      await TH.docs.save('expense', Object.assign({}, d, { title: '存入公款', cat: 'deposit', amt, cur, twd, twdManual: w > 0, payer, parts: [], date: TH.$('#d_d', c).value, note: TH.$('#d_n', c).value.trim(), status: 'paid', per: 'group' }), { id: doc && doc.id, trip: tripId });
+      TH.sheet.close(); TH.toast('已存入 ' + ntd(twd)); TH.render();
+    };
+  }
+
+  /* 匯出帳目（CSV，Excel、Google 試算表、Numbers 都能開） */
+  async function exportCsv(S, name, st) {
+    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const rows = [['日期', '項目', '分類', '幣別', '金額', '台幣', '付款人', '分攤的人', '備註']];
+    S.paid.slice().sort((a, b) => String(a.data.date).localeCompare(String(b.data.date))).forEach((e) => {
+      const d = e.data;
+      rows.push([d.date, d.title, d.cat === 'deposit' ? '存入公款' : (CATN[d.cat] || '').replace(/^\S+ /, ''), d.cur, d.amt, Math.round(d.twd || 0), name(d.payer), (d.parts || []).map(name).join('、'), d.note || '']);
+    });
+    rows.push([]); rows.push(['結算']);
+    st.tx.forEach((t) => rows.push(['', name(t[0]) + ' → ' + name(t[1]), '', 'TWD', '', t[2]]));
+    if (st.fundIn || st.fundSpent) rows.push(['', '公款：存入 ' + st.fundIn + '、花掉 ' + st.fundSpent + '、剩 ' + Math.round(st.fundLeft)]);
+    const csv = '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n');
+    const fname = (S.trip.data.name || '旅程').replace(/[\\/:*?"<>|#&']/g, ' ').trim() + ' 帳目.csv';
+    const file = new File([csv], fname, { type: 'text/csv' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: fname }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   TH.register({ id: 'budget', title: '預算・記帳', tab: null, render });
-  TH.budget = { settle }; // 測試用
+  TH.budget = { settle, exportCsv }; // 測試用
 })();
