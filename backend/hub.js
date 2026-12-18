@@ -239,7 +239,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 9 }; },
+    'ping': function () { return { pong: true, version: 10 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -532,6 +532,52 @@ var HUB_EXPORT = (function () {
       sheet_('tokens').appendRow([tok, a.member || '', a.role, a.trip || '', '', a.note || '']);
       return { token: tok };
     },
+
+    /* ---------- 邀請家人：擁有者產生 6 碼邀請碼，家人輸入就能用（不用帳號密碼） ---------- */
+    'invite.create': function (a, who) {
+      need_(who, 'owner');
+      var role = a.role === 'viewer' ? 'viewer' : 'editor';
+      var abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', code = '';
+      for (var i = 0; i < 6; i++) code += abc.charAt(Math.floor(Math.random() * abc.length));
+      var tok = Utilities.getUuid().replace(/-/g, ''), exp = Date.now() + 7 * 864e5;
+      sheet_('tokens').appendRow([tok, a.member || '', role, a.trip || '', '', String(a.name || '').slice(0, 40), code, exp, 0]);
+      return { code: code, exp: exp, role: role };
+    },
+    'invite.redeem': function (a) {
+      var code = String(a.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      var cache = CacheService.getScriptCache(), bad = Number(cache.get('inv_bad') || 0);
+      if (bad > 30) throw new Error('嘗試太多次，請 1 小時後再試');
+      var sh = sheet_('tokens'), n = sh.getLastRow();
+      if (code.length === 6 && n >= 2) {
+        var vals = sh.getRange(2, 1, n - 1, 9).getValues();
+        for (var i = 0; i < vals.length; i++) {
+          var r = vals[i];
+          if (r[6] !== code) continue;
+          if (r[4]) throw new Error('這個邀請已經停用，請跟邀請你的人拿新的');
+          if (Number(r[7]) < Date.now()) throw new Error('邀請碼過期了（7 天），請跟邀請你的人拿新的');
+          if (Number(r[8]) >= 5) throw new Error('這個邀請碼用太多次了，請跟邀請你的人拿新的');
+          sh.getRange(i + 2, 9).setValue(Number(r[8]) + 1);
+          var trip = r[3] ? (readDocs_().rows.filter(function (x) { return x[0] === r[3]; })[0] || null) : null;
+          var tname = ''; try { tname = trip ? JSON.parse(trip[3]).name || '' : ''; } catch (e) {}
+          return { token: r[0], role: r[2], trip: r[3] || '', tripName: tname, member: r[1] || '', name: r[5] || '' };
+        }
+      }
+      cache.put('inv_bad', String(bad + 1), 3600);
+      throw new Error('邀請碼不對，請再確認一次');
+    },
+    'invite.list': function (a, who) {
+      need_(who, 'owner');
+      var sh = sheet_('tokens'), n = sh.getLastRow(); if (n < 2) return { list: [] };
+      return { list: sh.getRange(2, 1, n - 1, 9).getValues().filter(function (r) { return r[6] && (!a.trip || r[3] === a.trip); })
+        .map(function (r) { return { member: r[1], role: r[2], trip: r[3], name: r[5], code: r[6], exp: Number(r[7]), uses: Number(r[8]), off: !!r[4] }; }) };
+    },
+    /** 停用某位成員的所有邀請和權杖 */
+    'invite.revokeMember': function (a, who) {
+      need_(who, 'owner');
+      var sh = sheet_('tokens'), vals = sh.getDataRange().getValues(), k = 0;
+      for (var i = 1; i < vals.length; i++) if (a.member && vals[i][1] === a.member && !vals[i][4]) { sh.getRange(i + 1, 5).setValue(1); k++; }
+      return { revoked: k };
+    },
     'token.revoke': function (a, who) {
       need_(who, 'owner');
       var sh = sheet_('tokens'), vals = sh.getDataRange().getValues();
@@ -550,6 +596,7 @@ var HUB_EXPORT = (function () {
     handle: function (req) {
       var fn = API[req.api];
       if (!fn) throw new Error('沒有這個接口：' + req.api);
+      if (req.api === 'invite.redeem') return fn(req.args || {});   // 唯一不用權杖的接口
       return fn(req.args || {}, auth_(req.token));
     },
     _api: API, // 測試用

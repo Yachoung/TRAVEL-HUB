@@ -20,8 +20,9 @@
 
   async function list(view) {
     const trips = await TH.docs.list('trip');
+    const jc = await TH.joinCard();
     if (!trips.length) {
-      view.innerHTML = '<div class="empty"><div class="big">🧳</div><p>還沒有旅程</p><p class="muted">先建立一趟，之後機票、住宿、行程、照片都會放在這裡。</p></div>';
+      view.innerHTML = jc + '<div class="empty"><div class="big">🧳</div><p>還沒有旅程</p><p class="muted">先建立一趟，之後機票、住宿、行程、照片都會放在這裡。</p></div>';
     } else {
       trips.sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
       const today = new Date().toISOString().slice(0, 10);
@@ -37,10 +38,12 @@
           '</div><span class="stage">' + esc(stageName(d.stage)) + '</span></div></div>';
       };
       const up = trips.filter((t) => !past(t)), old = trips.filter(past).reverse();
-      view.innerHTML = (up.length ? '<h2>接下來的旅程</h2>' + up.map(cardOf).join('') : '') +
+      view.innerHTML = jc + (up.length ? '<h2>接下來的旅程</h2>' + up.map(cardOf).join('') : '') +
         (old.length ? '<h2>過往旅程・回憶</h2>' + old.map(cardOf).join('') : '');
       view.querySelectorAll('[data-id]').forEach((c) => (c.onclick = () => TH.go('#/trips/' + c.dataset.id)));
     }
+    TH.joinBind(view);
+    if ((await TH.settings.get('role')) === 'viewer') return;
     view.insertAdjacentHTML('beforeend', '<button class="btn fab" id="newTrip">＋ 新旅程</button>');
     TH.$('#newTrip', view).onclick = () => editTrip();
   }
@@ -101,6 +104,8 @@
     const d = t.data, idx = stageIdx(d.stage);
     TH.setTitle(d.name, '#/trips');
     const members = await TH.docs.list('member', { trip: id, asc: true });
+    const st = await TH.settings.all();
+    const canInvite = !!st.backendUrl && !['editor', 'viewer'].includes(st.role);
     view.innerHTML =
       '<div class="card"><div class="row"><div class="grow"><div class="muted">' + esc([d.country, d.city].filter(Boolean).join('・')) + '</div>' +
       '<div>' + esc(d.start || '日期未定') + (d.end ? ' – ' + esc(d.end) : '') + '</div>' +
@@ -114,12 +119,14 @@
       '<h2>成員</h2><div class="card">' + (members.map((m) =>
         '<div class="list-item"><div class="grow"><b>' + esc(m.data.name) + '</b>' + (m.data.virtual ? ' <span class="tag">虛擬成員</span>' : '') +
         '<div class="muted small">每日步數上限 ' + Number(m.data.stepLimit || 18000).toLocaleString() + ' 步</div></div>' +
+        (canInvite && m.data.role !== 'owner' && !m.data.virtual ? '<button class="btn small" data-inv="' + esc(m.id) + '">📨 邀請</button> ' : '') +
         '<button class="btn sec small" data-m="' + esc(m.id) + '">修改</button></div>').join('') || '<div class="muted">還沒有成員</div>') +
       '<div style="margin-top:10px"><button class="btn sec small" id="addM">＋ 加成員</button></div></div>' +
       '<div style="margin-top:20px"><button class="btn sec small" id="del" style="color:var(--bad)">刪除這趟旅程</button></div>';
     TH.$('#edit', view).onclick = () => editTrip(t);
     TH.$('#addM', view).onclick = () => editMember(id);
     view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => editMember(id, await TH.docs.get(b.dataset.m))));
+    view.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = async () => TH.invite(t, await TH.docs.get(b.dataset.inv))));
     TH.$('#del', view).onclick = async () => {
       if (!confirm('確定刪除「' + d.name + '」？')) return;
       await TH.docs.remove(id); TH.go('#/trips');
