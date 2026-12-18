@@ -344,7 +344,7 @@ var HUB_EXPORT = (function () {
 
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 14 }; },
+    'ping': function () { return { pong: true, version: 15 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -660,10 +660,10 @@ var HUB_EXPORT = (function () {
         return { url: 'https://routes.googleapis.com/directions/v2:computeRoutes', method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body),
           headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails.transitLine.nameShort,routes.legs.steps.transitDetails.transitLine.name' } };
       };
-      var modes = legs.map(function (l) { return hav(l.from, l.to) * 1.3 <= 1.2 ? 'WALK' : 'TRANSIT'; });
+      var modes = legs.map(function (l) { return hav(l.from, l.to) * 1.3 <= 1.2 ? 'WALK' : 'TRANSIT'; }), errs = [];
       var parse = function (r, mode) {
         var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
-        var rt = (j.routes || [])[0]; if (!rt) return null;
+        var rt = (j.routes || [])[0]; if (!rt) { if (j.error) errs.push(mode + '：' + (j.error.message || j.error.status)); return null; }
         var lines = [];
         (((rt.legs || [])[0] || {}).steps || []).forEach(function (st) { var tl = st.transitDetails && st.transitDetails.transitLine; if (tl) { var n = tl.nameShort || tl.name; if (n && lines.indexOf(n) < 0) lines.push(n); } });
         return { min: Math.max(1, Math.round(parseInt(String(rt.duration || '0'), 10) / 60)), km: Math.round((rt.distanceMeters || 0) / 100) / 10, mode: mode, lines: lines };
@@ -674,7 +674,7 @@ var HUB_EXPORT = (function () {
         var r2 = UrlFetchApp.fetchAll(retry.map(function (i) { return req(legs[i], 'DRIVE'); }));
         retry.forEach(function (i, k) { res[i] = parse(r2[k], 'DRIVE'); });
       }
-      return { legs: res };
+      return { legs: res, errs: errs.slice(0, 3) };
     },
     'places.mark': function (a, who) {
       need_(who, 'editor');
