@@ -1,104 +1,174 @@
-/* 模組：我（設定、同步、備份） */
+/* 模組：我（一般設定）＋ 管理員（#/me/admin）
+ * 一般使用者只看到：我的設定、同步狀態、分享、加入家人旅程。
+ * 管理員頁（後端網址、權杖、AI 金鑰、iPhone 捷徑、機票雷達、管理員密碼、備份）：
+ *   擁有者的手機（settings 沒有 role）直接進；家人的手機要輸入管理員密碼（後端 admin.unlock 驗證，
+ *   成功後這次開 App 期間用擁有者權杖操作，重開 App 或按「鎖上」就失效）。
+ */
 (function () {
   'use strict';
   const { esc } = TH;
-  TH.register({
-    id: 'me', title: '我・設定', tab: '我', icon: '⚙️',
-    async render(view) {
-      const s = await TH.settings.all();
-      const all = await TH.docs.all();
-      const dirty = all.filter((d) => d.dirty).length;
-      view.innerHTML =
-        '<h2>我的設定</h2><div class="card">' +
-        '<label class="f"><span>我的名字</span><input type="text" id="s_name" value="' + esc(s.myName) + '"></label>' +
-        '<div class="grid2"><label class="f"><span>每日步數上限（預設）</span><input type="number" id="s_steps" inputmode="numeric" step="500" value="' + esc(s.stepLimit) + '"></label>' +
-        '<label class="f"><span>住宿開業或翻新（幾年內）</span><input type="number" id="s_years" inputmode="numeric" value="' + esc(s.hotelYears) + '"></label></div>' +
-        '<label class="f"><span>機票雷達網址</span><input type="url" id="s_radar" value="' + esc(s.radarUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
-        '<button class="btn" id="s_save">儲存</button></div>' +
-        '<h2>分享給朋友</h2><div class="card"><div class="row" style="flex-wrap:wrap">' +
-        '<button class="btn sec" id="s_shareapp">分享旅遊整合 App</button>' +
-        (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') +
-        '</div><p class="muted small" style="margin-bottom:0">朋友打開後可以加到主畫面。現在資料只存在你的手機，朋友看不到你的收藏和行程；設定雲端同步後才能一起看。</p></div>' +
-        '<h2>雲端同步</h2><div class="card">' +
-        '<p class="muted small" style="margin-top:0">沒設定時，資料只存在這支手機。設定後端後，資料會同步到你的 Google 試算表，其他成員也看得到。</p>' +
+  const isFamily = (s) => ['editor', 'viewer'].includes(s.role);
+  const ago = (t) => { if (!t || t < 1e11) return '還沒同步過'; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? '剛剛' : m < 60 ? m + ' 分鐘前' : m < 1440 ? Math.round(m / 60) + ' 小時前' : Math.round(m / 1440) + ' 天前'; };
+
+  /* ---------- 一般「我」頁 ---------- */
+  async function home(view) {
+    const s = await TH.settings.all();
+    const all = await TH.docs.all();
+    const dirty = all.filter((d) => d.dirty).length;
+    const last = await TH.meta.get('lastPull', 0);
+    const fam = isFamily(s);
+    view.innerHTML =
+      '<h2>我的設定</h2><div class="card">' +
+      '<label class="f"><span>我的名字（記帳、伴手禮會顯示）</span><input type="text" id="s_name" value="' + esc(s.myName) + '"></label>' +
+      '<div class="grid2"><label class="f"><span>每日步數上限</span><input type="number" id="s_steps" inputmode="numeric" step="500" value="' + esc(s.stepLimit) + '"></label>' +
+      '<label class="f"><span>住宿開業幾年內</span><input type="number" id="s_years" inputmode="numeric" value="' + esc(s.hotelYears) + '"></label></div>' +
+      '<button class="btn" id="s_save">儲存</button></div>' +
+      '<h2>同步</h2><div class="card">' +
+      (s.backendUrl && s.token
+        ? '<div class="row"><div class="grow">✅ 已連線' + (fam ? '（' + (s.role === 'viewer' ? '只能看' : '可以一起編輯') + '）' : '') + '<div class="small muted">上次同步：' + ago(last) + (dirty ? '・' + dirty + ' 筆還沒上傳' : '') + '</div></div>' +
+          '<button class="btn sec small" id="s_sync">立即同步</button></div>'
+        : '<p style="margin-top:0">還沒連線，資料只存在這支手機。</p>' +
+          '<div class="small muted">家人給你邀請碼的話，輸入就能加入：</div>' +
+          '<div class="row" style="gap:6px;margin-top:6px"><input id="j_code2" class="grow" maxlength="8" autocapitalize="characters" placeholder="6 碼邀請碼" style="text-transform:uppercase;letter-spacing:3px"><button class="btn" id="j_go2">加入</button></div>') +
+      '</div>' +
+      '<h2>分享</h2><div class="card"><div class="row" style="flex-wrap:wrap">' +
+      '<button class="btn sec" id="s_shareapp">分享旅遊整合 App</button>' +
+      (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') + '</div>' +
+      (fam ? '' : '<p class="muted small" style="margin-bottom:0">要讓家人一起用：到旅程頁的「成員」按「📨 邀請」。</p>') + '</div>' +
+      '<div style="text-align:center;margin:24px 0 8px"><button class="lnk muted" id="s_admin" style="color:var(--sub)">🔧 管理員設定</button></div>' +
+      '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
+
+    TH.$('#s_save', view).onclick = async () => {
+      await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5 });
+      TH.toast('已儲存');
+    };
+    const sy = TH.$('#s_sync', view);
+    if (sy) sy.onclick = async () => { try { const r = await TH.sync.run(); TH.toast('同步完成：上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); TH.render(); } catch (e) { TH.toast('同步失敗：' + e.message, 4000); } };
+    const jg = TH.$('#j_go2', view);
+    if (jg) jg.onclick = () => { const c = TH.$('#j_code2', view).value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) return TH.toast('邀請碼是 6 個字'); TH.go('#/join/' + c); };
+    TH.$('#s_shareapp', view).onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
+    const sr = TH.$('#s_shareradar', view);
+    if (sr) sr.onclick = () => TH.share({ title: '便宜機票雷達', text: '高雄出發的便宜機票，每週自動更新', url: s.radarUrl });
+    TH.$('#s_admin', view).onclick = () => TH.go('#/me/admin');
+  }
+
+  /* ---------- 管理員密碼門 ---------- */
+  async function gate(view) {
+    TH.setTitle('管理員設定', '#/me');
+    view.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:40px">🔒</div><div class="title">管理員設定</div>' +
+      '<p class="small muted">這裡是後端、金鑰這些設定，一般使用不需要進來。管理員請輸入密碼。</p>' +
+      '<input type="password" id="a_pin" inputmode="numeric" autocomplete="off" placeholder="管理員密碼" style="text-align:center;font-size:20px;letter-spacing:4px">' +
+      '<button class="btn block" id="a_go" style="margin-top:10px">進入</button></div>';
+    const go = async () => {
+      const pin = TH.$('#a_pin', view).value.trim(); if (!pin) return;
+      try {
+        const s = await TH.settings.all();
+        const res = await fetch(s.backendUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'admin.unlock', args: { pin } }) });
+        const j = await res.json(); if (!j.ok) throw new Error(j.error);
+        TH._adminToken = j.data.token; TH.render();
+      } catch (e) { TH.toast(e.message || '密碼不對'); }
+    };
+    TH.$('#a_go', view).onclick = go;
+    TH.$('#a_pin', view).onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  }
+
+  /* ---------- 管理員頁 ---------- */
+  async function admin(view) {
+    const s = await TH.settings.all();
+    if (isFamily(s) && !TH._adminToken) return gate(view);
+    TH.setTitle('管理員設定', '#/me');
+    const all = await TH.docs.all();
+    const dirty = all.filter((d) => d.dirty).length;
+    const owner = !isFamily(s);
+    view.innerHTML =
+      (TH._adminToken ? '<div class="card fresh row"><span class="grow small">🔓 用管理員身分操作中（這次開 App 有效）</span><button class="btn sec small" id="a_lock">鎖上</button></div>' : '') +
+      (owner ? '<h2>雲端同步（後端）</h2><div class="card">' +
         '<label class="f"><span>後端網址</span><input type="url" id="s_url" value="' + esc(s.backendUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
         '<label class="f"><span>通行權杖（像密碼一樣，不要截圖給別人）</span><input type="password" id="s_tok" value="' + esc(s.token) + '" autocomplete="off"></label>' +
         '<div class="row"><button class="btn" id="s_conn">儲存並同步</button><span class="muted small">' + (dirty ? dirty + ' 筆還沒上傳' : '') + '</span></div>' +
-        (s.token ? '<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap"><button class="btn sec small" id="s_show">顯示權杖</button>' + (['editor', 'viewer'].includes(s.role) ? '' : '<button class="btn sec small" id="s_rot">🔄 換一組新的權杖</button>') + '</div>' : '') + '</div>' +
-        (['editor', 'viewer'].includes(s.role) ? '' : '<h2>AI 金鑰</h2><div class="card"><div class="small muted" id="k_st">讀取中…</div>' +
-        '<label class="f"><span>Gemini 金鑰（貼上後按儲存；只會存進你自己的後端，不會出現在 App 或手機裡）</span><input type="password" id="k_val" autocomplete="off" placeholder="AIza…"></label>' +
-        '<div class="row"><button class="btn" id="k_save">儲存</button><button class="btn sec" id="k_test">測試</button></div>' +
-        '<p class="small muted" style="margin:8px 0 0">用途：影片重點、截圖辨識店名。到 aistudio.google.com/apikey 建立（選「新專案」才是免費版）。</p></div>') +
-        (['editor', 'viewer'].includes(s.role) ? '' : '<h2>📲 iPhone 捷徑（一鍵收藏）</h2><div class="card" id="sc_box"><p class="small" style="margin-top:0">看到 IG、脆、影片畫面、網頁截圖 → 按「分享」→「存到口袋名單」：iPhone 自己辨識文字，AI 找出店名、商品、價格，自動定位後存進口袋名單，跳通知告訴你加了哪些。</p>' +
-        '<button class="btn block" id="sc_make">' + (s.shortcutToken ? '看捷徑設定' : '產生捷徑設定') + '</button><div id="sc_out"></div></div>') +
+        (s.token ? '<div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap"><button class="btn sec small" id="s_show">顯示權杖</button><button class="btn sec small" id="s_rot">🔄 換一組新的權杖</button></div>' : '') + '</div>' : '') +
+      '<h2>管理員密碼</h2><div class="card"><p class="small muted" style="margin-top:0">在家人的手機上進這一頁時要輸入的密碼（至少 6 個字）。你自己的手機不用輸入。</p>' +
+      '<div class="row" style="gap:6px"><input type="password" id="p_new" class="grow" autocomplete="new-password" placeholder="新密碼"><button class="btn small" id="p_set">設定</button></div><div id="p_st" class="small muted" style="margin-top:6px"></div></div>' +
+      '<h2>AI 金鑰</h2><div class="card"><div class="small muted" id="k_st">讀取中…</div>' +
+      '<label class="f"><span>Gemini 金鑰（只存進後端，不會出現在 App 或手機裡）</span><input type="password" id="k_val" autocomplete="off" placeholder="AIza…"></label>' +
+      '<div class="row"><button class="btn" id="k_save">儲存</button><button class="btn sec" id="k_test">測試</button></div>' +
+      '<p class="small muted" style="margin:8px 0 0">用途：影片重點、截圖辨識店名。到 aistudio.google.com/apikey 建立（選「新專案」才是免費版）。</p></div>' +
+      (owner ? '<h2>📲 iPhone 捷徑（一鍵收藏）</h2><div class="card" id="sc_box"><p class="small" style="margin-top:0">截圖 → 分享 →「存到口袋名單」：iPhone 辨識文字，AI 找出店名、商品、價格，自動定位存進口袋名單。<br>要給家人用：捷徑 App 長按「存到口袋名單」→ 分享 →「拷貝 iCloud 連結」私訊給他。</p>' +
+        '<button class="btn block" id="sc_make">' + (s.shortcutToken ? '看捷徑設定' : '產生捷徑設定') + '</button><div id="sc_out"></div></div>' +
+        '<h2>機票雷達</h2><div class="card"><label class="f"><span>機票雷達網址</span><input type="url" id="s_radar" value="' + esc(s.radarUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="btn sec small" id="s_rsave">儲存</button></div>' +
         '<h2>備份</h2><div class="card"><div class="kv"><span>手機裡的資料</span><b>' + all.filter((d) => !d.deleted).length + ' 筆</b></div>' +
-        '<div style="margin-top:10px"><button class="btn sec small" id="s_export">匯出備份檔</button></div></div>' +
-        '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
-      TH.$('#s_shareapp', view).onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
-      const sr = TH.$('#s_shareradar', view);
-      if (sr) sr.onclick = () => TH.share({ title: '便宜機票雷達', text: '高雄出發的便宜機票，每週自動更新', url: s.radarUrl });
-      TH.$('#s_save', view).onclick = async () => {
-        await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5, radarUrl: TH.$('#s_radar', view).value.trim() });
-        TH.toast('已儲存');
+        '<div style="margin-top:10px"><button class="btn sec small" id="s_export">匯出備份檔</button></div></div>' : '');
+
+    const $ = (id) => TH.$('#' + id, view);
+    if ($('a_lock')) $('a_lock').onclick = () => { TH._adminToken = null; TH.go('#/me'); };
+    // 雲端同步
+    if ($('s_conn')) $('s_conn').onclick = async () => {
+      await TH.settings.set({ backendUrl: $('s_url').value.trim(), token: $('s_tok').value.trim() });
+      TH.sync.status();
+      try { const r = await TH.sync.run(); TH.toast(r.skipped ? '已儲存（目前離線或沒有網址）' : '同步完成：上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); }
+      catch (e) { TH.toast('同步失敗：' + e.message, 4000); }
+      TH.render();
+    };
+    const tokIn = $('s_tok');
+    if ($('s_show')) $('s_show').onclick = (e) => { tokIn.type = tokIn.type === 'password' ? 'text' : 'password'; e.target.textContent = tokIn.type === 'password' ? '顯示權杖' : '隱藏權杖'; };
+    if ($('s_rot')) $('s_rot').onclick = async () => {
+      if (!confirm('換新的權杖後，舊的立刻失效。\n這支手機會自動換好；電腦或其他裝置要重新貼上新的權杖。\n確定要換嗎？')) return;
+      try { const r = await TH.api('token.rotateOwner'); await TH.settings.set({ token: r.token }); tokIn.value = r.token; tokIn.type = 'text'; TH.toast('已換新權杖。電腦上請貼上新的權杖再按「儲存並同步」', 6000); }
+      catch (e) { TH.toast('更換失敗：' + e.message); }
+    };
+    // 管理員密碼
+    const pst = $('p_st');
+    const pload = async () => { try { const r = await TH.api('config.status'); pst.textContent = r.ADMIN_PIN ? '✅ 已設定管理員密碼' : '⚠️ 還沒設定：家人的手機目前進不了這一頁'; } catch (e) { pst.textContent = ''; } };
+    $('p_set').onclick = async () => {
+      const v = $('p_new').value.trim(); if (v.length < 6) return TH.toast('至少 6 個字');
+      try { await TH.api('config.set', { name: 'ADMIN_PIN', value: v }); $('p_new').value = ''; TH.toast('已設定'); pload(); } catch (e) { TH.toast('失敗：' + e.message); }
+    };
+    // AI 金鑰
+    const kst = $('k_st');
+    const kload = async () => { try { const r = await TH.api('config.status'); kst.innerHTML = 'Gemini：' + (r.GEMINI_KEY ? '✅ ' + esc(r.GEMINI_KEY) : '⚠️ 還沒設定') + '<br>Google 地圖：' + (r.GOOGLE_MAPS_KEY ? '✅' : '⚠️ 還沒設定') + '　SerpApi：' + (r.SERPAPI_KEY ? '✅' : '⚠️ 還沒設定'); } catch (e) { kst.textContent = '要先設定雲端同步（' + e.message + '）'; } };
+    if (s.backendUrl) { kload(); pload(); } else kst.textContent = '要先設定上面的雲端同步';
+    $('k_save').onclick = async () => {
+      const v = $('k_val').value.trim(); if (!v) return TH.toast('先貼上金鑰');
+      try { await TH.api('config.set', { name: 'GEMINI_KEY', value: v }); $('k_val').value = ''; TH.toast('已儲存'); kload(); } catch (e) { TH.toast('儲存失敗：' + e.message); }
+    };
+    $('k_test').onclick = async () => { kst.textContent = '測試中…'; try { const r = await TH.api('ai.ping'); TH.toast('AI 正常：' + r.reply); kload(); } catch (e) { kst.textContent = '測試失敗：' + e.message; } };
+    // 機票雷達、備份
+    if ($('s_rsave')) $('s_rsave').onclick = async () => { await TH.settings.set({ radarUrl: $('s_radar').value.trim() }); TH.toast('已儲存'); };
+    if ($('s_export')) $('s_export').onclick = () => {
+      const blob = new Blob([JSON.stringify({ app: 'TRAVEL-HUB', version: TH.VERSION, exported: new Date().toISOString(), docs: all }, null, 1)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'travel-hub-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
+    };
+    // iPhone 捷徑
+    if ($('sc_make')) $('sc_make').onclick = async () => {
+      let tok = (await TH.settings.all()).shortcutToken;
+      if (!tok) {
+        try { tok = (await TH.api('token.create', { role: 'editor', note: 'iPhone 捷徑' })).token; await TH.settings.set({ shortcutToken: tok }); }
+        catch (e) { return TH.toast('失敗：' + e.message); }
+      }
+      const url = (await TH.settings.all()).backendUrl;
+      const copy = (label, v) => '<div class="f"><span>' + label + '</span><div class="row" style="gap:6px"><input class="grow" readonly value="' + esc(v) + '"><button class="btn sec small" data-cp="' + esc(v) + '">複製</button></div></div>';
+      $('sc_out').innerHTML = '<div style="margin-top:10px">' + copy('① 網址', url) + copy('② 捷徑專用權杖（只給捷徑用，可以單獨停用）', tok) +
+        '<ol class="small sc-steps">' +
+        '<li>「<b>捷徑</b>」App → 右上「＋」→ 名稱改成「<b>存到口袋名單</b>」→ ⓘ 打開「<b>在分享表單中顯示</b>」。</li>' +
+        '<li>第一張卡片「從分享表單接收」只留「<b>影像</b>」；若沒有輸入選「<b>要求輸入</b>」。</li>' +
+        '<li>加入「<b>從影像擷取文字</b>」（捷徑輸入）。</li>' +
+        '<li>加入「<b>結合文字</b>」（以新增文字行結合已擷取的文字）。</li>' +
+        '<li>加入「<b>URL</b>」，貼上①。</li>' +
+        '<li>加入「<b>取得 URL 內容</b>」（URL 要是藍色變數）→ 點 ⌄ → 方式 <b>POST</b>、要求內文 <b>JSON</b>，加入新欄位：<br>　• 文字　<code>api</code>　<code>quick.add</code><br>　• 文字　<code>token</code>　貼上②<br>　• 辭典　<code>args</code> → 裡面加：文字　<code>text</code>　選「已結合的文字」</li>' +
+        '<li>加入「<b>取得辭典值</b>」鍵 <code>data</code>，再一個「取得辭典值」鍵 <code>msg</code>。</li>' +
+        '<li>加入「<b>顯示通知</b>」。完成！</li></ol>' +
+        '<p class="small muted">使用：在「照片」App 選一張或多張截圖 → 分享 →「存到口袋名單」，約 15～20 秒跳通知。</p>' +
+        '<button class="btn sec small" id="sc_off" style="color:var(--bad)">停用捷徑權杖（手機遺失時）</button></div>';
+      $('sc_out').querySelectorAll('[data-cp]').forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); TH.toast('已複製'); } catch (e) { b.previousElementSibling.select(); TH.toast('請長按拷貝'); } }));
+      TH.$('#sc_off', view).onclick = async () => {
+        if (!confirm('停用後，捷徑就不能用了（要重新產生、重新貼權杖）。確定？')) return;
+        try { await TH.api('token.revoke', { token: tok }); await TH.settings.set({ shortcutToken: '' }); TH.toast('已停用'); TH.render(); } catch (e) { TH.toast('失敗：' + e.message); }
       };
-      const tokIn = TH.$('#s_tok', view);
-      if (TH.$('#s_show', view)) TH.$('#s_show', view).onclick = (e) => { tokIn.type = tokIn.type === 'password' ? 'text' : 'password'; e.target.textContent = tokIn.type === 'password' ? '顯示權杖' : '隱藏權杖'; };
-      if (TH.$('#s_rot', view)) TH.$('#s_rot', view).onclick = async () => {
-        if (!confirm('換新的權杖後，舊的立刻失效。\n這支手機會自動換好；電腦或其他裝置要重新貼上新的權杖。\n確定要換嗎？')) return;
-        try {
-          const r = await TH.api('token.rotateOwner');
-          await TH.settings.set({ token: r.token });
-          tokIn.value = r.token; tokIn.type = 'text';
-          TH.toast('已換新權杖。電腦上請貼上新的權杖再按「儲存並同步」', 6000);
-        } catch (e) { TH.toast('更換失敗：' + e.message); }
-      };
-      if (TH.$('#sc_make', view)) TH.$('#sc_make', view).onclick = async () => {
-        let tok = (await TH.settings.all()).shortcutToken;
-        if (!tok) {
-          try { tok = (await TH.api('token.create', { role: 'editor', note: 'iPhone 捷徑' })).token; await TH.settings.set({ shortcutToken: tok }); }
-          catch (e) { return TH.toast('失敗：' + e.message); }
-        }
-        const url = (await TH.settings.all()).backendUrl;
-        const copy = (label, v) => '<div class="f"><span>' + label + '</span><div class="row" style="gap:6px"><input class="grow" readonly value="' + TH.esc(v) + '"><button class="btn sec small" data-cp="' + TH.esc(v) + '">複製</button></div></div>';
-        TH.$('#sc_out', view).innerHTML = '<div style="margin-top:10px">' + copy('① 網址', url) + copy('② 捷徑專用權杖（只給捷徑用，可以單獨停用）', tok) +
-          '<ol class="small sc-steps">' +
-          '<li>打開「<b>捷徑</b>」App → 右上「＋」→ 上方名稱改成「<b>存到口袋名單</b>」。</li>' +
-          '<li>按下方「ⓘ」或「設定」→ 打開「<b>在分享表單中顯示</b>」，接收類型只留「<b>影像</b>」。</li>' +
-          '<li>加入動作「<b>從影像擷取文字</b>」（輸入選「捷徑輸入」）。</li>' +
-          '<li>加入動作「<b>合併文字</b>」（用「新行」合併上一步的文字）。</li>' +
-          '<li>加入動作「<b>取得 URL 內容</b>」：網址貼上①；展開「顯示更多」→ 方法選「<b>POST</b>」→ 要求本文選「<b>JSON</b>」，新增 3 個欄位：<br>　• 文字　鍵 <code>api</code>　值 <code>quick.add</code><br>　• 文字　鍵 <code>token</code>　值 貼上②<br>　• 字典　鍵 <code>args</code>，裡面新增：文字　鍵 <code>text</code>　值 選變數「合併後的文字」</li>' +
-          '<li>加入動作「<b>取得字典值</b>」：鍵 <code>data</code>。再加一個「<b>取得字典值</b>」：鍵 <code>msg</code>。</li>' +
-          '<li>加入動作「<b>顯示通知</b>」（內容選上一步的「字典值」）。完成！</li></ol>' +
-          '<p class="small muted">使用：截圖後點左下角縮圖 → 分享 →「存到口袋名單」。一次可以選好幾張截圖（影片可以多截幾個畫面）。加入的地點會標「📲 捷徑自動加入」，回 App 按「✓ 沒問題」確認。<br>網頁文章：Safari 閱讀器全選拷貝，到「探索 › 影片文章」貼上分析。</p>' +
-          '<button class="btn sec small" id="sc_off" style="color:var(--bad)">停用捷徑權杖（手機遺失時）</button></div>';
-        TH.$('#sc_out', view).querySelectorAll('[data-cp]').forEach((b) => (b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.cp); TH.toast('已複製'); } catch (e) { b.previousElementSibling.select(); TH.toast('請長按拷貝'); } }));
-        TH.$('#sc_off', view).onclick = async () => {
-          if (!confirm('停用後，捷徑就不能用了（要重新產生、重新貼權杖）。確定？')) return;
-          try { await TH.api('token.revoke', { token: tok }); await TH.settings.set({ shortcutToken: '' }); TH.toast('已停用'); TH.render(); } catch (e) { TH.toast('失敗：' + e.message); }
-        };
-      };
-      const kst = TH.$('#k_st', view) || document.createElement('div');
-      const kload = async () => { try { const r = await TH.api('config.status'); kst.innerHTML = 'Gemini：' + (r.GEMINI_KEY ? '✅ ' + TH.esc(r.GEMINI_KEY) : '⚠️ 還沒設定') + '<br>Google 地圖：' + (r.GOOGLE_MAPS_KEY ? '✅' : '⚠️ 還沒設定') + '　SerpApi：' + (r.SERPAPI_KEY ? '✅' : '⚠️ 還沒設定'); } catch (e) { kst.textContent = /權限|owner|擁有者/.test(e.message) ? '只有擁有者可以設定金鑰' : '要先設定雲端同步（' + e.message + '）'; } };
-      if (!TH.$('#k_st', view)) {} else if (s.backendUrl) kload(); else kst.textContent = '要先設定下面的雲端同步';
-      if (TH.$('#k_save', view)) TH.$('#k_save', view).onclick = async () => {
-        const v = TH.$('#k_val', view).value.trim(); if (!v) return TH.toast('先貼上金鑰');
-        try { await TH.api('config.set', { name: 'GEMINI_KEY', value: v }); TH.$('#k_val', view).value = ''; TH.toast('已儲存'); kload(); } catch (e) { TH.toast('儲存失敗：' + e.message); }
-      };
-      if (TH.$('#k_test', view)) TH.$('#k_test', view).onclick = async () => {
-        kst.textContent = '測試中…';
-        try { const r = await TH.api('ai.ping'); TH.toast('AI 正常：' + r.reply); kload(); } catch (e) { kst.textContent = '測試失敗：' + e.message; }
-      };
-      TH.$('#s_conn', view).onclick = async () => {
-        await TH.settings.set({ backendUrl: TH.$('#s_url', view).value.trim(), token: TH.$('#s_tok', view).value.trim() });
-        TH.sync.status();
-        try { const r = await TH.sync.run(); TH.toast(r.skipped ? '已儲存（目前離線或沒有網址）' : '同步完成：上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); }
-        catch (e) { TH.toast('同步失敗：' + e.message, 4000); }
-        TH.render();
-      };
-      TH.$('#s_export', view).onclick = () => {
-        const blob = new Blob([JSON.stringify({ app: 'TRAVEL-HUB', version: TH.VERSION, exported: new Date().toISOString(), docs: all }, null, 1)], { type: 'application/json' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'travel-hub-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click();
-      };
-    },
+    };
+  }
+
+  TH.register({
+    id: 'me', title: '我・設定', tab: '我', icon: '⚙️',
+    render(view, parts) { return (parts || [])[0] === 'admin' ? admin(view) : home(view); },
   });
 })();

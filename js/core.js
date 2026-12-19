@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.10.1';
+  TH.VERSION = '0.11.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -128,7 +128,7 @@
     const res = await fetch(s.backendUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 用 text/plain 避免 CORS 預檢（Apps Script 不支援）
-      body: JSON.stringify({ api: name, args: args || {}, token: s.token }),
+      body: JSON.stringify({ api: name, args: args || {}, token: TH._adminToken || s.token }),
     });
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || '後端錯誤');

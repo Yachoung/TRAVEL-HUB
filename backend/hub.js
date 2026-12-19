@@ -342,9 +342,13 @@ var HUB_EXPORT = (function () {
     return [{ label: /餐|咖啡|甜點/.test(type || '') ? '餐費' : /購物|伴手禮|百貨/.test(type || '') ? '購物' : '門票', amt: +m[1], cur: cur, per: 'person' }];
   }
 
+  function pinHash_(pin) {
+    var salt = PropertiesService.getScriptProperties().getProperty('HUB_FOLDER') || 'travel-hub';
+    return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pin, Utilities.Charset.UTF_8));
+  }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 16 }; },
+    'ping': function () { return { pong: true, version: 17 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -553,6 +557,15 @@ var HUB_EXPORT = (function () {
     },
 
     /* ---------- 設定金鑰（擁有者用手機設定，不用開 Apps Script） ---------- */
+    /** 家人的手機進「管理員設定」：輸入管理員密碼 → 回擁有者權杖（只存在那次開 App 的記憶體） */
+    'admin.unlock': function (a) {
+      var cache = CacheService.getScriptCache(), bad = Number(cache.get('pin_bad') || 0);
+      if (bad >= 10) throw new Error('密碼錯太多次，請 1 小時後再試');
+      var p = PropertiesService.getScriptProperties(), h = p.getProperty('ADMIN_PIN');
+      if (!h) throw new Error('管理員還沒設定密碼（請在管理員自己的手機設定）');
+      if (pinHash_(String(a.pin || '').trim()) !== h) { cache.put('pin_bad', String(bad + 1), 3600); throw new Error('密碼不對'); }
+      return { token: p.getProperty('OWNER_TOKEN') };
+    },
     /** 擁有者權杖外流時換一組新的（舊的立刻失效） */
     'token.rotateOwner': function (a, who) {
       need_(who, 'owner');
@@ -565,11 +578,18 @@ var HUB_EXPORT = (function () {
       var p = PropertiesService.getScriptProperties(), out = {};
       ['GEMINI_KEY', 'GOOGLE_MAPS_KEY', 'SERPAPI_KEY'].forEach(function (k) { var v = p.getProperty(k) || ''; out[k] = v ? '已設定（結尾 ' + v.slice(-4) + '）' : ''; });
       out.GEMINI_MODEL = p.getProperty('GEMINI_MODEL') || '';
+      out.ADMIN_PIN = !!p.getProperty('ADMIN_PIN');
       return out;
     },
     'config.set': function (a, who) {
       need_(who, 'owner');
-      if (['GEMINI_KEY', 'GEMINI_MODEL'].indexOf(a.name) < 0) throw new Error('這個設定不能從 App 改');
+      if (['GEMINI_KEY', 'GEMINI_MODEL', 'ADMIN_PIN'].indexOf(a.name) < 0) throw new Error('這個設定不能從 App 改');
+      if (a.name === 'ADMIN_PIN') {
+        var pin = String(a.value || '').trim();
+        if (pin.length < 6) throw new Error('管理員密碼至少 6 個字');
+        PropertiesService.getScriptProperties().setProperty('ADMIN_PIN', pinHash_(pin));
+        return { ok: true };
+      }
       var v = String(a.value || '').replace(/[\s\u200b\u00a0"'「」]+/g, ''), p = PropertiesService.getScriptProperties();
       if (a.name === 'GEMINI_KEY' && v && !/^[A-Za-z0-9_\-.:~]{20,300}$/.test(v)) throw new Error('金鑰裡有不認得的字（長度 ' + v.length + '）。請只複製金鑰本身再貼一次');
       if (v) p.setProperty(a.name, v); else p.deleteProperty(a.name);
@@ -802,7 +822,7 @@ var HUB_EXPORT = (function () {
     handle: function (req) {
       var fn = API[req.api];
       if (!fn) throw new Error('沒有這個接口：' + req.api);
-      if (req.api === 'invite.redeem') return fn(req.args || {});   // 唯一不用權杖的接口
+      if (req.api === 'invite.redeem' || req.api === 'admin.unlock') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
       return fn(req.args || {}, auth_(req.token));
     },
     _api: API, // 測試用
