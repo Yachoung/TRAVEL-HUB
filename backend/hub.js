@@ -172,13 +172,13 @@ var HUB_EXPORT = (function () {
   /** opt.fast：捷徑用，iPhone 捷徑大約等 60 秒就放棄 → 先用不「思考」的模型（快很多），失敗再用預設 */
   function gemini_(parts, opt) {
     var key = key_('GEMINI_KEY'), p = PropertiesService.getScriptProperties();
-    var models = (p.getProperty('GEMINI_MODEL') || 'gemini-flash-latest,gemini-2.5-flash').split(',');
-    if (opt && opt.fast) models = ['fast:gemini-2.5-flash', 'fast:gemini-2.5-flash-lite'].concat(models);
+    var models = (p.getProperty('GEMINI_MODEL') || 'gemini-flash-latest,gemini-flash-lite-latest').split(',');
+    /* 12/19 實測：flash-lite-latest（3.5 flash lite）約 1 秒；flash-latest（3.8 flash）7～44 秒不穩；2.5 系列已停用 */
+    if (opt && opt.fast) models = ['fast:gemini-flash-lite-latest'].concat(models);
     var last = '';
     for (var i = 0; i < models.length; i++) {
       var m = models[i].trim(), fast = /^fast:/.test(m); m = m.replace(/^fast:/, '');
       var gc = { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW' };
-      if (fast) gc.thinkingConfig = { thinkingBudget: 0 };
       var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
         payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gc })
@@ -354,7 +354,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 24 }; },
+    'ping': function () { return { pong: true, version: 26 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -751,6 +751,23 @@ var HUB_EXPORT = (function () {
       if (a.name === 'GEMINI_KEY' && v && !/^[A-Za-z0-9_\-.:~]{20,300}$/.test(v)) throw new Error('金鑰裡有不認得的字（長度 ' + v.length + '）。請只複製金鑰本身再貼一次');
       if (v) p.setProperty(a.name, v); else p.deleteProperty(a.name);
       return { ok: true };
+    },
+    /** 比較各模型＋思考設定的速度（只給擁有者，測試用） */
+    'ai.bench': function (a, who) {
+      need_(who, 'owner');
+      var key = key_('GEMINI_KEY'), out = [], prompt = String(a.text || '把這段整理成 JSON {"name":"店名"}：挽肉と米 京都 京都市東山区清本町363');
+      (a.tries || [['gemini-flash-latest', null], ['gemini-flash-latest', { thinkingLevel: 'minimal' }], ['gemini-flash-latest', { thinkingLevel: 'low' }], ['gemini-flash-latest', { thinkingBudget: 0 }],
+        ['gemini-flash-lite-latest', null], ['gemini-flash-lite-latest', { thinkingBudget: 0 }], ['gemini-2.5-flash', { thinkingBudget: 0 }], ['gemini-2.5-flash-lite', null]]).forEach(function (t) {
+        var gc = { responseMimeType: 'application/json', temperature: 0.2 }; if (t[1]) gc.thinkingConfig = t[1];
+        var t0 = Date.now();
+        var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + t[0] + ':generateContent', {
+          method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+          payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: gc }) });
+        var j = {}; try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+        out.push({ m: t[0], cfg: t[1], code: res.getResponseCode(), ms: Date.now() - t0, ver: j.modelVersion || '', err: j.error ? String(j.error.message).slice(0, 90) : '',
+          think: ((j.usageMetadata || {}).thoughtsTokenCount) || 0 });
+      });
+      return out;
     },
     'ai.ping': function (a, who) {
       need_(who, 'owner');
