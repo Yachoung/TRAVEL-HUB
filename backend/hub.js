@@ -348,7 +348,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 18 }; },
+    'ping': function () { return { pong: true, version: 19 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -452,6 +452,88 @@ var HUB_EXPORT = (function () {
         'id,displayName,rating,userRatingCount,primaryTypeDisplayName,businessStatus,regularOpeningHours,currentOpeningHours,googleMapsUri,websiteUri,editorialSummary,reviews,location,priceLevel', 'get');
       var out = slimPlace_(j);
       try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+      return out;
+    },
+    /** 找飯店：以中心點找最近車站當地名 → Google Hotels（SerpApi）→ 每家算離中心、離車站幾分鐘 */
+    'hotels.search': function (a, who) {
+      need_(who, 'viewer');
+      var lat = Number(a.lat), lng = Number(a.lng);
+      if (!isFinite(lat) || !isFinite(lng)) throw new Error('沒有中心位置');
+      if (!a.ci || !a.co) throw new Error('旅程還沒有日期（要入住、退房日期才查得到價格）');
+      var cache = CacheService.getScriptCache();
+      /* 1. 中心附近的車站（地鐵＋JR），快取 6 小時 */
+      var sk = 'st_' + lat.toFixed(3) + '_' + lng.toFixed(3), stations = cache.get(sk);
+      if (stations) stations = JSON.parse(stations);
+      else {
+        use_('g.nearby');
+        var j = gplaces_('places:searchNearby', {
+          includedTypes: ['subway_station', 'train_station', 'light_rail_station'], maxResultCount: 20, rankPreference: 'DISTANCE', languageCode: 'zh-TW',
+          locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 3000 } }
+        }, 'places.displayName,places.location,places.primaryType');
+        stations = (j.places || []).map(function (x) { return { name: (x.displayName || {}).text || '', lat: x.location.latitude, lng: x.location.longitude }; });
+        cache.put(sk, JSON.stringify(stations), 21600);
+      }
+      var label = a.label || (stations[0] ? stations[0].name : '');
+      /* 2. Google Hotels */
+      var adults = Math.max(1, Number(a.adults) || 2), kids = Math.max(0, Number(a.children) || 0);
+      var params = { engine: 'google_hotels', q: (a.q || (label + ' ' + (a.city || ''))) + (a.rentals ? '' : ' 飯店'), check_in_date: a.ci, check_out_date: a.co,
+        adults: adults, children: kids, currency: 'TWD', gl: 'tw', hl: 'en' };
+      if (kids) params.children_ages = Array(kids).fill(8).join(',');
+      if (a.rentals) params.vacation_rentals = 'true';
+      if (a.sort) params.sort_by = a.sort;
+      if (a.page) params.next_page_token = a.page;
+      var hk = 'ho_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(params))), hit = cache.get(hk);
+      var r = hit ? JSON.parse(hit) : serp_(params);
+      if (!hit) { try { cache.put(hk, JSON.stringify({ properties: r.properties || [], serpapi_pagination: r.serpapi_pagination || {} }), 21600); } catch (e) {} }
+      function km_(a1, b1, a2, b2) { var R = 6371, d1 = (a2 - a1) * Math.PI / 180, d2 = (b2 - b1) * Math.PI / 180;
+        var x = Math.sin(d1 / 2) * Math.sin(d1 / 2) + Math.cos(a1 * Math.PI / 180) * Math.cos(a2 * Math.PI / 180) * Math.sin(d2 / 2) * Math.sin(d2 / 2); return 2 * R * Math.asin(Math.sqrt(x)); }
+      function mins_(t) { var m = String(t || '').match(/(\d+)\s*(min|hr)/); if (!m) return null; return m[2] === 'hr' ? Number(m[1]) * 60 : Number(m[1]); }
+      var STA = /station|subway|metro|line|駅|站/i;
+      var list = (r.properties || []).map(function (h) {
+        var g = h.gps_coordinates || {}, hl = g.latitude, hg = g.longitude, st = null;
+        /* Google 給的「附近地點」裡步行到車站的時間 */
+        (h.nearby_places || []).forEach(function (np) {
+          if (!STA.test(np.name || '') || /airport/i.test(np.name || '')) return;
+          (np.transportations || []).forEach(function (t) { if (/walk/i.test(t.type || '')) { var m = mins_(t.duration); if (m != null && (!st || m < st.min)) st = { name: np.name, min: m, src: 'google' }; } });
+        });
+        /* 沒有的話用最近車站的直線距離估算（×1.3、每分鐘 75 公尺） */
+        if (hl != null && stations.length) {
+          var best = null; stations.forEach(function (s) { var d = km_(hl, hg, s.lat, s.lng); if (!best || d < best.d) best = { d: d, name: s.name }; });
+          if (best && best.d < 3) { var em = Math.max(1, Math.round(best.d * 1300 / 75)); if (!st || em < st.min - 3) st = { name: best.name, min: em, src: 'est' }; }
+        }
+        var ess = h.essential_info || [], sl = 0; ess.forEach(function (e) { var m = String(e).match(/Sleeps\s*(\d+)/i); if (m) sl = Number(m[1]); });
+        return {
+          name: h.name || '', type: h.type || '', lat: hl, lng: hg, km: hl != null ? Math.round(km_(lat, lng, hl, hg) * 100) / 100 : null,
+          price: ((h.rate_per_night || {}).extracted_lowest) || null, total: ((h.total_rate || {}).extracted_lowest) || null,
+          cls: h.extracted_hotel_class || null, rating: h.overall_rating || null, reviews: h.reviews || 0, locRating: h.location_rating || null,
+          amen: h.amenities || [], noAmen: h.excluded_amenities || [], ess: ess, sleeps: sl,
+          img: ((h.images || [])[0] || {}).thumbnail || '', link: h.link || '', token: h.property_token || '',
+          checkin: h.check_in_time || '', sources: (h.prices || []).map(function (p) { return p.source; }).slice(0, 6),
+          station: st, desc: h.description || ''
+        };
+      });
+      return { label: label, stations: stations.slice(0, 8), hotels: list, next: (r.serpapi_pagination || {}).next_page_token || '', cached: !!hit, usage: usage_().serp };
+    },
+    /** 查飯店開業／翻新年份（Gemini 免費版＋Google 搜尋；只送飯店名稱這種公開資料） */
+    'hotels.year': function (a, who) {
+      need_(who, 'viewer');
+      var name = String(a.name || '').slice(0, 120); if (!name) throw new Error('沒有飯店名稱');
+      var cache = CacheService.getScriptCache(), ck = 'hy_' + Utilities.base64EncodeWebSafe(name + '|' + (a.city || '')).slice(0, 200), hit = cache.get(ck);
+      if (hit) return JSON.parse(hit);
+      use_('ai');
+      var key = key_('GEMINI_KEY'), m = (PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || 'gemini-flash-latest').split(',')[0].trim();
+      var prompt = '用 Google 搜尋查這家住宿的開業年份和最近一次全面翻新（renovation／リニューアル）的年份：「' + name + '」' + (a.city ? '（' + a.city + '）' : '') +
+        '。只回一行，格式：開業=YYYY;翻新=YYYY;依據=一句話說明來源。查不到的寫 ?。';
+      var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } })
+      });
+      var j = JSON.parse(res.getContentText() || '{}');
+      if (res.getResponseCode() !== 200) throw new Error('AI 查詢失敗：' + ((j.error && j.error.message) || res.getResponseCode()));
+      var txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (x) { return x.text || ''; }).join(' ');
+      var o = (txt.match(/開業\s*=\s*(\d{4})/) || [])[1] || '', rn = (txt.match(/翻新\s*=\s*(\d{4})/) || [])[1] || '', why = ((txt.match(/依據\s*=\s*([^\n]+)/) || [])[1] || '').slice(0, 120);
+      var out = { opened: o ? Number(o) : null, renovated: rn ? Number(rn) : null, why: why };
+      cache.put(ck, JSON.stringify(out), 21600);
       return out;
     },
     /** 附近的餐廳、咖啡（排行程時找午餐） */

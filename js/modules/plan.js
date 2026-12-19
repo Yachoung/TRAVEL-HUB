@@ -182,7 +182,7 @@
         view.querySelectorAll('[data-k]').forEach((c) => (c.onchange = () => { w.picked[c.dataset.k] = c.checked; TH.$('.row b', view).textContent = cnt(); }));
         TH.$('#w_none', view).onclick = () => { w.picked = {}; all.forEach((x) => (w.picked[x.key] = false)); draw(); };
         TH.$('#w_back', view).onclick = () => { w.step = 1; wizard(view, tripId); };
-        TH.$('#w_next', view).onclick = () => { if (!cnt()) return TH.toast('至少選一個'); w.step = 3; wizard(view, tripId); };
+        TH.$('#w_next', view).onclick = () => { if (!cnt()) return TH.toast('至少選一個'); delete w.ctr; delete w.hres; w.step = 3; wizard(view, tripId); };
       };
       draw();
       return;
@@ -190,47 +190,222 @@
 
     if (w.step === 3) {
       const sel = (w.all || []).filter((x) => w.picked[x.key]);
-      const c = sel.reduce((o, x) => ({ lat: o.lat + x.lat / sel.length, lng: o.lng + x.lng / sel.length }), { lat: 0, lng: 0 });
-      const near = sel.slice().sort((a, b) => km(c, a) - km(c, b))[0];
       const city = w.areas[0].split('・')[0];
       const ci = d.start || '', co = d.end || '';
+      const ctr = w.ctr || (w.ctr = centerOf(sel));
+      const c = ctr.c;
+      if (!w.hq) {
+        const ms = await TH.docs.list('member', { trip: tripId });
+        w.hq = { adults: Math.max(1, ms.length || 2), children: 0, rentals: false, pmin: '', pmax: '', walk: 10, need: {}, rating: 0, year: 0, sort: 'km' };
+      }
+      const q = w.hq;
       const links = [
         ['Google 飯店', 'https://www.google.com/travel/hotels?hl=zh-TW&q=' + encodeURIComponent(city + ' 飯店') + (ci ? '&checkin=' + ci + '&checkout=' + co : '')],
-        ['Booking.com', 'https://www.booking.com/searchresults.zh-tw.html?ss=' + encodeURIComponent(city) + (ci ? '&checkin=' + ci + '&checkout=' + co : '') + '&group_adults=2'],
-        ['Agoda', 'https://www.agoda.com/zh-tw/search?textToSearch=' + encodeURIComponent(city) + (ci ? '&checkIn=' + ci + '&checkOut=' + co : '') + '&adults=2'],
-        ['Airbnb', 'https://www.airbnb.com.tw/s/' + encodeURIComponent(city) + '/homes' + (ci ? '?checkin=' + ci + '&checkout=' + co + '&adults=2' : '')],
+        ['Booking.com', 'https://www.booking.com/searchresults.zh-tw.html?ss=' + encodeURIComponent(city) + (ci ? '&checkin=' + ci + '&checkout=' + co : '') + '&group_adults=' + q.adults],
+        ['Agoda', 'https://www.agoda.com/zh-tw/search?textToSearch=' + encodeURIComponent(city) + (ci ? '&checkIn=' + ci + '&checkOut=' + co : '') + '&adults=' + q.adults],
+        ['Airbnb', 'https://www.airbnb.com.tw/s/' + encodeURIComponent(city) + '/homes' + (ci ? '?checkin=' + ci + '&checkout=' + co + '&adults=' + q.adults : '')],
       ];
+      const NEED = [['washer', '洗衣機'], ['kitchen', '廚房'], ['breakfast', '早餐'], ['parking', '停車場'], ['bath', '大浴場・溫泉'], ['wifi', '免費 Wi-Fi']];
+      const segBtns = (name, opts, cur) => '<div class="seg" data-seg="' + name + '">' + opts.map((o) => '<button type="button" data-v="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' class="cur"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
       view.innerHTML = head + '<h2>住在哪裡？</h2>' +
-        '<div class="card"><div class="title">建議住在：' + esc(near ? (near.area + '・' + near.name + ' 附近') : city + ' 市中心') + '</div>' +
-        '<div class="muted small">這是你選的景點的中心位置，住這附近每天移動最少。大城市建議選離地鐵或 JR 站 5 分鐘內的。</div>' +
-        '<div class="qs" style="margin-top:8px">' + links.map((l) => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + '</a>').join('') + '</div>' +
-        '<div class="small muted" style="margin-top:6px">住宿價格追蹤、開業年份和一星差評分析還在開發中，先用上面的網站比價。</div></div>' +
-        '<div class="card"><div class="title">已經訂好或想住的地方（可空白）</div>' +
-        '<label class="f"><span>飯店或區域名稱</span><input type="text" id="w_hotel" value="' + esc((w.base && w.base.name) || '') + '" placeholder="例如 札幌站、薄野、JR Tower Hotel"></label>' +
-        '<button class="btn sec small" id="w_find">📍 找位置</button> <span class="small muted" id="w_msg">' + (w.base && w.base.lat ? '已設定位置' : '空白的話就用景點中心當起點') + '</span><div id="w_list"></div></div>' +
+        '<div class="card"><div class="title">📍 移動最少的中心點</div>' +
+        '<div class="muted small">先排除最遠的 ' + (ctr.cut || 0) + ' 個（約 20%，通常是長途移動那幾天），再用其餘 ' + ctr.used.length + ' 個景點算「到每個點距離加起來最短」的位置，不會住到兩邊的中間點。</div>' +
+        '<div style="margin-top:6px"><b id="h_label">' + esc(w.hres ? w.hres.label + ' 附近' : '找飯店時會標出最近的車站') + '</b>　<a class="small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + c.lat.toFixed(5) + ',' + c.lng.toFixed(5) + '">看地圖</a></div>' +
+        '<div class="small muted">到各景點平均 ' + ctr.avg.toFixed(1) + ' km</div>' +
+        (ctr.far.length ? '<div class="small" style="margin-top:6px">🚄 長程（沒算進中心，建議當天來回或另住一晚）：' + ctr.far.map((x) => esc(x.name) + '（' + Math.round(km(c, x)) + ' km）').join('、') + '</div>' : '') +
+        '</div>' +
+        '<div class="card"><div class="title">🔎 條件</div>' +
+        segBtns('rentals', [['false', '飯店'], ['true', '民宿・公寓']], q.rentals) +
+        '<div class="row" style="gap:8px"><label class="f grow"><span>大人</span><input type="number" min="1" max="20" id="h_ad" value="' + q.adults + '"></label><label class="f grow"><span>小孩</span><input type="number" min="0" max="10" id="h_ch" value="' + q.children + '"></label></div>' +
+        '<div class="row" style="gap:8px"><label class="f grow"><span>每晚最低（台幣）</span><input type="number" inputmode="numeric" id="h_pmin" value="' + q.pmin + '" placeholder="不限"></label><label class="f grow"><span>每晚最高（台幣）</span><input type="number" inputmode="numeric" id="h_pmax" value="' + q.pmax + '" placeholder="不限"></label></div>' +
+        '<div class="small muted">離車站走路</div>' + segBtns('walk', [[5, '5 分內'], [10, '10 分內'], [15, '15 分內'], [0, '不限']], q.walk) +
+        '<div class="small muted">一定要有</div><div class="qs" style="margin:4px 0 10px">' + NEED.map((n) => '<label class="chip"><input type="checkbox" data-need="' + n[0] + '"' + (q.need[n[0]] ? ' checked' : '') + '>' + n[1] + '</label>').join('') + '</div>' +
+        '<div class="small muted">評分</div>' + segBtns('rating', [[0, '不限'], [3.5, '3.5+'], [4, '4.0+'], [4.5, '4.5+']], q.rating) +
+        '<div class="small muted">開業或翻新年份</div>' + segBtns('year', [[0, '不限'], [2015, '2015 後'], [2018, '2018 後'], [2021, '2021 後']], q.year) +
+        '<div class="small muted">排序</div>' + segBtns('sort', [['km', '離中心'], ['price', '價格'], ['rating', '評分'], ['walk', '離車站']], q.sort) +
+        '<button class="btn block" id="h_go">' + (w.hres ? '🔄 用新的人數／類型重新找' : '🔍 找中心附近的住宿') + '</button>' +
+        '<div class="small muted" style="margin-top:6px">' + (ci ? esc(ci) + ' 入住・' + esc(co) + ' 退房。' : '⚠️ 這趟還沒有日期，查不到價格。') + '勾選條件會馬上篩選、不用重查；人數和類型改了才要重查（每次用 1 次查價額度，同樣條件 6 小時內不重扣）。</div>' +
+        '</div>' +
+        '<div id="h_res"></div>' +
+        '<div class="card"><div class="title">已經訂好或想住的地方</div>' +
+        '<div class="muted small" id="h_basemsg">' + (w.base && w.base.lat ? '目前：' + esc(w.base.name) : '從上面的清單按「設為住宿」，或在這裡輸入。空白就用中心點當起點。') + '</div>' +
+        '<label class="f" style="margin-top:8px"><span>飯店或區域名稱</span><input type="text" id="w_hotel" value="' + esc((w.base && w.base.name) || '') + '" placeholder="例如 札幌站、薄野、JR Tower Hotel"></label>' +
+        '<button class="btn sec small" id="w_find">📍 找位置</button> <span class="small muted" id="w_msg"></span><div id="w_list"></div>' +
+        '<details style="margin-top:10px"><summary class="small muted">自己到訂房網站找</summary><div class="qs">' + links.map((l) => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + '</a>').join('') + '</div></details></div>' +
         '<div class="wnav"><button class="btn sec" id="w_back">上一步</button><button class="btn" id="w_next">產生草稿行程</button></div>';
+
+      const readQ = () => {
+        q.adults = Math.max(1, Number(TH.$('#h_ad', view).value) || 1); q.children = Math.max(0, Number(TH.$('#h_ch', view).value) || 0);
+        q.pmin = TH.$('#h_pmin', view).value; q.pmax = TH.$('#h_pmax', view).value;
+      };
+      view.querySelectorAll('[data-seg]').forEach((sg) => sg.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+        sg.querySelectorAll('button').forEach((x) => x.classList.toggle('cur', x === b));
+        const k = sg.dataset.seg, v = b.dataset.v;
+        q[k] = k === 'rentals' ? v === 'true' : (k === 'sort' ? v : Number(v));
+        if (k !== 'rentals') drawRes();
+      })));
+      view.querySelectorAll('[data-need]').forEach((cb) => (cb.onchange = () => { q.need[cb.dataset.need] = cb.checked; drawRes(); }));
+      ['#h_pmin', '#h_pmax'].forEach((s) => (TH.$(s, view).oninput = () => { readQ(); drawRes(); }));
+
+      const fetchH = async (more) => {
+        readQ();
+        const box = TH.$('#h_res', view);
+        if (!more) box.innerHTML = '<div class="card muted">找中心附近的住宿…（約 5～15 秒）</div>';
+        try {
+          const r = await TH.api('hotels.search', { lat: c.lat, lng: c.lng, city, ci, co, adults: q.adults, children: q.children, rentals: q.rentals, page: more ? w.hres.next : '' });
+          if (more) { r.hotels = w.hres.hotels.concat(r.hotels.filter((h) => !w.hres.hotels.some((o) => o.name === h.name))); }
+          w.hres = r; w.hq.fetched = q.rentals + '|' + q.adults + '|' + q.children;
+          TH.$('#h_label', view).textContent = r.label + ' 附近';
+          drawRes();
+        } catch (e) { box.innerHTML = '<div class="card">查詢失敗：' + esc(e.message) + '</div>'; }
+      };
+      TH.$('#h_go', view).onclick = () => fetchH(false);
+
+      function drawRes() {
+        const box = TH.$('#h_res', view), r = w.hres;
+        if (!r) { box.innerHTML = ''; return; }
+        w.years = w.years || {};
+        const pax = q.adults + q.children;
+        let list = r.hotels.filter((h) => h.lat != null);
+        const why = {};
+        list = list.filter((h) => {
+          const am = h.amen.join('|');
+          if (q.walk && (!h.station || h.station.min > q.walk)) return false;
+          if (q.pmin && h.price && h.price < Number(q.pmin)) return false;
+          if (q.pmax && (!h.price || h.price > Number(q.pmax))) return false;
+          if (q.rating && (h.rating || 0) < q.rating) return false;
+          for (const k in q.need) if (q.need[k] && !AMEN[k].test(am)) return false;
+          if (h.sleeps && h.sleeps < pax) return false;
+          const y = w.years[h.name];
+          if (q.year && y && Math.max(y.opened || 0, y.renovated || 0) && Math.max(y.opened || 0, y.renovated || 0) < q.year) return false;
+          return true;
+        });
+        const S = { km: (a, b) => a.km - b.km, price: (a, b) => (a.price || 9e9) - (b.price || 9e9), rating: (a, b) => (b.rating || 0) - (a.rating || 0), walk: (a, b) => ((a.station || {}).min || 99) - ((b.station || {}).min || 99) };
+        list.sort(S[q.sort] || S.km);
+        const nights = ci && co ? Math.max(1, Math.round((new Date(co) - new Date(ci)) / 864e5)) : 1;
+        const bk = (h) => {
+          const n = encodeURIComponent(h.name);
+          return [
+            ['Google 比價', 'https://www.google.com/travel/search?hl=zh-TW&q=' + n + (ci ? '&checkin=' + ci + '&checkout=' + co : '') + '&adults=' + q.adults],
+            ['Booking', 'https://www.booking.com/searchresults.zh-tw.html?ss=' + n + (ci ? '&checkin=' + ci + '&checkout=' + co : '') + '&group_adults=' + q.adults + '&group_children=' + q.children + '&no_rooms=1'],
+            ['Agoda', 'https://www.agoda.com/zh-tw/search?textToSearch=' + n + (ci ? '&checkIn=' + ci + '&checkOut=' + co + '&los=' + nights : '') + '&adults=' + q.adults + '&children=' + q.children + '&rooms=1'],
+            h.type === 'vacation rental' ? ['Airbnb', 'https://www.airbnb.com.tw/s/' + encodeURIComponent(city) + '/homes?query=' + n + (ci ? '&checkin=' + ci + '&checkout=' + co : '') + '&adults=' + q.adults] : null,
+            h.link ? ['官網', h.link] : null,
+            ['地圖', 'https://www.google.com/maps/search/?api=1&query=' + h.lat + ',' + h.lng],
+          ].filter(Boolean);
+        };
+        const needOn = Object.keys(q.need).filter((k) => q.need[k]);
+        const unknownYear = q.year ? list.filter((h) => !w.years[h.name]).length : 0;
+        box.innerHTML = '<h2>符合的住宿 ' + list.length + ' / ' + r.hotels.length + ' 家</h2>' +
+          (r.hotels.length && !list.length ? '<div class="card muted">條件太嚴了，放寬「離車站」或價格試試。</div>' : '') +
+          (unknownYear ? '<div class="card small">有 ' + unknownYear + ' 家還不知道開業年份（Google 沒提供）。<button class="btn sec small" id="h_years">🔍 用 AI 查前 8 家的年份</button></div>' : '') +
+          list.map((h, i) => {
+            const y = w.years[h.name];
+            const amTags = h.amen.filter((a) => needOn.some((k) => AMEN[k].test(a)) || /kitchen|washer|laundry|breakfast|parking|onsen|hot tub|spa/i.test(a)).slice(0, 6);
+            return '<div class="card hotel">' + (h.img ? '<img src="' + esc(h.img) + '" alt="" loading="lazy">' : '') +
+              '<div class="title">' + esc(h.name) + '</div>' +
+              '<div class="small muted">' + (h.type === 'vacation rental' ? '民宿・公寓' : (h.cls ? h.cls + ' 星飯店' : '飯店')) +
+              (h.rating ? '・⭐ ' + h.rating + '（' + h.reviews + ' 則）' : '') + (h.sleeps ? '・可住 ' + h.sleeps + ' 人' : '') + '</div>' +
+              '<div style="margin:4px 0">' + (h.price ? '<b>NT$ ' + Math.round(h.price).toLocaleString() + '</b> / 晚' + (h.total ? '　共 NT$ ' + Math.round(h.total).toLocaleString() : '') : '<span class="muted small">沒有價格（可能已訂滿）</span>') + '</div>' +
+              '<div class="small">📍 離中心 ' + h.km.toFixed(1) + ' km' + (h.station ? '　🚉 ' + esc(h.station.name) + ' 走路 ' + (h.station.src === 'est' ? '約 ' : '') + h.station.min + ' 分' : '') + '</div>' +
+              (y ? '<div class="small">🏗️ ' + (y.opened ? y.opened + ' 年開業' : '開業年份查不到') + (y.renovated ? '・' + y.renovated + ' 年翻新' : '') + (y.why ? '<span class="muted">（' + esc(y.why) + '）</span>' : '') + '</div>' : '') +
+              (amTags.length ? '<div>' + amTags.map((a) => '<span class="tag' + (needOn.some((k) => AMEN[k].test(a)) ? ' ok' : '') + '">' + esc(zhAmen(a)) + '</span>').join('') + '</div>' : '') +
+              (h.ess.length ? '<div class="small muted">' + esc(h.ess.map(zhAmen).join('・')) + '</div>' : '') +
+              '<div class="qs">' + bk(h).map((l) => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + '</a>').join('') + '</div>' +
+              '<div class="row" style="margin-top:8px;gap:8px"><button class="btn small" data-base="' + i + '">設為住宿</button>' + (y ? '' : '<button class="btn sec small" data-year="' + i + '">🏗️ 開業年份</button>') + '</div>' +
+              '</div>';
+          }).join('') +
+          (r.next ? '<button class="btn sec block" id="h_more">載入更多</button>' : '') +
+          '<div class="small muted" style="margin:6px 2px 14px">價格來自 Google 飯店，可能未含稅；走路分鐘標「約」的是用直線距離估的。查價額度今天剩 ' + (r.usage ? r.usage.max - r.usage.used : '?') + ' 次' + (r.cached ? '（這次用快取，沒扣）' : '') + '。</div>';
+        box.querySelectorAll('[data-base]').forEach((b) => (b.onclick = () => {
+          const h = list[+b.dataset.base];
+          w.base = { name: h.name, lat: h.lat, lng: h.lng, hotel: true };
+          TH.$('#w_hotel', view).value = h.name; TH.$('#h_basemsg', view).textContent = '目前：' + h.name;
+          TH.toast('已設為住宿：' + h.name);
+        }));
+        const yearOf = async (h) => { w.years[h.name] = await TH.api('hotels.year', { name: h.name, city }); };
+        box.querySelectorAll('[data-year]').forEach((b) => (b.onclick = async () => {
+          b.disabled = true; b.textContent = '查詢中…';
+          try { await yearOf(list[+b.dataset.year]); drawRes(); } catch (e) { b.textContent = '查不到'; TH.toast(e.message); }
+        }));
+        const yb = TH.$('#h_years', box);
+        if (yb) yb.onclick = async () => {
+          yb.disabled = true;
+          const todo = list.filter((h) => !w.years[h.name]).slice(0, 8);
+          for (let k = 0; k < todo.length; k++) { yb.textContent = '查詢中 ' + (k + 1) + '/' + todo.length + '…'; try { await yearOf(todo[k]); } catch (e) { TH.toast(e.message); break; } }
+          drawRes();
+        };
+        const mb = TH.$('#h_more', box);
+        if (mb) mb.onclick = () => { mb.disabled = true; mb.textContent = '載入中…'; fetchH(true); };
+      }
+      drawRes();
+
       TH.$('#w_find', view).onclick = async () => {
-        const q = TH.$('#w_hotel', view).value.trim(); if (!q) return;
+        const qq = TH.$('#w_hotel', view).value.trim(); if (!qq) return;
         const msg = TH.$('#w_msg', view), box = TH.$('#w_list', view); msg.textContent = '查詢中…';
         try {
-          const rs = await TH.geoSearch(q + ' ' + city);
+          const rs = await TH.geoSearch(qq + ' ' + city);
           if (!rs.length) { msg.textContent = '找不到，換個寫法（例如加上「駅」或區名）'; return; }
           msg.textContent = '選一個';
           box.innerHTML = rs.map((r, i) => '<button type="button" class="opt btnlike" data-g="' + i + '">' + esc(r.label) + '</button>').join('');
-          box.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { const r = rs[+b.dataset.g]; w.base = { name: q, lat: r.lat, lng: r.lng }; box.innerHTML = ''; msg.textContent = '已設定位置'; }));
+          box.querySelectorAll('[data-g]').forEach((b) => (b.onclick = () => { const r = rs[+b.dataset.g]; w.base = { name: qq, lat: r.lat, lng: r.lng }; box.innerHTML = ''; msg.textContent = ''; TH.$('#h_basemsg', view).textContent = '目前：' + qq; }));
         } catch (e) { msg.textContent = '查詢失敗：' + e.message; }
       };
       TH.$('#w_back', view).onclick = () => { w.step = 2; wizard(view, tripId); };
       TH.$('#w_next', view).onclick = async () => {
         const name = TH.$('#w_hotel', view).value.trim();
-        if (!w.base || !w.base.lat) w.base = { name: name || '景點中心（暫定住宿）', lat: c.lat, lng: c.lng, guess: true };
-        else if (name) w.base.name = name;
+        if (!w.base || !w.base.lat) w.base = { name: name || ((w.hres ? w.hres.label + ' 附近' : '景點中心') + '（暫定住宿）'), lat: c.lat, lng: c.lng, guess: true };
+        else if (name && !w.base.hotel) w.base.name = name;
         await generate(t, w, sel);
         delete W[tripId];
         TH.go('#/plan/' + tripId);
       };
     }
   }
+
+  /* 住宿條件比對（Google 飯店的設施是英文） */
+  const AMEN = {
+    washer: /washer|washing|coin laundry|self.?(service )?laundry|laundromat/i, kitchen: /kitchen/i, breakfast: /breakfast/i,
+    parking: /parking/i, bath: /onsen|hot spring|hot tub|spa|public bath/i, wifi: /wi-?fi/i,
+  };
+  const ZH = [[/free wi-?fi/i, '免費 Wi-Fi'], [/wi-?fi/i, 'Wi-Fi'], [/kitchenette/i, '小廚房'], [/kitchen/i, '廚房'], [/washer|washing machine/i, '洗衣機'], [/dryer/i, '烘衣機'],
+    [/coin laundry|laundromat|self.?(service )?laundry/i, '投幣洗衣機'], [/laundry service/i, '洗衣服務'], [/laundry/i, '洗衣'], [/free breakfast/i, '免費早餐'], [/breakfast/i, '早餐'], [/free parking/i, '免費停車'], [/parking/i, '停車場'],
+    [/hot tub/i, '按摩浴缸'], [/spa/i, 'SPA'], [/onsen|hot spring/i, '溫泉'], [/air conditioning/i, '冷氣'], [/airport shuttle/i, '機場接駁'], [/accessible/i, '無障礙'],
+    [/pet/i, '可帶寵物'], [/restaurant/i, '餐廳'], [/^bar$/i, '酒吧'], [/fitness/i, '健身房'], [/pool/i, '泳池'], [/smoke-free/i, '禁菸'], [/crib/i, '嬰兒床'],
+    [/entire (apartment|condo|home|house)/i, '整套公寓'], [/sleeps (\d+)/i, '可住 $1 人'], [/(\d+) bedrooms?/i, '$1 間臥室'], [/(\d+) bathrooms?/i, '$1 間浴室'], [/(\d+) beds?/i, '$1 張床']];
+  function zhAmen(a) { for (const [re, z] of ZH) if (re.test(a)) return a.replace(new RegExp('^.*?' + re.source + '.*$', 'i'), z); return a; }
+
+  /** 移動最少的中心：先排除最遠的 20%（長途移動的那幾天），再用剩下的點算幾何中位數（到每個點距離加總最小） */
+  function centerOf(sel) {
+    const pts = sel.filter((x) => x.lat != null && isFinite(x.lat));
+    if (!pts.length) return { c: { lat: 0, lng: 0 }, used: [], far: [], avg: 0 };
+    const med = (ps) => {
+      let c = ps.reduce((o, x) => ({ lat: o.lat + x.lat / ps.length, lng: o.lng + x.lng / ps.length }), { lat: 0, lng: 0 });
+      for (let it = 0; it < 100; it++) {
+        let wl = 0, wa = 0, wsum = 0;
+        ps.forEach((p) => { const dd = Math.max(km(c, p), 0.05); wl += p.lat / dd; wa += p.lng / dd; wsum += 1 / dd; });
+        const n2 = { lat: wl / wsum, lng: wa / wsum };
+        const done = km(c, n2) < 0.001; c = n2; if (done) break;
+      }
+      return c;
+    };
+    let c = med(pts), used = pts, far = [];
+    if (pts.length >= 5) {
+      /* 排兩輪：最遠的 20% 不算進中心，算完新中心再重排一次（避免一開始就被遠的點拉偏） */
+      const cut = Math.max(1, Math.round(pts.length * 0.2));
+      for (let r = 0; r < 2; r++) {
+        const byD = pts.slice().sort((x, y) => km(c, x) - km(c, y));
+        used = byD.slice(0, pts.length - cut); far = byD.slice(pts.length - cut);
+        c = med(used);
+      }
+    }
+    const ds = used.map((p) => km(c, p)).sort((x, y) => x - y);
+    const typ = ds[Math.floor(ds.length / 2)] || 1;
+    /* 畫面上只把真的很遠的列為「長程」（排除掉但其實很近的不提） */
+    const longTrip = far.filter((p) => km(c, p) > Math.max(10, 3 * typ)).sort((x, y) => km(c, y) - km(c, x));
+    return { c, used, far: longTrip, cut: far.length, avg: ds.reduce((x, y) => x + y, 0) / ds.length };
+  }
+
 
   async function generate(t, w, sel) {
     const d = t.data, n = dayCount(d), limit = await stepLimitOf(t.id);

@@ -146,3 +146,7 @@ label.chip{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;borde
 .gift:first-of-type{border-top:0}
 .gift .gname{font-weight:700}
 .gift.done .gname{text-decoration:line-through;color:var(--sub)}
+
+/* 規劃第 3 步：住宿清單 */
+.card.hotel img{display:block;width:calc(100% + 32px);margin:-14px -16px 10px;height:150px;object-fit:cover;border-radius:var(--r) var(--r) 0 0}
+.card.hotel .qs{margin-top:8px}
