@@ -172,7 +172,7 @@
       '<div class="row"><div class="grow"><div class="title">' + esc(d.name) + '</div>' +
       '<div class="muted small">' + esc([d.type, [d.country, d.city, d.area].filter(Boolean).join('・')].filter(Boolean).join('｜')) + '</div>' +
       '<div class="small" style="margin-top:2px">' + (d.gid ? '<span class="loc ok">📍 已定位</span>' : '<button class="loc no" data-loc="' + esc(p.id) + '">⚠️ 未定位・點這裡定位</button>') +
-      (d.dwell && d.dwell.text && TH.dwellZh ? ' <span class="loc">⏱️ 大家通常停留 ' + esc(TH.dwellZh(d.dwell)) + '</span>' : '') +
+      (d.dwell && d.dwell.text && d.dwell.max != null && TH.dwellZh ? ' <span class="loc">⏱️ 大家通常停留 ' + esc(TH.dwellZh(d.dwell)) + '</span>' : '') +
       (d.costs || (d.cost ? [d.cost] : [])).map((x) => ' <span class="loc">🎫 ' + esc((x.label ? x.label + ' ' : '') + TH.costText(x)) + '</span>').join('') + '</div></div>' +
       '<button class="btn sec small" data-share="' + esc(p.id) + '">分享</button><button class="btn sec small" data-edit="' + esc(p.id) + '">修改</button></div>' +
       (d.note ? '<div class="small" style="margin-top:6px;white-space:pre-wrap">' + esc(d.note) + '</div>' : '') +
@@ -197,8 +197,10 @@
 
   const DRAFT = 'placeDraft';
 
-  const CURS = ['JPY', 'TWD', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY'];
-  const CUR_NAME = { JPY: '円', TWD: '元', KRW: '₩', THB: '฿', USD: 'US$', EUR: '€', SGD: 'S$', MYR: 'RM', VND: '₫', PHP: '₱', HKD: 'HK$', CNY: '人民幣' };
+  const EU_CUR = { 法國: 'EUR', 德國: 'EUR', 義大利: 'EUR', 西班牙: 'EUR', 葡萄牙: 'EUR', 荷蘭: 'EUR', 比利時: 'EUR', 奧地利: 'EUR', 希臘: 'EUR', 芬蘭: 'EUR', 愛爾蘭: 'EUR', 克羅埃西亞: 'EUR', 斯洛維尼亞: 'EUR',
+    英國: 'GBP', 瑞士: 'CHF', 捷克: 'CZK', 匈牙利: 'HUF', 丹麥: 'DKK', 瑞典: 'SEK', 挪威: 'NOK', 波蘭: 'PLN', 冰島: 'ISK', 土耳其: 'TRY' };
+  const CURS = ['JPY', 'TWD', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY', 'GBP', 'CHF', 'CZK', 'HUF', 'DKK', 'SEK', 'NOK', 'PLN', 'ISK', 'TRY'];
+  const CUR_NAME = { JPY: '円', TWD: '元', KRW: '₩', THB: '฿', USD: 'US$', EUR: '€', SGD: 'S$', MYR: 'RM', VND: '₫', PHP: '₱', HKD: 'HK$', CNY: '人民幣', GBP: '£', CHF: 'CHF', CZK: 'Kč', HUF: 'Ft', DKK: 'DKK', SEK: 'SEK', NOK: 'NOK', PLN: 'zł', ISK: 'ISK', TRY: '₺' };
   const GSTATUS = { CLOSED_TEMPORARILY: '⚠️ 暫停營業', CLOSED_PERMANENTLY: '❌ 已歇業' };
   TH.costText = (c) => (c && c.amt ? (c.cur === 'TWD' ? 'NT$' + Number(c.amt).toLocaleString() : Number(c.amt).toLocaleString() + ' ' + (CUR_NAME[c.cur] || c.cur)) + (c.per === 'group' ? '／全部' : '／人') : '');
 
@@ -280,7 +282,7 @@
       (c) => {
         const F = ['url', 'name', 'country', 'city', 'area', 'type', 'chain', 'tags', 'note'];
         const $ = (id) => TH.$('#p_' + id, c);
-        const defCur = () => (costs[0] && costs[0].cur) || ({ 日本: 'JPY', 韓國: 'KRW', 南韓: 'KRW', 泰國: 'THB', 台灣: 'TWD', 新加坡: 'SGD', 馬來西亞: 'MYR', 越南: 'VND', 菲律賓: 'PHP' }[$('country').value.trim()] || 'JPY');
+        const defCur = () => (costs[0] && costs[0].cur) || ({ 日本: 'JPY', 韓國: 'KRW', 南韓: 'KRW', 泰國: 'THB', 台灣: 'TWD', 新加坡: 'SGD', 馬來西亞: 'MYR', 越南: 'VND', 菲律賓: 'PHP', ...EU_CUR }[$('country').value.trim()] || 'JPY');
         const readCosts = () => { c.querySelectorAll('#p_costs .crow').forEach((r, i) => { costs[i] = { label: r.querySelector('.cl').value.trim(), amt: parseFloat(r.querySelector('.ca').value) || 0, cur: r.querySelector('.cc').value, per: r.querySelector('.cp').value }; }); return costs; };
         const drawCosts = () => {
           $('costs').innerHTML = costs.map((x, i) => '<div class="crow"><input class="cl" placeholder="項目" value="' + esc(x.label || '') + '" list="p_clist">' +
@@ -313,7 +315,7 @@
             if (add && !$('note').value.includes(add)) $('note').value = [$('note').value.trim(), add].filter(Boolean).join('\n');
             const m = String(extra.price || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
             if (m && !readCosts().some((x) => x.amt)) {
-              const cur = /円|¥|yen/i.test(extra.price) ? 'JPY' : /NT|台幣|元/.test(extra.price) ? 'TWD' : /₩|원|韓元/.test(extra.price) ? 'KRW' : /฿|泰銖/.test(extra.price) ? 'THB' : defCur();
+              const cur = /円|¥|yen/i.test(extra.price) ? 'JPY' : /NT|台幣|元/.test(extra.price) ? 'TWD' : /₩|원|韓元/.test(extra.price) ? 'KRW' : /฿|泰銖/.test(extra.price) ? 'THB' : /€|歐元/.test(extra.price) ? 'EUR' : /£|英鎊/.test(extra.price) ? 'GBP' : defCur();
               costs = [{ label: x.kind === '餐廳' || x.kind === '咖啡甜點' ? '餐費' : '門票', amt: +m[1], cur, per: 'person' }]; drawCosts();
             }
           }
@@ -414,28 +416,28 @@
 
   /** 收藏有 Google 地點編號、還沒查過停留時間的，背景查（每次最多 3 個；查不到的 30 天內不再查） */
   let sweeping = false;
+  const GL = { 日本: 'jp', 韓國: 'kr', 南韓: 'kr', 泰國: 'th', 台灣: 'tw', 新加坡: 'sg', 法國: 'fr', 德國: 'de', 義大利: 'it', 西班牙: 'es', 葡萄牙: 'pt', 荷蘭: 'nl', 比利時: 'be', 奧地利: 'at', 瑞士: 'ch', 英國: 'uk', 捷克: 'cz', 希臘: 'gr' };
   async function dwellSweep(view) {
     if (sweeping) return;
-    const st = await TH.settings.all();
-    if (!st.backendUrl || st.role === 'viewer') return;
-    const todo = (await TH.docs.list('place')).filter((p) => p.data.gid && !p.data.dwell && !(p.data.dwellTry && TH.now() - p.data.dwellTry < 30 * 864e5)).slice(0, 3);
-    if (!todo.length) return;
-    sweeping = true;
+    sweeping = true;   /* 先上鎖再做任何 await，避免同時跑兩份、重複查（浪費額度） */
     let got = 0;
     try {
+      const st = await TH.settings.all();
+      if (!st.backendUrl || st.role === 'viewer') return;
+      const todo = (await TH.docs.list('place')).filter((p) => p.data.gid && !(p.data.dwell && p.data.dwell.v === 2) && !(p.data.dwellTry2 && TH.now() - p.data.dwellTry2 < 30 * 864e5)).slice(0, 3);
       for (const p of todo) {
         let r;
-        try { r = await TH.api('places.dwell', { gid: p.data.gid, name: [p.data.ja || p.data.gname || p.data.name, p.data.city].filter(Boolean).join(' ') }); }
+        try { r = await TH.api('places.dwell', { gid: p.data.gid, name: [p.data.ja || p.data.gname || p.data.name, p.data.city].filter(Boolean).join(' '), gl: GL[p.data.country] || '' }); }
         catch (e) { if (/上限|額度/.test(e.message)) break; r = null; }
         const cur = await TH.docs.get(p.id); if (!cur) continue;
-        await TH.docs.save('place', Object.assign({}, cur.data, { dwell: r && r.text ? { text: r.text, min: r.min, max: r.max } : null, dwellTry: TH.now() }), { id: p.id, trip: null });
-        if (r && r.text) got++;
+        await TH.docs.save('place', Object.assign({}, cur.data, { dwell: r && (r.text || r.busy) ? { text: r.text || '', min: r.min, max: r.max, busy: r.busy || null, v: 2 } : (cur.data.dwell || null), dwellTry2: TH.now() }), { id: p.id, trip: null });
+        if (r && (r.text || r.busy)) got++;
       }
     } finally { sweeping = false; }
     if (got && view && view.isConnected && location.hash === '#/explore') list(view);
   }
-  TH.events.on('place.added', (doc) => { if (doc && doc.data && doc.data.gid && !doc.data.dwellTry) setTimeout(() => dwellSweep(null), 1500); });
-  TH.events.on('place.changed', (doc) => { if (doc && doc.data && doc.data.gid && !doc.data.dwell && !doc.data.dwellTry) setTimeout(() => dwellSweep(null), 1500); });
+  TH.events.on('place.added', (doc) => { if (doc && doc.data && doc.data.gid && !doc.data.dwellTry2) setTimeout(() => dwellSweep(null), 1500); });
+  TH.events.on('place.changed', (doc) => { if (doc && doc.data && doc.data.gid && !doc.data.dwellTry2) setTimeout(() => dwellSweep(null), 1500); });
   TH.events.on('sync.pulled', () => setTimeout(() => dwellSweep(null), 3000));
 
   TH.register({ id: 'explore', title: '探索・口袋名單', tab: '探索', icon: '📌', render: (v, parts) => render(v, parts) });

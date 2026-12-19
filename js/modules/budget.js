@@ -9,8 +9,8 @@
 (function () {
   'use strict';
   const { esc } = TH;
-  const CURS = ['TWD', 'JPY', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY'];
-  const CUR_NAME = { TWD: '台幣', JPY: '日圓', KRW: '韓元', THB: '泰銖', USD: '美元', EUR: '歐元', SGD: '新幣', MYR: '馬幣', VND: '越南盾', PHP: '披索', HKD: '港幣', CNY: '人民幣' };
+  const CURS = ['TWD', 'JPY', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY', 'GBP', 'CHF', 'CZK', 'HUF', 'DKK', 'SEK', 'NOK', 'PLN', 'ISK', 'TRY'];
+  const CUR_NAME = { TWD: '台幣', JPY: '日圓', KRW: '韓元', THB: '泰銖', USD: '美元', EUR: '歐元', SGD: '新幣', MYR: '馬幣', VND: '越南盾', PHP: '披索', HKD: '港幣', CNY: '人民幣', GBP: '英鎊', CHF: '瑞士法郎', CZK: '捷克克朗', HUF: '匈牙利福林', DKK: '丹麥克朗', SEK: '瑞典克朗', NOK: '挪威克朗', PLN: '波蘭茲羅提', ISK: '冰島克朗', TRY: '土耳其里拉' };
   const CATS = [['flight', '✈️ 機票'], ['hotel', '🏨 住宿'], ['transit', '🚃 交通'], ['ticket', '🎫 門票・體驗'], ['food', '🍜 餐飲'], ['shop', '🛍️ 購物'], ['other', '📌 其他']];
   const CATN = Object.fromEntries(CATS);
   const FUND = 'fund';

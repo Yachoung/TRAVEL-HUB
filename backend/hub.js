@@ -336,10 +336,12 @@ var HUB_EXPORT = (function () {
     for (var j = 0; j < 16; j++) r += B32.charAt(Math.floor(Math.random() * 32));
     return prefix + '_' + ts + r;
   }
-  var CUR_BY_COUNTRY = { '日本': 'JPY', '韓國': 'KRW', '南韓': 'KRW', '泰國': 'THB', '台灣': 'TWD', '新加坡': 'SGD', '馬來西亞': 'MYR', '越南': 'VND', '菲律賓': 'PHP' };
+  var CUR_BY_COUNTRY = { '日本': 'JPY', '韓國': 'KRW', '南韓': 'KRW', '泰國': 'THB', '台灣': 'TWD', '新加坡': 'SGD', '馬來西亞': 'MYR', '越南': 'VND', '菲律賓': 'PHP', '香港': 'HKD', '中國': 'CNY', '美國': 'USD',
+    '法國': 'EUR', '德國': 'EUR', '義大利': 'EUR', '西班牙': 'EUR', '葡萄牙': 'EUR', '荷蘭': 'EUR', '比利時': 'EUR', '奧地利': 'EUR', '希臘': 'EUR', '芬蘭': 'EUR', '愛爾蘭': 'EUR', '盧森堡': 'EUR', '克羅埃西亞': 'EUR', '斯洛維尼亞': 'EUR', '斯洛伐克': 'EUR', '馬爾他': 'EUR', '愛沙尼亞': 'EUR', '拉脫維亞': 'EUR', '立陶宛': 'EUR', '摩納哥': 'EUR',
+    '英國': 'GBP', '瑞士': 'CHF', '列支敦斯登': 'CHF', '捷克': 'CZK', '匈牙利': 'HUF', '丹麥': 'DKK', '瑞典': 'SEK', '挪威': 'NOK', '波蘭': 'PLN', '冰島': 'ISK', '土耳其': 'TRY' };
   function priceToCost_(price, country, type) {
     var m = String(price || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); if (!m) return [];
-    var p = String(price), cur = /円|¥|yen/i.test(p) ? 'JPY' : /NT|台幣/.test(p) ? 'TWD' : /₩|원|韓元/.test(p) ? 'KRW' : /฿|泰銖/.test(p) ? 'THB' : /US\$|美元/.test(p) ? 'USD' : (CUR_BY_COUNTRY[country] || 'JPY');
+    var p = String(price), cur = /円|¥|yen/i.test(p) ? 'JPY' : /NT|台幣/.test(p) ? 'TWD' : /₩|원|韓元/.test(p) ? 'KRW' : /฿|泰銖/.test(p) ? 'THB' : /US\$|美元/.test(p) ? 'USD' : /€|EUR|歐元/i.test(p) ? 'EUR' : /£|GBP|英鎊/i.test(p) ? 'GBP' : /CHF|瑞士法郎/i.test(p) ? 'CHF' : /Kč|CZK/i.test(p) ? 'CZK' : (CUR_BY_COUNTRY[country] || (country ? 'USD' : 'JPY'));
     return [{ label: /餐|咖啡|甜點/.test(type || '') ? '餐費' : /購物|伴手禮|百貨/.test(type || '') ? '購物' : '門票', amt: +m[1], cur: cur, per: 'person' }];
   }
 
@@ -349,7 +351,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 22 }; },
+    'ping': function () { return { pong: true, version: 23 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -540,6 +542,22 @@ var HUB_EXPORT = (function () {
       var txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (x) { return x.text || ''; }).join(' ');
       var o = (txt.match(/開業\s*=\s*(\d{4})/) || [])[1] || '', rn = (txt.match(/翻新\s*=\s*(\d{4})/) || [])[1] || '', why = ((txt.match(/依據\s*=\s*([^\n]+)/) || [])[1] || '').slice(0, 120);
       var out = { opened: o ? Number(o) : null, renovated: rn ? Number(rn) : null, why: why };
+      /* 每小時人潮：popular_times.graph_results {monday:[{time:'6 AM', busyness_score}]} → busy[0..6]（週日=0）[0..23] */
+      var pt = null;
+      (function find(o, depth) { if (pt || !o || typeof o !== 'object' || depth > 8) return; if (o.popular_times && o.popular_times.graph_results) { pt = o.popular_times.graph_results; return; } Object.keys(o).forEach(function (k) { find(o[k], depth + 1); }); })(j, 0);
+      if (pt) {
+        var DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], busy = [];
+        DAYS.forEach(function (dn, di) {
+          var row = []; for (var h = 0; h < 24; h++) row.push(0);
+          (pt[dn] || []).forEach(function (e) {
+            var mm = String(e.time || '').match(/(\d+)\s*(AM|PM)/i); if (!mm) return;
+            var hh = Number(mm[1]) % 12 + (/pm/i.test(mm[2]) ? 12 : 0); row[hh] = Number(e.busyness_score) || 0;
+          });
+          busy[di] = row;
+        });
+        out.busy = busy;
+      }
+      out.v = 2;
       cache.put(ck, JSON.stringify(out), 21600);
       return out;
     },
@@ -555,7 +573,7 @@ var HUB_EXPORT = (function () {
       var mode = a.mode || 'search', j;
       if (mode === 'maps') j = serp_({ engine: 'google_maps', place_id: a.gid, hl: 'en' });
       else if (mode === 'mapsq') j = serp_({ engine: 'google_maps', type: 'search', q: a.name || '', hl: 'en', ll: a.lat ? '@' + a.lat + ',' + a.lng + ',15z' : undefined });
-      else j = serp_({ engine: 'google', q: a.name || '', hl: 'en', gl: 'jp' });
+      else j = serp_({ engine: 'google', q: a.name || '', hl: 'en', gl: a.gl || undefined });
       var txt = JSON.stringify(j), m = txt.match(/[Pp]eople (?:typically )?spend ([^"\\]{2,40}?) here/) || txt.match(/"typical_time_spent"\s*:\s*"([^"]+)"/) || txt.match(/"time_spent"\s*:\s*"([^"]+)"/);
       if (a.debug) { var at = txt.search(/spend|time_spent|popular_times/i); out0 = at >= 0 ? txt.slice(Math.max(0, at - 100), at + 300) : ''; }
       var out = { text: '', min: null, max: null, raw: a.debug ? out0 : undefined };
@@ -571,6 +589,22 @@ var HUB_EXPORT = (function () {
         if (/up to/i.test(t)) nums = [0].concat(nums);
         out = { text: t, min: nums.length ? Math.round(Math.min.apply(null, nums)) : null, max: nums.length ? Math.round(Math.max.apply(null, nums)) : null, raw: out.raw };
       }
+      /* 每小時人潮：popular_times.graph_results {monday:[{time:'6 AM', busyness_score}]} → busy[0..6]（週日=0）[0..23] */
+      var pt = null;
+      (function find(o, depth) { if (pt || !o || typeof o !== 'object' || depth > 8) return; if (o.popular_times && o.popular_times.graph_results) { pt = o.popular_times.graph_results; return; } Object.keys(o).forEach(function (k) { find(o[k], depth + 1); }); })(j, 0);
+      if (pt) {
+        var DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'], busy = [];
+        DAYS.forEach(function (dn, di) {
+          var row = []; for (var h = 0; h < 24; h++) row.push(0);
+          (pt[dn] || []).forEach(function (e) {
+            var mm = String(e.time || '').match(/(\d+)\s*(AM|PM)/i); if (!mm) return;
+            var hh = Number(mm[1]) % 12 + (/pm/i.test(mm[2]) ? 12 : 0); row[hh] = Number(e.busyness_score) || 0;
+          });
+          busy[di] = row;
+        });
+        out.busy = busy;
+      }
+      out.v = 2;
       cache.put(ck, JSON.stringify(out), 21600);
       return out;
     },

@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.14.0';
+  TH.VERSION = '0.15.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -149,7 +149,13 @@
         if (dirty.length) {
           const send = dirty.map((d) => { const c = Object.assign({}, d); delete c.dirty; return c; });
           const r = await TH.api('sync.push', { docs: send });
-          for (const d of dirty) if (!(r.conflicts || []).includes(d.id)) await TH.docs.putRemote(d);
+          for (const d of dirty) {
+            if ((r.conflicts || []).includes(d.id)) continue;
+            /* 送出期間本機又改過（例如背景補停留時間）：保留新的、下次再送，不要用舊的蓋掉 */
+            const cur = await TH.docs.get(d.id);
+            if (cur && cur.v !== d.v) continue;
+            await TH.docs.putRemote(d);
+          }
           conflicts = r.conflicts || [];
         }
         const since = await TH.meta.get('lastPull', 0);
@@ -159,7 +165,21 @@
           if (!mine || !mine.dirty || conflicts.includes(d.id)) await TH.docs.putRemote(d); // 衝突時以雲端為準，避免覆蓋別人
         }
         await TH.meta.set('lastPull', p.serverTime);
-        if (conflicts.length) TH.toast('有 ' + conflicts.length + ' 筆被別人改過，已改用雲端版本');
+        /* 只差在背景自動補的欄位（停留時間）的衝突：用雲端版本再補回來，不用通知 */
+        const AUTO = ['dwell', 'dwellTry', 'dwellTry2'];
+        let real = 0;
+        for (const id of conflicts) {
+          const mine = dirty.find((x) => x.id === id), now = await TH.docs.get(id);
+          if (!mine || !now || mine.kind !== now.kind) { real++; continue; }
+          const keys = new Set(Object.keys(mine.data || {}).concat(Object.keys(now.data || {})));
+          const diff = [...keys].filter((k) => JSON.stringify((mine.data || {})[k]) !== JSON.stringify((now.data || {})[k]));
+          if (diff.length && diff.every((k) => AUTO.includes(k))) {
+            const merged = Object.assign({}, now.data);
+            AUTO.forEach((k) => { if ((mine.data || {})[k] !== undefined && (now.data[k] === undefined || now.data[k] === null)) merged[k] = mine.data[k]; });
+            if (JSON.stringify(merged) !== JSON.stringify(now.data)) await TH.docs.save(now.kind, merged, { id, trip: now.trip });
+          } else if (diff.length) real++;
+        }
+        if (real) TH.toast('有 ' + real + ' 筆被別人改過，已改用雲端版本');
         if ((p.docs || []).length) TH.events.local('sync.pulled', p.docs);
         TH.sync.status('已同步');
         return { pushed: dirty.length, pulled: (p.docs || []).length };

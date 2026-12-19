@@ -135,12 +135,17 @@
       view.innerHTML = head + '<div class="card muted">讀取景點庫的區域…</div>';
       let areas;
       try { areas = (await TH.api('places.areas')).areas; } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
+      /* 收藏裡有、景點庫還沒有的城市（例如歐洲）也可以選，只用收藏排 */
+      const mineAll = (await TH.docs.list('place')).filter((p) => p.data.lat != null);
+      const extra = {};
+      mineAll.forEach((p) => { const c = p.data.city || p.data.area; if (!c) return; if (areas.some((a) => a.area.includes(c) || c.includes(a.area.split('・')[0]))) return; extra[c] = (extra[c] || 0) + 1; });
+      areas = areas.concat(Object.keys(extra).map((c) => ({ area: c, total: extra[c], mineOnly: true })));
       if (!w.areas.length) {
         const toks = String(d.city || '').split(/[、,，\s]+/).filter(Boolean);
         w.areas = areas.filter((a) => toks.some((k) => a.area.includes(k) || k.includes(a.area.split('・')[0]))).map((a) => a.area);
       }
       view.innerHTML = head + '<h2>這趟要去哪些區域？</h2><p class="muted small">依旅程的城市「' + esc(d.city || '未填') + '」先幫你勾好，可以多選。沒有的區域跟 Claude 說，會加進景點庫。</p>' +
-        '<div class="card">' + areas.map((a) => '<label class="list-item"><input type="checkbox" data-area="' + esc(a.area) + '"' + (w.areas.includes(a.area) ? ' checked' : '') + '> <span class="grow">' + esc(a.area) + '</span><span class="muted small">' + a.total + ' 個景點</span></label>').join('') + '</div>' +
+        '<div class="card">' + areas.map((a) => '<label class="list-item"><input type="checkbox" data-area="' + esc(a.area) + '"' + (w.areas.includes(a.area) ? ' checked' : '') + '> <span class="grow">' + esc(a.area) + '</span><span class="muted small">' + (a.mineOnly ? '收藏 ' + a.total + ' 個（景點庫還沒有）' : a.total + ' 個景點') + '</span></label>').join('') + '</div>' +
         '<button class="btn block" id="w_next">下一步：挑景點</button>';
       TH.$('#w_next', view).onclick = () => {
         w.areas = [...view.querySelectorAll('[data-area]')].filter((x) => x.checked).map((x) => x.dataset.area);
@@ -405,6 +410,23 @@
   }
   TH.dwellZh = dwellZh;
 
+  /** 人潮：用 Google 每小時人潮（0～100）看抵達到離開這段時間擠不擠，擠的話建議同一天比較空的時段 */
+  function crowdHTML(dw, trip, day, arrive, leave) {
+    const busy = dw && dw.busy;
+    if (!busy || !trip.start || !day) return '';
+    const dt = new Date(trip.start + 'T00:00:00'); dt.setDate(dt.getDate() + day - 1);
+    const row = busy[dt.getDay()] || [];
+    if (!row.some((v) => v > 0)) return '<div class="small muted" style="margin-top:4px">👥 Google 顯示' + '日一二三四五六'[dt.getDay()] + '這天通常沒開或沒資料</div>';
+    const h0 = Math.floor(arrive / 60), h1 = Math.max(h0, Math.floor((leave - 1) / 60));
+    let peak = 0; for (let h = h0; h <= h1; h++) peak = Math.max(peak, row[h] || 0);
+    if (peak < 60) return peak ? '<div class="small" style="margin-top:4px;color:var(--ok)">👥 這時段通常人不多</div>' : '';
+    /* 找同一天有開（>0）、最空的整點，至少跟目前差 2 小時才建議 */
+    let best = -1;
+    row.forEach((v, h) => { if (v > 0 && h >= 8 && h <= 19 && (best < 0 || v < row[best])) best = h; });
+    const tip = best >= 0 && row[best] < peak - 20 && Math.abs(best - h0) >= 2 ? '，' + best + ' 點左右比較空（' + row[best] + '%）' : '';
+    return '<div class="small" style="margin-top:4px;color:' + (peak >= 80 ? 'var(--bad)' : 'var(--warn)') + '">👥 這時段通常' + (peak >= 80 ? '很擠' : '人多') + '（尖峰 ' + peak + '%）' + tip + '</div>';
+  }
+
   async function generate(t, w, sel) {
     const d = t.data, n = dayCount(d), limit = await stepLimitOf(t.id);
     const spots = sel.map((x) => ({ name: x.name, ja: x.ja || '', cat: x.cat, lat: x.lat, lng: x.lng, stay: dwellStay(x.dwell) || STAY[x.cat] || 60, wd: x.wd || null, area: x.area, desc: x.desc || '', gid: x.gid || '', pid: x.pid || '', dwell: x.dwell || null }));
@@ -493,6 +515,7 @@
       view.innerHTML = '<div class="empty"><div class="big">🧭</div><p>還沒有行程草稿</p><button class="btn" id="go">開始引導規劃</button></div>';
       TH.$('#go', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard'); return;
     }
+    const pdw = {}; (await TH.docs.list('place')).forEach((p) => { if (p.data.dwell) pdw[p.id] = p.data.dwell; });
     const byDay = {}; stops.forEach((s) => (byDay[s.data.day] = byDay[s.data.day] || []).push(s));
     Object.values(byDay).forEach((a) => a.sort((x, y) => x.data.order - y.data.order));
     const day = curDay[tripId] === 0 ? 0 : Math.min(curDay[tripId] || 1, n);
@@ -516,13 +539,14 @@
         '<div class="small muted">' + (list.length ? '09:30 出門 → 約 ' + hhmm(sc.end) + ' 回到住宿' : '這天還沒有安排') + (sc.over ? '・<b style="color:var(--bad)">超過步數上限，建議移一個到別天或改搭計程車</b>' : '') + '</div></div>';
       let prev = base;
       sc.rows.forEach((r, i) => {
-        const s = r.s, x = s.data;
+        const s = r.s, x = s.data, dw = (x.pid && pdw[x.pid]) || x.dwell;
         const nav = 'https://www.google.com/maps/dir/?api=1' + (prev && prev.lat != null ? '&origin=' + prev.lat + ',' + prev.lng : '') + '&destination=' + encodeURIComponent(x.lat != null ? x.lat + ',' + x.lng : x.name) + '&travelmode=' + (r.leg.mode === '走路' || r.leg.walk ? 'walking' : 'transit');
         h += '<div class="leg small muted">↓ ' + r.leg.mode + ' 約 ' + r.leg.min + ' 分' + (r.leg.km ? '（' + r.leg.km.toFixed(1) + ' km）' : '') + ' <a href="' + esc(nav) + '" target="_blank" rel="noopener">導航</a></div>' +
           '<div class="card stop"><div class="row"><div class="grow"><div class="small" style="color:var(--accent)">' + hhmm(r.arrive) + '–' + hhmm(r.leave) + '</div>' +
           '<div class="title">' + esc(x.name) + '</div><div class="small muted">' + esc(x.cat) + (x.ja && x.ja !== x.name ? '・' + esc(x.ja) : '') + '</div></div>' +
           '<div class="col"><button class="btn sec small" data-up="' + s.id + '"' + (i ? '' : ' disabled') + '>↑</button><button class="btn sec small" data-dn="' + s.id + '"' + (i < list.length - 1 ? '' : ' disabled') + '>↓</button></div></div>' +
-          '<div class="row small" style="margin-top:6px;flex-wrap:wrap">停留 <button class="btn sec small" data-st="' + s.id + '" data-v="-15">−</button><b>' + x.stay + ' 分</b><button class="btn sec small" data-st="' + s.id + '" data-v="15">＋</button>' + (x.dwell && x.dwell.text ? '<span class="muted">Google：大家通常停留 ' + esc(dwellZh(x.dwell)) + '</span>' : '') +
+          crowdHTML(dw, d, day, r.arrive, r.leave) +
+          '<div class="row small" style="margin-top:6px;flex-wrap:wrap">停留 <button class="btn sec small" data-st="' + s.id + '" data-v="-15">−</button><b>' + x.stay + ' 分</b><button class="btn sec small" data-st="' + s.id + '" data-v="15">＋</button>' + (dw && dw.text && dw.max != null ? '<span class="muted">Google：大家通常停留 ' + esc(dwellZh(dw)) + '</span>' : '') +
           '<select data-mv="' + s.id + '"><option value="">移到…</option>' + Array.from({ length: n }, (_, k) => k + 1).filter((k) => k !== day).map((k) => '<option value="' + k + '">' + dateOf(d, k) + '</option>').join('') + '<option value="0">備選</option></select></div>' +
           '<div class="row" style="margin-top:6px;gap:6px"><button class="btn sec small" data-gr="' + s.id + '">⭐ 評分・營業時間</button>' +
           (x.cat !== '餐廳' ? '<button class="btn sec small" data-food="' + s.id + '">🍜 附近吃什麼</button>' : '') + '</div></div>';
