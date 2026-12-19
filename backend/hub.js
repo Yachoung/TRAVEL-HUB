@@ -169,16 +169,19 @@ var HUB_EXPORT = (function () {
     '規則：只列影片裡真的有出現或介紹的地點，不要自己補充；同一家店只列一次；地點名稱要能在 Google 地圖搜尋到。points 最多 12 條，places 最多 25 個。'
   ].join('\n');
 
-  function gemini_(parts) {
+  /** opt.fast：捷徑用，iPhone 捷徑大約等 60 秒就放棄 → 先用不「思考」的模型（快很多），失敗再用預設 */
+  function gemini_(parts, opt) {
     var key = key_('GEMINI_KEY'), p = PropertiesService.getScriptProperties();
     var models = (p.getProperty('GEMINI_MODEL') || 'gemini-flash-latest,gemini-2.5-flash').split(',');
+    if (opt && opt.fast) models = ['fast:gemini-2.5-flash', 'fast:gemini-2.5-flash-lite'].concat(models);
     var last = '';
     for (var i = 0; i < models.length; i++) {
-      var m = models[i].trim();
+      var m = models[i].trim(), fast = /^fast:/.test(m); m = m.replace(/^fast:/, '');
+      var gc = { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW' };
+      if (fast) gc.thinkingConfig = { thinkingBudget: 0 };
       var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
-        payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW' } })
+        payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gc })
       });
       var code = res.getResponseCode(), j = JSON.parse(res.getContentText() || '{}');
       if (code === 200) {
@@ -188,7 +191,7 @@ var HUB_EXPORT = (function () {
         catch (e) { last = 'AI 回傳的格式不對'; continue; }
       }
       last = (j.error && j.error.message) || ('HTTP ' + code);
-      if (code !== 404 && code !== 400) break;   // 額度、權限問題不用換模型
+      if (code !== 404 && code !== 400 && !(fast && code === 429)) break;   // 額度、權限問題不用換模型（快速模型額度用完就換回預設）
     }
     throw new Error('AI 分析失敗：' + last);
   }
@@ -351,7 +354,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 23 }; },
+    'ping': function () { return { pong: true, version: 24 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -781,7 +784,8 @@ var HUB_EXPORT = (function () {
       if (text.length < 4 && !url) return { msg: '沒有收到文字。請分享截圖、網頁，或先複製文字再執行捷徑', added: [] };
       try {
         use_('ai');
-        var ai = gemini_([{ text: QUICK_PROMPT + (hint ? '\n提示：地點在「' + hint + '」。' : '') + (url ? '\n來源網址：' + url : '') + '\n\n辨識出的文字：\n' + text.slice(0, 20000) }]);
+        var t0 = Date.now();
+        var ai = gemini_([{ text: QUICK_PROMPT + (hint ? '\n提示：地點在「' + hint + '」。' : '') + (url ? '\n來源網址：' + url : '') + '\n\n辨識出的文字：\n' + text.slice(0, 12000) }], { fast: true });
         var d = ai.data || {}, places = (d.places || []).slice(0, 10);
         if (!places.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
         var cands = matchMany_(places, hint || d.city);
@@ -815,7 +819,7 @@ var HUB_EXPORT = (function () {
           });
         } finally { lock.releaseLock(); }
         var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
-        return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss };
+        return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss, ms: Date.now() - t0, model: ai.model };
       } catch (e) {
         return { msg: '失敗：' + (e.message || e), added: [] };
       }
