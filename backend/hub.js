@@ -46,7 +46,7 @@ var HUB_EXPORT = (function () {
     throw new Error('權杖無效或已作廢');
   }
   function need_(who, role) { if (RANK[who.role] < RANK[role]) throw new Error('權限不足'); }
-  var SHARED = ['place', 'souvenir', 'source'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
+  var SHARED = ['place', 'souvenir', 'source', 'person'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
   function inScope_(who, doc) { return !who.trip || doc.trip === who.trip || doc.id === who.trip || (!doc.trip && SHARED.indexOf(doc.kind) >= 0); }
 
   /* ---------- 檔案：把截圖（data URL）存到 Drive，換成 drive:<編號> ---------- */
@@ -348,7 +348,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 17 }; },
+    'ping': function () { return { pong: true, version: 18 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');

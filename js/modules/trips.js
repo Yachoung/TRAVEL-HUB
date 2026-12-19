@@ -75,7 +75,8 @@
           if (!doc) {
             const me = (await TH.settings.get('myName')) || '我';
             const limit = await TH.settings.get('stepLimit');
-            await TH.docs.save('member', { name: me, role: 'owner', virtual: false, stepLimit: limit }, { trip: saved.id });
+            const mp = await TH.people.me(), role = await TH.settings.get('role');
+            await TH.docs.save('member', { name: me, personId: mp ? mp.id : '', role: role || 'owner', virtual: false, stepLimit: limit }, { trip: saved.id });
           }
           TH.sheet.close(); TH.go('#/trips/' + saved.id);
         };
@@ -107,6 +108,10 @@
     const members = await TH.docs.list('member', { trip: id, asc: true });
     const st = await TH.settings.all();
     const canInvite = !!st.backendUrl && !['editor', 'viewer'].includes(st.role);
+    const myP = st.role ? null : await TH.people.me();
+    const myPid = st.personId || (myP ? myP.id : '');
+    if (myP) { const om = members.find((m) => m.data.role === 'owner' && !m.data.personId); if (om) { om.data = Object.assign({}, om.data, { personId: myP.id }); await TH.docs.save('member', om.data, { id: om.id, trip: id }); } }
+    const notIn = st.backendUrl && myPid && !members.some((m) => m.data.personId === myPid) && st.role !== 'viewer';
     view.innerHTML =
       '<div class="card"><div class="row"><div class="grow"><div class="muted">' + esc([d.country, d.city].filter(Boolean).join('・')) + '</div>' +
       '<div>' + esc(d.start || '日期未定') + (d.end ? ' – ' + esc(d.end) : '') + '</div>' +
@@ -117,15 +122,16 @@
       (d.appUrl ? '<div class="card"><div class="title">📱 這趟的旅行 App</div><div class="muted">行程、票券、記帳、相簿都在裡面。</div>' +
         '<div style="margin-top:10px"><a class="btn small" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">打開旅行 App</a></div></div>' : '') +
       '<h2>' + esc(stageName(d.stage)) + '：現在要做的事</h2>' + stageCards(t) +
-      '<h2>成員</h2><div class="card">' + (members.map((m) =>
+      '<h2>成員</h2><div class="card">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
         '<div class="list-item"><div class="grow"><b>' + esc(m.data.name) + '</b>' + (m.data.virtual ? ' <span class="tag">虛擬成員</span>' : '') +
         '<div class="muted small">每日步數上限 ' + Number(m.data.stepLimit || 18000).toLocaleString() + ' 步</div></div>' +
-        (canInvite && m.data.role !== 'owner' && !m.data.virtual ? '<button class="btn small" data-inv="' + esc(m.id) + '">📨 邀請</button> ' : '') +
+        (canInvite && m.data.role !== 'owner' && !m.data.virtual && !m.data.personId ? '<button class="btn small" data-inv="' + esc(m.id) + '">📨 邀請</button> ' : '') +
         '<button class="btn sec small" data-m="' + esc(m.id) + '">修改</button></div>').join('') || '<div class="muted">還沒有成員</div>') +
       '<div style="margin-top:10px"><button class="btn sec small" id="addM">＋ 加成員</button></div></div>' +
       '<div style="margin-top:20px"><button class="btn sec small" id="del" style="color:var(--bad)">刪除這趟旅程</button></div>';
     TH.$('#edit', view).onclick = () => editTrip(t);
-    TH.$('#addM', view).onclick = () => editMember(id);
+    TH.$('#addM', view).onclick = () => TH.people.pickForTrip(t, members, () => editMember(id, null, true));
+    const jm = TH.$('#joinMe', view); if (jm) jm.onclick = () => TH.people.joinTrip(t);
     view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => editMember(id, await TH.docs.get(b.dataset.m))));
     view.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = async () => TH.invite(t, await TH.docs.get(b.dataset.inv))));
     TH.$('#del', view).onclick = async () => {
@@ -134,10 +140,10 @@
     };
   }
 
-  async function editMember(tripId, doc) {
-    const d = (doc && doc.data) || { role: 'editor', virtual: false, stepLimit: await TH.settings.get('stepLimit') };
+  async function editMember(tripId, doc, virtual) {
+    const d = (doc && doc.data) || { role: virtual ? 'viewer' : 'editor', virtual: !!virtual, stepLimit: await TH.settings.get('stepLimit') };
     TH.sheet.open(
-      '<h3>' + (doc ? '修改成員' : '加成員') + '</h3>' +
+      '<h3>' + (doc ? '修改成員' : virtual ? '加虛擬成員' : '加成員') + '</h3>' + (virtual ? '<p class="small muted">虛擬成員不用 App，只參與分帳（例如長輩、小孩）。</p>' : '') +
       '<label class="f"><span>名字</span><input type="text" id="m_name" value="' + esc(d.name || '') + '"></label>' +
       '<label class="f"><span>每日步數上限（排行程時會檢查）</span><input type="number" id="m_steps" inputmode="numeric" step="500" value="' + esc(d.stepLimit) + '"></label>' +
       '<label class="f"><span>身分</span><select id="m_role">' +

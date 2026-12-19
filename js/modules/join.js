@@ -24,8 +24,9 @@
     view.innerHTML = '<div class="card"><div class="title">加入中…</div><p class="muted">邀請碼 <b>' + esc(code) + '</b></p></div>';
     try {
       const r = await redeem(code);
-      await TH.settings.set({ backendUrl: TH.HOME_BACKEND, token: r.token, myName: r.name || (await TH.settings.get('myName')), role: r.role, scopeTrip: r.trip || '', memberId: r.member || '' });
+      await TH.settings.set({ backendUrl: TH.HOME_BACKEND, token: r.token, myName: r.name || (await TH.settings.get('myName')), role: r.role, scopeTrip: r.trip || '', memberId: r.member || '', personId: /^per_/.test(r.member || '') ? r.member : '' });
       try { await TH.sync.run(); } catch (e) {}
+      if (/^per_/.test(r.member || '')) { const pd = await TH.docs.get(r.member); if (pd && !pd.data.joinedAt) { try { await TH.docs.save('person', Object.assign({}, pd.data, { joinedAt: Date.now() }), { id: pd.id, trip: null }); TH.sync.soon && TH.sync.soon(); } catch (e) {} } }
       view.innerHTML = '<div class="card"><div class="big" style="font-size:40px">🎉</div><div class="title">歡迎' + (r.name ? '，' + esc(r.name) : '') + '！</div>' +
         '<p>' + (r.tripName ? '你已經加入「<b>' + esc(r.tripName) + '</b>」。' : '你已經加入旅遊整合。') + (r.role === 'viewer' ? '你可以看行程和照片。' : '你可以一起編輯行程、記帳、上傳照片。') + '</p>' +
         '<button class="btn block" id="j_go">開始使用</button></div>' +
@@ -54,20 +55,21 @@
   TH.joinBind = (view) => { if (TH.$('#j_code', view)) bind(view); };
 
   /* ---------- 擁有者：產生邀請 ---------- */
+  /** trip＝null 時是邀請「親友」（看得到所有旅程）；member 可以是 person 或 member 文件 */
   TH.invite = async function (trip, member) {
     const d = member.data;
     const c = TH.sheet.open('<h3>📨 邀請 ' + esc(d.name) + '</h3>' +
       '<label class="f"><span>可以做什麼</span><select id="i_role"><option value="editor"' + (d.role !== 'viewer' ? ' selected' : '') + '>一起編輯（行程、記帳、上傳照片）</option><option value="viewer"' + (d.role === 'viewer' ? ' selected' : '') + '>只能看</option></select></label>' +
-      '<label class="f"><span>看得到哪些旅程</span><select id="i_scope"><option value="trip">只有「' + esc(trip.data.name) + '」</option><option value="all">我所有的旅程</option></select></label>' +
+      (trip ? '<label class="f"><span>看得到哪些旅程</span><select id="i_scope"><option value="trip">只有「' + esc(trip.data.name) + '」</option><option value="all">我所有的旅程</option></select></label>' : '<p class="small muted">加入後看得到所有旅程，哪一趟有參加，再由他自己或你把他加進那趟的成員。</p>') +
       '<button class="btn block" id="i_go">產生邀請碼</button><div id="i_out"></div>' +
       '<p class="small muted">家人不用註冊、不用設定任何金鑰。邀請碼 7 天內有效、最多用 5 次（手機的 Safari 和主畫面 App 各算一次）。要停用時，回到這裡按「停用」。</p>' +
       '<button class="btn sec block" id="i_off" style="color:var(--bad)">停用 ' + esc(d.name) + ' 的所有邀請</button>');
     TH.$('#i_go', c).onclick = async () => {
       const b = TH.$('#i_go', c); b.disabled = true; b.textContent = '產生中…';
       try {
-        const r = await TH.api('invite.create', { member: member.id, role: TH.$('#i_role', c).value, trip: TH.$('#i_scope', c).value === 'trip' ? trip.id : '', name: d.name });
+        const r = await TH.api('invite.create', { member: member.id, role: TH.$('#i_role', c).value, trip: trip && TH.$('#i_scope', c).value === 'trip' ? trip.id : '', name: d.name });
         const link = TH.appUrl() + '#/join/' + r.code;
-        const msg = d.name + '，邀請你一起用我們的旅遊 App' + (TH.$('#i_scope', c).value === 'trip' ? '（' + trip.data.name + '）' : '') + '：\n1. 用 iPhone 的 Safari 打開 ' + link + '\n2. 加到主畫面後，再輸入一次邀請碼：' + r.code + '\n（7 天內有效）';
+        const msg = d.name + '，邀請你一起用我們的旅遊 App' + (trip && TH.$('#i_scope', c).value === 'trip' ? '（' + trip.data.name + '）' : '') + '：\n1. 用 iPhone 的 Safari 打開 ' + link + '\n2. 加到主畫面後，再輸入一次邀請碼：' + r.code + '\n（7 天內有效）';
         TH.$('#i_out', c).innerHTML = '<div class="card" style="text-align:center;margin-top:10px"><div class="small muted">邀請碼</div><div style="font-size:34px;font-weight:800;letter-spacing:6px">' + r.code + '</div>' +
           '<div class="small muted">' + new Date(r.exp).toLocaleDateString('zh-TW') + ' 前有效</div><button class="btn block" id="i_share" style="margin-top:8px">傳給 ' + esc(d.name) + '（LINE 等）</button></div>';
         TH.$('#i_share', c).onclick = async () => {

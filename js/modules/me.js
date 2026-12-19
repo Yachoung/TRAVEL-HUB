@@ -31,10 +31,11 @@
           '<div class="small muted">家人給你邀請碼的話，輸入就能加入：</div>' +
           '<div class="row" style="gap:6px;margin-top:6px"><input id="j_code2" class="grow" maxlength="8" autocapitalize="characters" placeholder="6 碼邀請碼" style="text-transform:uppercase;letter-spacing:3px"><button class="btn" id="j_go2">加入</button></div>') +
       '</div>' +
+      (fam ? '' : '<h2>家人與親友</h2><div class="card tap row" id="s_people"><div class="grow"><b>👨‍👩‍👧 邀請家人、朋友一起用</b><div class="small muted">邀請一次就好，之後每趟旅程勾選誰有參加</div></div><span>›</span></div>') +
       '<h2>分享</h2><div class="card"><div class="row" style="flex-wrap:wrap">' +
       '<button class="btn sec" id="s_shareapp">分享旅遊整合 App</button>' +
       (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') + '</div>' +
-      (fam ? '' : '<p class="muted small" style="margin-bottom:0">要讓家人一起用：到旅程頁的「成員」按「📨 邀請」。</p>') + '</div>' +
+      '</div>' +
       '<div style="text-align:center;margin:24px 0 8px"><button class="lnk muted" id="s_admin" style="color:var(--sub)">🔧 管理員設定</button></div>' +
       '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
 
@@ -50,6 +51,7 @@
     const sr = TH.$('#s_shareradar', view);
     if (sr) sr.onclick = () => TH.share({ title: '便宜機票雷達', text: '高雄出發的便宜機票，每週自動更新', url: s.radarUrl });
     TH.$('#s_admin', view).onclick = () => TH.go('#/me/admin');
+    const spp = TH.$('#s_people', view); if (spp) spp.onclick = () => TH.go('#/me/people');
   }
 
   /* ---------- 管理員密碼門 ---------- */
@@ -169,6 +171,6 @@
 
   TH.register({
     id: 'me', title: '我・設定', tab: '我', icon: '⚙️',
-    render(view, parts) { return (parts || [])[0] === 'admin' ? admin(view) : home(view); },
+    render(view, parts) { const k = (parts || [])[0]; return k === 'admin' ? admin(view) : k === 'people' ? TH.people.render(view) : home(view); },
   });
 })();

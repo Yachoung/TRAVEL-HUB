@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.11.0';
+  TH.VERSION = '0.12.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -29,7 +29,7 @@
     return ts + rnd;
   }
   TH.PREFIX = { trip: 'trp', member: 'mem', place: 'plc', source: 'src', souvenir: 'svn', stop: 'stp',
-    booking: 'bkg', watch: 'wch', expense: 'exp', photo: 'pho', event: 'evt' };
+    booking: 'bkg', watch: 'wch', expense: 'exp', photo: 'pho', event: 'evt', person: 'per' };
   TH.newId = (kind) => (TH.PREFIX[kind] || kind.slice(0, 3)) + '_' + ulid();
 
   /* ---------- 手機本機資料庫（IndexedDB） ---------- */
