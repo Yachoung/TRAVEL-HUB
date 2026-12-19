@@ -99,8 +99,8 @@ label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px
 
 .card.main{border:2px solid var(--accent)}
 .wsteps{display:flex;gap:6px;margin-bottom:12px;font-size:12px;overflow-x:auto}
-.wsteps span{flex:none;padding:4px 10px;border-radius:99px;background:#ece8df;color:var(--sub)}
-.wsteps span.cur{background:var(--accent);color:#fff;font-weight:700}.wsteps span.done{background:#dcfce7;color:var(--ok)}
+.wsteps span,.wsteps button{flex:none;padding:4px 10px;border-radius:99px;background:#ece8df;color:var(--sub);border:0;font-size:12px;cursor:pointer}
+.wsteps .cur{background:var(--accent);color:#fff;font-weight:700}.wsteps .done{background:#dcfce7;color:var(--ok)}
 .card.pick{display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:10px 14px}
 .card.pick input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none}
 .list-item input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}

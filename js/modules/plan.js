@@ -120,16 +120,36 @@
   /* ---------- 引導精靈 ---------- */
   const W = {};   // 每趟旅程的精靈狀態（只在記憶體）
 
-  async function wizard(view, tripId) {
+  async function wizard(view, tripId, jump) {
     const t = await TH.docs.get(tripId);
     if (!t) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
     const d = t.data;
     TH.setTitle('規劃：' + d.name, '#/trips/' + tripId);
     const s = await TH.settings.all();
-    const w = W[tripId] = W[tripId] || { step: 1, areas: (d.plan && d.plan.areas) || [], picked: {}, base: (d.plan && d.plan.base) || null, lib: {} };
+    const w = W[tripId] = W[tripId] || { step: 1, areas: (d.plan && d.plan.areas) || [], picked: Object.fromEntries(((d.plan && d.plan.picked) || []).map((k) => [k, true])), base: (d.plan && d.plan.base) || null, lib: {} };
+    const stopsNow = (await TH.docs.list('stop', { trip: tripId })).filter((x) => x.data.lat != null);
+    /* 可以直接跳到某一步：網址 #/plan/<id>/wizard/3，或點上面的步驟 */
+    if (jump) { w.step = Math.min(3, Math.max(1, Number(jump) || 1)); delete w.ctr; delete w.hres; if (jump !== true) { history.replaceState(null, '', '#/plan/' + tripId + '/wizard'); } }
+    if (w.step === 2 && !w.areas.length) w.step = 1;
+    if (w.step === 3 && !(w.all && Object.values(w.picked).some(Boolean)) && !stopsNow.length) w.step = w.areas.length ? 2 : 1;
     if (!s.backendUrl) { view.innerHTML = '<div class="empty"><p>要先到「我 › 雲端同步」設定後端，才讀得到景點庫。</p></div>'; return; }
     const head = '<div class="wsteps">' + ['選區域', '挑景點', '住宿', '草稿'].map((x, i) =>
-      '<span class="' + (w.step === i + 1 ? 'cur' : w.step > i + 1 ? 'done' : '') + '">' + (i + 1) + '. ' + x + '</span>').join('') + '</div>';
+      '<button type="button" data-step="' + (i + 1) + '" class="' + (w.step === i + 1 ? 'cur' : w.step > i + 1 ? 'done' : '') + '">' + (i + 1) + '. ' + x + '</button>').join('') + '</div>';
+    /* 點上面的步驟直接跳過去（委派到 view，只綁一次） */
+    view._wiz = { tripId, w, stops: stopsNow.length };
+    if (!view._wizBound) {
+      view._wizBound = true;
+      view.addEventListener('click', (e) => {
+        const b = e.target.closest && e.target.closest('.wsteps [data-step]'); if (!b || !view._wiz) return;
+        const { tripId: id, w: ww, stops } = view._wiz, k = +b.dataset.step;
+        if (k === 4) { if (!stops) return TH.toast('還沒有草稿，先完成第 3 步'); return TH.go('#/plan/' + id); }
+        if (k === 2 && !ww.areas.length) return TH.toast('先選區域');
+        if (k === 3 && !(ww.all && Object.values(ww.picked).some(Boolean)) && !stops) return TH.toast('先挑景點');
+        if (k === ww.step) return;
+        if (k === 3) { delete ww.ctr; delete ww.hres; }
+        ww.step = k; wizard(view, id);
+      });
+    }
 
     if (w.step === 1) {
       view.innerHTML = head + '<div class="card muted">讀取景點庫的區域…</div>';
@@ -194,8 +214,10 @@
     }
 
     if (w.step === 3) {
-      const sel = (w.all || []).filter((x) => w.picked[x.key]);
-      const city = w.areas[0].split('・')[0];
+      /* 從第 2 步過來用勾選的景點；直接跳來（例如只想換飯店）就用目前行程裡的景點 */
+      const fromStops = !(w.all && Object.values(w.picked).some(Boolean));
+      const sel = fromStops ? stopsNow.map((x) => Object.assign({ key: x.id }, x.data)) : w.all.filter((x) => w.picked[x.key]);
+      const city = (w.areas[0] || d.city || '').split('・')[0];
       const ci = d.start || '', co = d.end || '';
       const ctr = w.ctr || (w.ctr = centerOf(sel));
       const c = ctr.c;
@@ -340,10 +362,18 @@
         } catch (e) { msg.textContent = '查詢失敗：' + e.message; }
       };
       TH.$('#w_back', view).onclick = () => { w.step = 2; wizard(view, tripId); };
+      if (fromStops) TH.$('#w_next', view).textContent = '儲存住宿，回到行程';
       TH.$('#w_next', view).onclick = async () => {
         const name = TH.$('#w_hotel', view).value.trim();
         if (!w.base || !w.base.lat) w.base = { name: name || ((w.hres ? w.hres.label + ' 附近' : '景點中心') + '（暫定住宿）'), lat: c.lat, lng: c.lng, guess: true };
         else if (name && !w.base.hotel) w.base.name = name;
+        if (fromStops) {
+          /* 只換住宿：行程不重排，每天的交通從新住宿重新算 */
+          const t2 = await TH.docs.get(tripId);
+          await TH.docs.save('trip', Object.assign({}, t2.data, { plan: Object.assign({}, t2.data.plan || {}, { base: w.base, areas: w.areas }) }), { id: tripId });
+          TH.toast('已改住宿：' + w.base.name);
+          delete W[tripId]; TH.go('#/plan/' + tripId); return;
+        }
         await generate(t, w, sel);
         delete W[tripId];
         TH.go('#/plan/' + tripId);
@@ -438,7 +468,7 @@
       for (let j = 0; j < r.days[i].length; j++) await TH.docs.save('stop', Object.assign({}, r.days[i][j], { day: i + 1, order: j + 1 }), { trip: t.id });
     }
     for (let j = 0; j < r.rest.length; j++) await TH.docs.save('stop', Object.assign({}, r.rest[j], { day: 0, order: j + 1 }), { trip: t.id });
-    await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit } }), { id: t.id });
+    await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
     TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個、備選 ' + r.rest.length + ' 個');
   }
 
@@ -525,7 +555,7 @@
       const k = i + 1, ss = schedule(byDay[k] || [], base, limit);
       return '<button data-day="' + k + '" class="' + (k === day ? 'cur' : '') + '">' + dateOf(d, k) + (ss.over ? ' ⚠️' : '') + '</button>';
     }).join('') + '<button data-day="0" class="' + (day === 0 ? 'cur' : '') + '">備選 ' + rest.length + '</button></div>';
-    if (base) h += '<div class="small muted" style="margin:0 2px 8px">🏨 住宿：' + esc(base.name) + (base.guess ? '（暫定，可在引導第 3 步改）' : '') + '</div>';
+    if (base) h += '<div class="small muted" style="margin:0 2px 8px">🏨 住宿：' + esc(base.name) + ' <a href="#/plan/' + tripId + '/wizard/3">' + (base.guess ? '暫定，找住宿' : '換住宿') + '</a></div>';
     if (day === 0) {
       h += '<p class="small muted">沒排進去的景點放這裡，可以排到任何一天。</p>';
       h += rest.length ? rest.map((s) => '<div class="card stop"><div class="row"><div class="grow"><div class="title">' + esc(s.data.name) + '</div><div class="small muted">' + esc(s.data.cat) + '・' + esc(s.data.area || '') + '</div></div>' +
@@ -555,7 +585,7 @@
       if (list.length && base) { const b = legOf(prev, base, list[list.length - 1].data.rtBack); h += '<div class="leg small muted">↓ ' + b.mode + ' 約 ' + b.min + ' 分 回到住宿</div>'; }
     }
     h += (day > 0 && list.length ? '<button class="btn block" id="p_rt" style="margin-top:8px">🚃 ' + (sc.real ? '重新查' : '用 Google 查') + '這天的真實交通時間</button>' : '') +
-      '<div class="wnav"><button class="btn sec" id="p_redo">重新引導</button><button class="btn sec" id="p_map">整天路線地圖</button></div>' +
+      '<div class="wnav"><button class="btn sec" id="p_redo">重新引導</button><button class="btn sec" id="p_hotel">🏨 住宿</button><button class="btn sec" id="p_map">路線地圖</button></div>' +
       '<p class="small muted">' + (sc.real ? '走路和計程車時間來自 Google 路線；日本的電車、巴士 Google 不提供給程式查，所以用估算，出發時按「導航」看 Google 地圖的實際班次。調整順序後要再按一次。' : '目前的交通時間是直線距離估算（1.2 公里內算走路，其他算搭車）。按上面的按鈕改用 Google 真實路線。') + '</p>';
     view.innerHTML = h;
 
@@ -603,7 +633,8 @@
         TH.toast('已更新交通時間'); board(view, tripId);
       } catch (e) { TH.toast('查詢失敗：' + e.message); rtb.disabled = false; rtb.textContent = '🚃 用 Google 查這天的真實交通時間'; }
     };
-    TH.$('#p_redo', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard');
+    TH.$('#p_redo', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard/1');
+    TH.$('#p_hotel', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard/3');
     TH.$('#p_map', view).onclick = () => {
       const pts = list.map((s) => s.data).filter((x) => x.lat != null);
       if (!pts.length) return TH.toast('這天沒有站點');
@@ -615,7 +646,7 @@
 
   TH.register({
     id: 'plan', title: '行程規劃', tab: null,
-    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0]) : board(view, args[0])),
+    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : board(view, args[0])),
   });
   TH.plan = { draft, schedule, leg, km }; // 測試用
 })();
