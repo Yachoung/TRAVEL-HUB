@@ -104,7 +104,8 @@ label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px
 .card.pick{display:flex;gap:10px;align-items:flex-start;cursor:pointer;padding:10px 14px}
 .card.pick input{width:20px;height:20px;margin-top:2px;accent-color:var(--accent);flex:none}
 .list-item input[type=checkbox]{width:20px;height:20px;accent-color:var(--accent)}
-.wnav{display:flex;gap:8px;margin:14px 0}.wnav .btn{flex:1}
+.wnav{display:flex;gap:8px;margin:14px -16px 0;padding:10px 16px;position:sticky;bottom:calc(var(--tabh) + var(--safe-b));z-index:4;
+  background:rgba(246,244,239,.95);backdrop-filter:blur(10px);border-top:1px solid var(--line)}.wnav .btn{flex:1}
 .meter{height:8px;border-radius:4px;background:#ece8df;margin:8px 0;overflow:hidden}.meter i{display:block;height:100%}
 .leg{margin:-4px 6px 6px}
 .card.stop .col{display:flex;flex-direction:column;gap:4px}
