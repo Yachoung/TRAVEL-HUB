@@ -152,6 +152,7 @@
       (shown.length ? shown.map(card).join('') :
         '<div class="empty"><div class="big">📌</div><p>口袋名單是空的</p><p class="muted">在 IG、脆、FB 看到想去的店或景點，按「＋ 收藏」把網址和截圖存進來。</p></div>') +
       '<button class="btn fab" id="add">＋ 收藏</button>';
+    dwellSweep(view);
     const qi = TH.$('#q', view);
     qi.oninput = () => { filter.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => list(view).then(() => { const n = TH.$('#q', view); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
     view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { filter.area = b.dataset.a; list(view); }));
@@ -171,6 +172,7 @@
       '<div class="row"><div class="grow"><div class="title">' + esc(d.name) + '</div>' +
       '<div class="muted small">' + esc([d.type, [d.country, d.city, d.area].filter(Boolean).join('・')].filter(Boolean).join('｜')) + '</div>' +
       '<div class="small" style="margin-top:2px">' + (d.gid ? '<span class="loc ok">📍 已定位</span>' : '<button class="loc no" data-loc="' + esc(p.id) + '">⚠️ 未定位・點這裡定位</button>') +
+      (d.dwell && d.dwell.text && TH.dwellZh ? ' <span class="loc">⏱️ 大家通常停留 ' + esc(TH.dwellZh(d.dwell)) + '</span>' : '') +
       (d.costs || (d.cost ? [d.cost] : [])).map((x) => ' <span class="loc">🎫 ' + esc((x.label ? x.label + ' ' : '') + TH.costText(x)) + '</span>').join('') + '</div></div>' +
       '<button class="btn sec small" data-share="' + esc(p.id) + '">分享</button><button class="btn sec small" data-edit="' + esc(p.id) + '">修改</button></div>' +
       (d.note ? '<div class="small" style="margin-top:6px;white-space:pre-wrap">' + esc(d.note) + '</div>' : '') +
@@ -409,6 +411,32 @@
         if (del) del.onclick = async () => { if (!confirm('確定刪除？')) return; await TH.docs.remove(doc.id); TH.sheet.close(); TH.render(); };
       });
   }
+
+  /** 收藏有 Google 地點編號、還沒查過停留時間的，背景查（每次最多 3 個；查不到的 30 天內不再查） */
+  let sweeping = false;
+  async function dwellSweep(view) {
+    if (sweeping) return;
+    const st = await TH.settings.all();
+    if (!st.backendUrl || st.role === 'viewer') return;
+    const todo = (await TH.docs.list('place')).filter((p) => p.data.gid && !p.data.dwell && !(p.data.dwellTry && TH.now() - p.data.dwellTry < 30 * 864e5)).slice(0, 3);
+    if (!todo.length) return;
+    sweeping = true;
+    let got = 0;
+    try {
+      for (const p of todo) {
+        let r;
+        try { r = await TH.api('places.dwell', { gid: p.data.gid, name: [p.data.ja || p.data.gname || p.data.name, p.data.city].filter(Boolean).join(' ') }); }
+        catch (e) { if (/上限|額度/.test(e.message)) break; r = null; }
+        const cur = await TH.docs.get(p.id); if (!cur) continue;
+        await TH.docs.save('place', Object.assign({}, cur.data, { dwell: r && r.text ? { text: r.text, min: r.min, max: r.max } : null, dwellTry: TH.now() }), { id: p.id, trip: null });
+        if (r && r.text) got++;
+      }
+    } finally { sweeping = false; }
+    if (got && view && view.isConnected && location.hash === '#/explore') list(view);
+  }
+  TH.events.on('place.added', (doc) => { if (doc && doc.data && doc.data.gid && !doc.data.dwellTry) setTimeout(() => dwellSweep(null), 1500); });
+  TH.events.on('place.changed', (doc) => { if (doc && doc.data && doc.data.gid && !doc.data.dwell && !doc.data.dwellTry) setTimeout(() => dwellSweep(null), 1500); });
+  TH.events.on('sync.pulled', () => setTimeout(() => dwellSweep(null), 3000));
 
   TH.register({ id: 'explore', title: '探索・口袋名單', tab: '探索', icon: '📌', render: (v, parts) => render(v, parts) });
 })();

@@ -157,7 +157,7 @@
       } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
       const mine = (await TH.docs.list('place')).filter((p) => p.data.lat != null && w.areas.some((a) => [p.data.area, p.data.city].some((x) => x && (a.includes(x) || x.includes(a.split('・')[0])))));
       const all = [];
-      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, desc: p.data.note, mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [] }));
+      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, desc: p.data.note, mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [], dwell: p.data.dwell || null }));
       w.areas.forEach((a) => (w.lib[a] || []).forEach((p) => {
         if (p.status === '不去' || p.cat === '住宿' || p.lat === '' || p.lat == null) return;
         if (all.some((x) => x.wd && x.wd === p.id)) return;
@@ -196,7 +196,7 @@
       const c = ctr.c;
       if (!w.hq) {
         const ms = await TH.docs.list('member', { trip: tripId });
-        w.hq = { adults: Math.max(1, ms.length || 2), children: 0, rentals: false, pmin: '', pmax: '', walk: 10, need: {}, rating: 0, year: 0, sort: 'km' };
+        w.hq = { adults: Math.max(1, ms.length || 2), children: 0, rentals: false, pmin: '', pmax: '', walk: 10, need: {}, rating: 0, sort: 'km' };
       }
       const q = w.hq;
       const links = [
@@ -221,7 +221,6 @@
         '<div class="small muted">離車站走路</div>' + segBtns('walk', [[5, '5 分內'], [10, '10 分內'], [15, '15 分內'], [0, '不限']], q.walk) +
         '<div class="small muted">一定要有</div><div class="qs" style="margin:4px 0 10px">' + NEED.map((n) => '<label class="chip"><input type="checkbox" data-need="' + n[0] + '"' + (q.need[n[0]] ? ' checked' : '') + '>' + n[1] + '</label>').join('') + '</div>' +
         '<div class="small muted">評分</div>' + segBtns('rating', [[0, '不限'], [3.5, '3.5+'], [4, '4.0+'], [4.5, '4.5+']], q.rating) +
-        '<div class="small muted">開業或翻新年份</div>' + segBtns('year', [[0, '不限'], [2015, '2015 後'], [2018, '2018 後'], [2021, '2021 後']], q.year) +
         '<div class="small muted">排序</div>' + segBtns('sort', [['km', '離中心'], ['price', '價格'], ['rating', '評分'], ['walk', '離車站']], q.sort) +
         '<button class="btn block" id="h_go">' + (w.hres ? '🔄 用新的人數／類型重新找' : '🔍 找中心附近的住宿') + '</button>' +
         '<div class="small muted" style="margin-top:6px">' + (ci ? esc(ci) + ' 入住・' + esc(co) + ' 退房。' : '⚠️ 這趟還沒有日期，查不到價格。') + '勾選條件會馬上篩選、不用重查；人數和類型改了才要重查（每次用 1 次查價額度，同樣條件 6 小時內不重扣）。</div>' +
@@ -264,7 +263,6 @@
       function drawRes() {
         const box = TH.$('#h_res', view), r = w.hres;
         if (!r) { box.innerHTML = ''; return; }
-        w.years = w.years || {};
         const pax = q.adults + q.children;
         let list = r.hotels.filter((h) => h.lat != null);
         const why = {};
@@ -276,8 +274,6 @@
           if (q.rating && (h.rating || 0) < q.rating) return false;
           for (const k in q.need) if (q.need[k] && !AMEN[k].test(am)) return false;
           if (h.sleeps && h.sleeps < pax) return false;
-          const y = w.years[h.name];
-          if (q.year && y && Math.max(y.opened || 0, y.renovated || 0) && Math.max(y.opened || 0, y.renovated || 0) < q.year) return false;
           return true;
         });
         const S = { km: (a, b) => a.km - b.km, price: (a, b) => (a.price || 9e9) - (b.price || 9e9), rating: (a, b) => (b.rating || 0) - (a.rating || 0), walk: (a, b) => ((a.station || {}).min || 99) - ((b.station || {}).min || 99) };
@@ -295,15 +291,12 @@
           ].filter(Boolean);
         };
         const needOn = Object.keys(q.need).filter((k) => q.need[k]);
-        const unknownYear = q.year ? list.filter((h) => !w.years[h.name]).length : 0;
         const noPrice = r.hotels.length && !r.hotels.some((h) => h.price);
         box.innerHTML = '<h2>符合的住宿 ' + list.length + ' / ' + r.hotels.length + ' 家</h2>' +
           (noPrice ? '<div class="card small">💡 入住日期還太遠（大約一年內才開放），Google 飯店還沒有價格，價格條件先不會篩掉。可以先依位置、設施挑，按「Google 比價」或各訂房網看實際能不能訂。</div>' : '') +
           (!q.rentals && (q.need.washer || q.need.kitchen) ? '<div class="card small">💡 日本飯店的投幣洗衣機 Google 常沒列出，篩完很少的話，切到「民宿・公寓」或到 Booking 用「洗衣機」條件再確認。</div>' : '') +
           (r.hotels.length && !list.length ? '<div class="card muted">條件太嚴了，放寬「離車站」或價格試試。</div>' : '') +
-          (unknownYear ? '<div class="card small">有 ' + unknownYear + ' 家還不知道開業年份（Google 沒提供）。<button class="btn sec small" id="h_years">🔍 用 AI 查前 8 家的年份</button></div>' : '') +
           list.map((h, i) => {
-            const y = w.years[h.name];
             const amTags = h.amen.filter((a) => needOn.some((k) => AMEN[k].test(a)) || /kitchen|washer|laundry|breakfast|parking|onsen|bath|hot tub|spa|kid/i.test(a)).slice(0, 6);
             return '<div class="card hotel">' + (h.img ? '<img src="' + esc(h.img) + '" alt="" loading="lazy">' : '') +
               '<div class="title">' + esc(h.name) + '</div>' +
@@ -311,11 +304,10 @@
               (h.rating ? '・⭐ ' + h.rating + '（' + h.reviews + ' 則）' : '') + (h.sleeps ? '・可住 ' + h.sleeps + ' 人' : '') + '</div>' +
               '<div style="margin:4px 0">' + (h.price ? '<b>NT$ ' + Math.round(h.price).toLocaleString() + '</b> / 晚' + (h.total ? '　共 NT$ ' + Math.round(h.total).toLocaleString() : '') : '<span class="muted small">沒有價格（可能已訂滿）</span>') + '</div>' +
               '<div class="small">📍 離中心 ' + h.km.toFixed(1) + ' km' + (h.station ? '　🚉 ' + esc(h.station.name) + ' 走路 ' + (h.station.src === 'est' ? '約 ' : '') + h.station.min + ' 分' : '') + '</div>' +
-              (y ? '<div class="small">🏗️ ' + (y.opened ? y.opened + ' 年開業' : '開業年份查不到') + (y.renovated ? '・' + y.renovated + ' 年翻新' : '') + (y.why ? '<span class="muted">（' + esc(y.why) + '）</span>' : '') + '</div>' : '') +
               (amTags.length ? '<div>' + amTags.map((a) => '<span class="tag' + (needOn.some((k) => AMEN[k].test(a)) ? ' ok' : '') + '">' + esc(zhAmen(a)) + '</span>').join('') + '</div>' : '') +
               (h.ess.length ? '<div class="small muted">' + esc(h.ess.map(zhAmen).join('・')) + '</div>' : '') +
               '<div class="qs">' + bk(h).map((l) => '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + l[0] + '</a>').join('') + '</div>' +
-              '<div class="row" style="margin-top:8px;gap:8px"><button class="btn small" data-base="' + i + '">設為住宿</button>' + (y ? '' : '<button class="btn sec small" data-year="' + i + '">🏗️ 開業年份</button>') + '</div>' +
+              '<div class="row" style="margin-top:8px;gap:8px"><button class="btn small" data-base="' + i + '">設為住宿</button>' + '</div>' +
               '</div>';
           }).join('') +
           (r.next ? '<button class="btn sec block" id="h_more">載入更多</button>' : '') +
@@ -326,18 +318,6 @@
           TH.$('#w_hotel', view).value = h.name; TH.$('#h_basemsg', view).textContent = '目前：' + h.name;
           TH.toast('已設為住宿：' + h.name);
         }));
-        const yearOf = async (h) => { w.years[h.name] = await TH.api('hotels.year', { name: h.name, city }); };
-        box.querySelectorAll('[data-year]').forEach((b) => (b.onclick = async () => {
-          b.disabled = true; b.textContent = '查詢中…';
-          try { await yearOf(list[+b.dataset.year]); drawRes(); } catch (e) { b.textContent = '查不到'; TH.toast(e.message); }
-        }));
-        const yb = TH.$('#h_years', box);
-        if (yb) yb.onclick = async () => {
-          yb.disabled = true;
-          const todo = list.filter((h) => !w.years[h.name]).slice(0, 8);
-          for (let k = 0; k < todo.length; k++) { yb.textContent = '查詢中 ' + (k + 1) + '/' + todo.length + '…'; try { await yearOf(todo[k]); } catch (e) { TH.toast(e.message); break; } }
-          drawRes();
-        };
         const mb = TH.$('#h_more', box);
         if (mb) mb.onclick = () => { mb.disabled = true; mb.textContent = '載入中…'; fetchH(true); };
       }
@@ -410,9 +390,24 @@
   }
 
 
+  /** Google「大家通常停留」換成排行程用的分鐘數：取區間中間、以 15 分為單位、20～240 分 */
+  function dwellStay(dw) {
+    if (!dw || dw.max == null) return 0;
+    const mid = ((dw.min || 0) + dw.max) / 2 || dw.max;
+    return Math.min(240, Math.max(20, Math.round(mid / 15) * 15));
+  }
+  TH.dwellStay = dwellStay;
+  function dwellZh(dw) {
+    const f = (m) => (m >= 60 ? (m % 60 ? (m / 60).toFixed(1).replace(/\.0$/, '') : m / 60) + ' 小時' : m + ' 分');
+    if (dw.min == null) return dw.text;
+    if (!dw.min) return '最多 ' + f(dw.max);
+    return dw.min === dw.max ? f(dw.min) : f(dw.min) + '～' + f(dw.max);
+  }
+  TH.dwellZh = dwellZh;
+
   async function generate(t, w, sel) {
     const d = t.data, n = dayCount(d), limit = await stepLimitOf(t.id);
-    const spots = sel.map((x) => ({ name: x.name, ja: x.ja || '', cat: x.cat, lat: x.lat, lng: x.lng, stay: STAY[x.cat] || 60, wd: x.wd || null, area: x.area, desc: x.desc || '' }));
+    const spots = sel.map((x) => ({ name: x.name, ja: x.ja || '', cat: x.cat, lat: x.lat, lng: x.lng, stay: dwellStay(x.dwell) || STAY[x.cat] || 60, wd: x.wd || null, area: x.area, desc: x.desc || '', gid: x.gid || '', pid: x.pid || '', dwell: x.dwell || null }));
     const r = draft(spots, w.base, n, limit);
     // 清掉舊的草稿站點（自己鎖定的保留）
     const old = await TH.docs.list('stop', { trip: t.id });
@@ -527,7 +522,7 @@
           '<div class="card stop"><div class="row"><div class="grow"><div class="small" style="color:var(--accent)">' + hhmm(r.arrive) + '–' + hhmm(r.leave) + '</div>' +
           '<div class="title">' + esc(x.name) + '</div><div class="small muted">' + esc(x.cat) + (x.ja && x.ja !== x.name ? '・' + esc(x.ja) : '') + '</div></div>' +
           '<div class="col"><button class="btn sec small" data-up="' + s.id + '"' + (i ? '' : ' disabled') + '>↑</button><button class="btn sec small" data-dn="' + s.id + '"' + (i < list.length - 1 ? '' : ' disabled') + '>↓</button></div></div>' +
-          '<div class="row small" style="margin-top:6px;flex-wrap:wrap">停留 <button class="btn sec small" data-st="' + s.id + '" data-v="-15">−</button><b>' + x.stay + ' 分</b><button class="btn sec small" data-st="' + s.id + '" data-v="15">＋</button>' +
+          '<div class="row small" style="margin-top:6px;flex-wrap:wrap">停留 <button class="btn sec small" data-st="' + s.id + '" data-v="-15">−</button><b>' + x.stay + ' 分</b><button class="btn sec small" data-st="' + s.id + '" data-v="15">＋</button>' + (x.dwell && x.dwell.text ? '<span class="muted">Google：大家通常停留 ' + esc(dwellZh(x.dwell)) + '</span>' : '') +
           '<select data-mv="' + s.id + '"><option value="">移到…</option>' + Array.from({ length: n }, (_, k) => k + 1).filter((k) => k !== day).map((k) => '<option value="' + k + '">' + dateOf(d, k) + '</option>').join('') + '<option value="0">備選</option></select></div>' +
           '<div class="row" style="margin-top:6px;gap:6px"><button class="btn sec small" data-gr="' + s.id + '">⭐ 評分・營業時間</button>' +
           (x.cat !== '餐廳' ? '<button class="btn sec small" data-food="' + s.id + '">🍜 附近吃什麼</button>' : '') + '</div></div>';

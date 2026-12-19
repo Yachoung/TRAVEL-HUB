@@ -81,6 +81,7 @@ var HUB_EXPORT = (function () {
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
     'serp': { per: 'day', max: 20 },            // SerpApi 確認價格（和機票雷達共用每月 250 次）
     'ai': { per: 'day', max: 30 },
+    'dwell': { per: 'day', max: 8 },            // 停留時間（用 SerpApi，從 serp 每天 20 次裡最多撥 8 次）
     'g.basic': { per: 'month', max: 8000 }      // 地點基本資料（日文地址）（Essentials 每月免費 10,000）               // Gemini 免費版影片分析（免費版每天可看 8 小時影片）
   };
   function use_(kind, n) {
@@ -137,7 +138,7 @@ var HUB_EXPORT = (function () {
   function serp_(params) {
     use_('serp');
     params.api_key = key_('SERPAPI_KEY');
-    var q = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+    var q = Object.keys(params).filter(function (k) { return params[k] !== undefined && params[k] !== ''; }).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
     var res = UrlFetchApp.fetch('https://serpapi.com/search.json?' + q, { muteHttpExceptions: true });
     var j = JSON.parse(res.getContentText() || '{}');
     if (res.getResponseCode() !== 200 || j.error) throw new Error(j.error || ('HTTP ' + res.getResponseCode()));
@@ -348,7 +349,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 20 }; },
+    'ping': function () { return { pong: true, version: 22 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -539,6 +540,37 @@ var HUB_EXPORT = (function () {
       var txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (x) { return x.text || ''; }).join(' ');
       var o = (txt.match(/開業\s*=\s*(\d{4})/) || [])[1] || '', rn = (txt.match(/翻新\s*=\s*(\d{4})/) || [])[1] || '', why = ((txt.match(/依據\s*=\s*([^\n]+)/) || [])[1] || '').slice(0, 120);
       var out = { opened: o ? Number(o) : null, renovated: rn ? Number(rn) : null, why: why };
+      cache.put(ck, JSON.stringify(out), 21600);
+      return out;
+    },
+    /** Google 地圖「大家通常在這裡停留多久」（Places API 沒有這個欄位，用 SerpApi Google Maps 地點頁） */
+    'places.dwell': function (a, who) {
+      need_(who, 'editor');
+      if (!a.gid) throw new Error('沒有 Google 地點編號');
+      var cache = CacheService.getScriptCache(), ck = 'dw_' + a.gid + (a.mode || ''), hit = a.debug ? null : cache.get(ck);
+      if (hit) return JSON.parse(hit);
+      use_('dwell');
+      var out0 = '';
+      /* mode：maps＝地點頁（預設）、search＝Google 搜尋（知識面板）、mapsq＝地圖用名稱搜尋 */
+      var mode = a.mode || 'search', j;
+      if (mode === 'maps') j = serp_({ engine: 'google_maps', place_id: a.gid, hl: 'en' });
+      else if (mode === 'mapsq') j = serp_({ engine: 'google_maps', type: 'search', q: a.name || '', hl: 'en', ll: a.lat ? '@' + a.lat + ',' + a.lng + ',15z' : undefined });
+      else j = serp_({ engine: 'google', q: a.name || '', hl: 'en', gl: 'jp' });
+      var txt = JSON.stringify(j), m = txt.match(/[Pp]eople (?:typically )?spend ([^"\\]{2,40}?) here/) || txt.match(/"typical_time_spent"\s*:\s*"([^"]+)"/) || txt.match(/"time_spent"\s*:\s*"([^"]+)"/);
+      if (a.debug) { var at = txt.search(/spend|time_spent|popular_times/i); out0 = at >= 0 ? txt.slice(Math.max(0, at - 100), at + 300) : ''; }
+      var out = { text: '', min: null, max: null, raw: a.debug ? out0 : undefined };
+      if (m) {
+        var t = m[1], nums = [], re = /(\d+(?:\.\d+)?)\s*(min|hr|hour)/g, x;
+        /* 「15 min to 1 hr」「1.5 hr」「up to 2 hours」 */
+        var unitLast = /hr|hour/.test(t) && !/min/.test(t) ? 60 : 1;
+        while ((x = re.exec(t))) nums.push(Number(x[1]) * (/h/.test(x[2]) ? 60 : 1));
+        if (!nums.length) { var only = t.match(/(\d+(?:\.\d+)?)/g) || []; nums = only.map(function (n) { return Number(n) * unitLast; }); }
+        /* 「1-2 hr」這種只有最後一個單位 */
+        var r2 = t.match(/(\d+(?:\.\d+)?)\s*-\s*(\d+(?:\.\d+)?)\s*(min|hr|hour)/);
+        if (r2) { var u = /h/.test(r2[3]) ? 60 : 1; nums = [Number(r2[1]) * u, Number(r2[2]) * u]; }
+        if (/up to/i.test(t)) nums = [0].concat(nums);
+        out = { text: t, min: nums.length ? Math.round(Math.min.apply(null, nums)) : null, max: nums.length ? Math.round(Math.max.apply(null, nums)) : null, raw: out.raw };
+      }
       cache.put(ck, JSON.stringify(out), 21600);
       return out;
     },
