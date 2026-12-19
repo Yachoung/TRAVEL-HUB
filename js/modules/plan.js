@@ -272,7 +272,7 @@
           const am = h.amen.join('|');
           if (q.walk && (!h.station || h.station.min > q.walk)) return false;
           if (q.pmin && h.price && h.price < Number(q.pmin)) return false;
-          if (q.pmax && (!h.price || h.price > Number(q.pmax))) return false;
+          if (q.pmax && h.price && h.price > Number(q.pmax)) return false;
           if (q.rating && (h.rating || 0) < q.rating) return false;
           for (const k in q.need) if (q.need[k] && !AMEN[k].test(am)) return false;
           if (h.sleeps && h.sleeps < pax) return false;
@@ -296,12 +296,15 @@
         };
         const needOn = Object.keys(q.need).filter((k) => q.need[k]);
         const unknownYear = q.year ? list.filter((h) => !w.years[h.name]).length : 0;
+        const noPrice = r.hotels.length && !r.hotels.some((h) => h.price);
         box.innerHTML = '<h2>符合的住宿 ' + list.length + ' / ' + r.hotels.length + ' 家</h2>' +
+          (noPrice ? '<div class="card small">💡 入住日期還太遠（大約一年內才開放），Google 飯店還沒有價格，價格條件先不會篩掉。可以先依位置、設施挑，按「Google 比價」或各訂房網看實際能不能訂。</div>' : '') +
+          (!q.rentals && (q.need.washer || q.need.kitchen) ? '<div class="card small">💡 日本飯店的投幣洗衣機 Google 常沒列出，篩完很少的話，切到「民宿・公寓」或到 Booking 用「洗衣機」條件再確認。</div>' : '') +
           (r.hotels.length && !list.length ? '<div class="card muted">條件太嚴了，放寬「離車站」或價格試試。</div>' : '') +
           (unknownYear ? '<div class="card small">有 ' + unknownYear + ' 家還不知道開業年份（Google 沒提供）。<button class="btn sec small" id="h_years">🔍 用 AI 查前 8 家的年份</button></div>' : '') +
           list.map((h, i) => {
             const y = w.years[h.name];
-            const amTags = h.amen.filter((a) => needOn.some((k) => AMEN[k].test(a)) || /kitchen|washer|laundry|breakfast|parking|onsen|hot tub|spa/i.test(a)).slice(0, 6);
+            const amTags = h.amen.filter((a) => needOn.some((k) => AMEN[k].test(a)) || /kitchen|washer|laundry|breakfast|parking|onsen|bath|hot tub|spa|kid/i.test(a)).slice(0, 6);
             return '<div class="card hotel">' + (h.img ? '<img src="' + esc(h.img) + '" alt="" loading="lazy">' : '') +
               '<div class="title">' + esc(h.name) + '</div>' +
               '<div class="small muted">' + (h.type === 'vacation rental' ? '民宿・公寓' : (h.cls ? h.cls + ' 星飯店' : '飯店')) +
@@ -366,11 +369,11 @@
   /* 住宿條件比對（Google 飯店的設施是英文） */
   const AMEN = {
     washer: /washer|washing|coin laundry|self.?(service )?laundry|laundromat/i, kitchen: /kitchen/i, breakfast: /breakfast/i,
-    parking: /parking/i, bath: /onsen|hot spring|hot tub|spa|public bath/i, wifi: /wi-?fi/i,
+    parking: /parking/i, bath: /onsen|hot spring|hot tub|spa|public bath|open.?air bath/i, wifi: /wi-?fi/i,
   };
   const ZH = [[/free wi-?fi/i, '免費 Wi-Fi'], [/wi-?fi/i, 'Wi-Fi'], [/kitchenette/i, '小廚房'], [/kitchen/i, '廚房'], [/washer|washing machine/i, '洗衣機'], [/dryer/i, '烘衣機'],
     [/coin laundry|laundromat|self.?(service )?laundry/i, '投幣洗衣機'], [/laundry service/i, '洗衣服務'], [/laundry/i, '洗衣'], [/free breakfast/i, '免費早餐'], [/breakfast/i, '早餐'], [/free parking/i, '免費停車'], [/parking/i, '停車場'],
-    [/hot tub/i, '按摩浴缸'], [/spa/i, 'SPA'], [/onsen|hot spring/i, '溫泉'], [/air conditioning/i, '冷氣'], [/airport shuttle/i, '機場接駁'], [/accessible/i, '無障礙'],
+    [/open.?air bath/i, '露天浴池'], [/public bath/i, '大浴場'], [/kid-friendly/i, '適合親子'], [/^transfer$/i, '接送服務'], [/hot tub/i, '按摩浴缸'], [/spa/i, 'SPA'], [/onsen|hot spring/i, '溫泉'], [/air conditioning/i, '冷氣'], [/airport shuttle/i, '機場接駁'], [/accessible/i, '無障礙'],
     [/pet/i, '可帶寵物'], [/restaurant/i, '餐廳'], [/^bar$/i, '酒吧'], [/fitness/i, '健身房'], [/pool/i, '泳池'], [/smoke-free/i, '禁菸'], [/crib/i, '嬰兒床'],
     [/entire (apartment|condo|home|house)/i, '整套公寓'], [/sleeps (\d+)/i, '可住 $1 人'], [/(\d+) bedrooms?/i, '$1 間臥室'], [/(\d+) bathrooms?/i, '$1 間浴室'], [/(\d+) beds?/i, '$1 張床']];
   function zhAmen(a) { for (const [re, z] of ZH) if (re.test(a)) return a.replace(new RegExp('^.*?' + re.source + '.*$', 'i'), z); return a; }

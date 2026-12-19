@@ -348,7 +348,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 19 }; },
+    'ping': function () { return { pong: true, version: 20 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -521,15 +521,21 @@ var HUB_EXPORT = (function () {
       var cache = CacheService.getScriptCache(), ck = 'hy_' + Utilities.base64EncodeWebSafe(name + '|' + (a.city || '')).slice(0, 200), hit = cache.get(ck);
       if (hit) return JSON.parse(hit);
       use_('ai');
-      var key = key_('GEMINI_KEY'), m = (PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || 'gemini-flash-latest').split(',')[0].trim();
+      var key = key_('GEMINI_KEY'), j = null, last = '';
+      /* 用 Google 搜尋的功能，免費版只有部分模型有額度，依序試 */
+      var models = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest'];
       var prompt = '用 Google 搜尋查這家住宿的開業年份和最近一次全面翻新（renovation／リニューアル）的年份：「' + name + '」' + (a.city ? '（' + a.city + '）' : '') +
         '。只回一行，格式：開業=YYYY;翻新=YYYY;依據=一句話說明來源。查不到的寫 ?。';
-      var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
-        method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
-        payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } })
-      });
-      var j = JSON.parse(res.getContentText() || '{}');
-      if (res.getResponseCode() !== 200) throw new Error('AI 查詢失敗：' + ((j.error && j.error.message) || res.getResponseCode()));
+      for (var mi = 0; mi < models.length; mi++) {
+        var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[mi] + ':generateContent', {
+          method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+          payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } })
+        });
+        var jj = JSON.parse(res.getContentText() || '{}');
+        if (res.getResponseCode() === 200) { j = jj; break; }
+        last = (jj.error && jj.error.message) || ('HTTP ' + res.getResponseCode());
+      }
+      if (!j) throw new Error('AI 查詢失敗（免費版 Google 搜尋額度可能用完）：' + String(last).slice(0, 80));
       var txt = ((((j.candidates || [])[0] || {}).content || {}).parts || []).map(function (x) { return x.text || ''; }).join(' ');
       var o = (txt.match(/開業\s*=\s*(\d{4})/) || [])[1] || '', rn = (txt.match(/翻新\s*=\s*(\d{4})/) || [])[1] || '', why = ((txt.match(/依據\s*=\s*([^\n]+)/) || [])[1] || '').slice(0, 120);
       var out = { opened: o ? Number(o) : null, renovated: rn ? Number(rn) : null, why: why };
