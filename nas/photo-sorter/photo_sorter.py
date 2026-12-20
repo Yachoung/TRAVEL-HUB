@@ -470,7 +470,7 @@ class FpIndex:
                 im.draft("L", (256, 256))
             im = ImageOps.exif_transpose(im).convert("L")
             asp = im.size[0] / im.size[1]
-            px = list(im.resize((17, 16), Image.BILINEAR).getdata())
+            px = list(im.resize((17, 16), Image.BILINEAR).tobytes())
         bits = 0
         for r in range(16):
             row = px[r * 17:(r + 1) * 17]

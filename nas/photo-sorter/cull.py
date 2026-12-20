@@ -315,6 +315,8 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
                     continue
                 cache[key] = [st.st_size, st.st_mtime_ns, a]
                 fresh.add(key)
+                if len(fresh) % 50 == 0:
+                    log.info("連拍篩選：已分析 %d 張（目前在 %s）", len(fresh), folder.name)
             photos.append(Photo(p, parsed[0], parsed[1], a, name))
         if not photos:
             continue
