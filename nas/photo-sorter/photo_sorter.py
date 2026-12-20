@@ -330,7 +330,7 @@ def hint_date(path: Path, inbox: Optional[Path]) -> Optional[tuple[int, int, str
     """沒有拍攝時間時，從檔名（12-8_粗勇_…）或來源資料夾（雲端/Day4 12-08 …）取日期。回傳（月, 日, 說明）。"""
     m = SHORT_PREFIX_RE.match(path.stem)
     if m:
-        return int(m.group(1)), int(m.group(2)), f"檔名日期 {m.group(1)}-{m.group(2)}"
+        return int(m.group(1)), int(m.group(2)), f"檔名 {m.group(1)}-{m.group(2)} "
     parts = path.parent.relative_to(inbox).parts if inbox and path.parent != inbox and inbox in path.parents else path.parent.parts
     for part in reversed(parts):
         m = DAY_DATE_RE.match(part)
@@ -397,7 +397,7 @@ def place(info: MediaInfo, path: Path, mtime: float, cams, trips, inbox: Optiona
             if t is None:
                 t, how = dt.datetime(d.year, d.month, d.day, 12, 0, 0, tzinfo=trip.tz), "時間不明，暫用 12:00"
             local = t
-            source = f"⚠ {hd[2]}的日期（沒有 EXIF，請確認）"
+            source = f"⚠ 依{hd[2]}的日期（沒有 EXIF，請確認）"
             notes.append(how)
         else:
             local = dt.datetime.fromtimestamp(mtime, tz=dt.timezone.utc).astimezone(trip.tz)
