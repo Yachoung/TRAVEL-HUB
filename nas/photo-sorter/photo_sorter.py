@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -448,6 +448,84 @@ class DestIndex:
         os.replace(tmp, self.cache_file)
 
 
+class FpIndex:
+    """畫面指紋（16×16 dHash，256 位元）＋長寬比。用來認出「沒有拍攝時間、但其實是已整理照片的副本」：
+    從 App 下載的修圖版、縮小版、重新存檔過的。實測同一張（含修圖、縮到 3000px）差 0～1，
+    連拍裡幾乎一樣的兩張也差 68，所以門檻 24 很安全。"""
+
+    def __init__(self, cache_file: Path):
+        self.cache_file = cache_file
+        self.entries: list[tuple[str, int, float]] = []
+        self.last = None
+        try:
+            self.cache = json.loads(cache_file.read_text(encoding="utf-8"))
+        except Exception:
+            self.cache = {}
+
+    @staticmethod
+    def fingerprint(path: Path) -> tuple[int, float]:
+        from PIL import ImageOps
+        with Image.open(path) as im:
+            if im.format == "JPEG":
+                im.draft("L", (256, 256))
+            im = ImageOps.exif_transpose(im).convert("L")
+            asp = im.size[0] / im.size[1]
+            px = list(im.resize((17, 16), Image.BILINEAR).getdata())
+        bits = 0
+        for r in range(16):
+            row = px[r * 17:(r + 1) * 17]
+            for c in range(16):
+                bits = (bits << 1) | (1 if row[c + 1] > row[c] else 0)
+        return bits, asp
+
+    def scan(self, folders):
+        for root in folders:
+            if not root.exists():
+                continue
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames if not SKIP_DIR_RE.match(d)]
+                for fn in filenames:
+                    p = Path(dirpath) / fn
+                    if p.suffix.lower() in IMAGE_EXT and not fn.startswith("."):
+                        try:
+                            st = p.stat()
+                            c = self.cache.get(str(p))
+                            if c and c[0] == st.st_size and c[1] == st.st_mtime_ns:
+                                h, a = int(c[2], 16), c[3]
+                            else:
+                                h, a = self.fingerprint(p)
+                                self.cache[str(p)] = [st.st_size, st.st_mtime_ns, format(h, "x"), a]
+                            self.entries.append((fn, h, a))
+                        except Exception as e:
+                            log.debug("指紋失敗 %s：%s", p, e)
+
+    def add(self, path: Path, label: str):
+        h, a = self.fingerprint(path)
+        self.entries.append((label, h, a))
+
+    def match(self, path: Path, max_dist: int = 24):
+        h, a = self.fingerprint(path)
+        self.last = (h, a)
+        best = None
+        for label, h2, a2 in self.entries:
+            if abs(a - a2) > 0.02 * max(a, a2):
+                continue
+            d = bin(h ^ h2).count("1")
+            if d <= max_dist and (best is None or d < best[1]):
+                best = (label, d)
+        return best
+
+    def add_last(self, label: str):
+        if self.last:
+            self.entries.append((label, *self.last))
+
+    def save(self):
+        alive = {k: v for k, v in self.cache.items() if Path(k).exists()}
+        tmp = self.cache_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(alive, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.cache_file)
+
+
 # ───────────────────────── 主流程 ─────────────────────────
 
 @dataclass
@@ -515,6 +593,55 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
     planned_map: dict[Path, list] = {}
     count = 0
 
+    def handle(path: Path, rel: str, st, info: MediaInfo) -> None:
+        plc, tsrc, notes = place(info, path, st.st_mtime, cams, trips)
+        if plc is None:
+            rows.append(Row("未歸檔-不屬於任何旅程", rel, time_source=tsrc, note="留在收件夾"))
+            return
+        h = sha256(path)
+        src, stem = source_label(path, inbox, info, cams)
+        dest_dir = out_root / plc.trip.folder / plc.day_folder
+        name = new_name(plc.local, src, stem, path.suffix)
+        base_row = dict(src=rel, local=f"{plc.local:%Y-%m-%d %H:%M:%S}", time_source=tsrc,
+                        trip=plc.trip.name, dest_dir=str(dest_dir.relative_to(out_root)))
+
+        dup = index.find_same(st.st_size, h)
+        if dup is None and h in seen:
+            dup = seen[h]
+        if dup is not None:
+            note = f"跟 {dup.name} 完全相同"
+            if execute and delete_dups and dup.exists() and sha256(dup) == h:
+                path.unlink()
+                note += "，已刪除收件夾這份"
+            elif not execute:
+                note += ("，執行時會刪除收件夾這份" if delete_dups else "，執行時保留")
+            rows.append(Row("略過-重複", dest_name=dup.name, note=note, **base_row))
+            return
+
+        target = dest_dir / name
+        if target.exists() or target in planned:
+            if target.exists() and index.hash_of(target) == h:
+                pass  # 不會發生（上面已用雜湊找到），保險
+            target = unique_target(target)
+            while target in planned:
+                target = target.with_name(target.stem + "_b" + target.suffix)
+            notes.append("檔名已存在且內容不同，加編號")
+
+        if execute:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            copy_verified(path, target, h)
+            path.unlink()
+            index.add(target)
+            index.hash_cache[str(target)] = [target.stat().st_size, target.stat().st_mtime_ns, h]
+            status = "成功"
+        else:
+            planned.add(target)
+            planned_map.setdefault(dest_dir, []).append((target.name, path))
+            status = "試跑-會歸檔"
+        seen[h] = target
+        rows.append(Row(status, dest_name=target.name, note="；".join(notes), **base_row))
+
+    deferred = []   # 沒有任何拍攝時間的照片：先跟已有的照片比對畫面
     for path in iter_inbox(inbox):
         rel = str(path.relative_to(inbox))
         ext = path.suffix.lower()
@@ -528,55 +655,40 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
         try:
             st = path.stat()
             info = read_media_info(path)
-            plc, tsrc, notes = place(info, path, st.st_mtime, cams, trips)
-            if plc is None:
-                rows.append(Row("未歸檔-不屬於任何旅程", rel, time_source=tsrc, note="留在收件夾"))
+            if not (info.aware or info.naive) and ext in IMAGE_EXT and not PREFIX_RE.match(path.stem):
+                deferred.append((path, rel, st, info))
                 continue
-            h = sha256(path)
-            src, stem = source_label(path, inbox, info, cams)
-            dest_dir = out_root / plc.trip.folder / plc.day_folder
-            name = new_name(plc.local, src, stem, path.suffix)
-            base_row = dict(src=rel, local=f"{plc.local:%Y-%m-%d %H:%M:%S}", time_source=tsrc,
-                            trip=plc.trip.name, dest_dir=str(dest_dir.relative_to(out_root)))
-
-            dup = index.find_same(st.st_size, h)
-            if dup is None and h in seen:
-                dup = seen[h]
-            if dup is not None:
-                note = f"跟 {dup.name} 完全相同"
-                if execute and delete_dups and dup.exists() and sha256(dup) == h:
-                    path.unlink()
-                    note += "，已刪除收件夾這份"
-                elif not execute:
-                    note += ("，執行時會刪除收件夾這份" if delete_dups else "，執行時保留")
-                rows.append(Row("略過-重複", dest_name=dup.name, note=note, **base_row))
-                continue
-
-            target = dest_dir / name
-            if target.exists() or target in planned:
-                if target.exists() and index.hash_of(target) == h:
-                    pass  # 不會發生（上面已用雜湊找到），保險
-                target = unique_target(target)
-                while target in planned:
-                    target = target.with_name(target.stem + "_b" + target.suffix)
-                notes.append("檔名已存在且內容不同，加編號")
-
-            if execute:
-                dest_dir.mkdir(parents=True, exist_ok=True)
-                copy_verified(path, target, h)
-                path.unlink()
-                index.add(target)
-                index.hash_cache[str(target)] = [target.stat().st_size, target.stat().st_mtime_ns, h]
-                status = "成功"
-            else:
-                planned.add(target)
-                planned_map.setdefault(dest_dir, []).append((target.name, path))
-                status = "試跑-會歸檔"
-            seen[h] = target
-            rows.append(Row(status, dest_name=target.name, note="；".join(notes), **base_row))
+            handle(path, rel, st, info)
         except Exception as e:
             log.exception("處理失敗：%s", rel)
             rows.append(Row("錯誤", rel, note=f"{type(e).__name__}: {e}（原檔保留在收件夾）"))
+
+    if deferred:
+        fpi = FpIndex(state_dir / "fp_cache.json")
+        fpi.scan([out_root / t.folder for t in trips])
+        for d, items in planned_map.items():
+            for name, src_path in items:
+                fpi.add(src_path, label=name)
+        for path, rel, st, info in deferred:
+            try:
+                hit = fpi.match(path, max_dist=int(cfg.get("visual_match_max", 24)))
+                if hit:
+                    other, dist = hit
+                    note = f"畫面跟 {other} 相同（差異 {dist}/256），是下載或修圖過的副本，保留已整理的那張"
+                    if execute and delete_dups:
+                        path.unlink()
+                        note += "，已刪除收件夾這份"
+                    elif not execute:
+                        note += "，執行時會刪除收件夾這份" if delete_dups else "，執行時保留"
+                    rows.append(Row("略過-重複", rel, dest_name=other, time_source="沒有拍攝時間，用畫面比對", note=note))
+                    continue
+                fpi.add_last(path.name)   # 收件夾裡互相重複的也只留第一張
+                handle(path, rel, st, info)
+            except Exception as e:
+                log.exception("處理失敗：%s", rel)
+                rows.append(Row("錯誤", rel, note=f"{type(e).__name__}: {e}（原檔保留在收件夾）"))
+        if execute:
+            fpi.save()
 
     if execute:
         index.save()
