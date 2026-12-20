@@ -1,0 +1,9 @@
+{
+  "_說明": "路徑是「容器裡」的路徑：NAS 的 /volume1/photo 掛成 /photo。收件夾路徑請先用 --check 確認。",
+  "inbox": "/photo/收件夾",
+  "output_root": "/photo",
+  "trips_file": "trips.json",
+  "log_dir": "/app/logs",
+  "state_dir": "/app/state",
+  "delete_duplicates_from_inbox": true
+}

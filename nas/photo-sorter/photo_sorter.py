@@ -1,0 +1,694 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+旅行照片整理程式 v1（photo-sorter）
+
+把 Synology Photos 共用空間「收件夾」裡的照片／影片，依拍攝時間歸進對應旅程的每天資料夾。
+
+  預設＝試跑：只列出會做什麼，不動任何檔案。
+  加 --execute（或環境變數 SORTER_MODE=execute）才真的複製、驗證、刪除收件夾原檔。
+
+規則（照「旅行照片處理規格」）：
+  1. 時間：EXIF 拍攝時間 → 影片內建時間 → 檔案修改時間（報告會標示來源）。
+     EXIF 有 OffsetTime（例：+08:00）就依它換算成旅程當地時間。
+     沒有時區的 EXIF：依 trips.json 的 cameras.clock_tz（例：X-T5 時鐘是台灣時間），否則當旅程當地時間。
+  2. 依當地日期找旅程與第幾天；不屬於任何旅程的留在收件夾、列在報告。
+  3. 新檔名 M-D_HHMMSS_來源_原名.副檔名；雜湊（SHA-256）去重。
+  4. 先複製到暫存檔 → 比對雜湊相同 → 改成正式檔名 → 才刪收件夾原檔。
+  5. 原檔逐位元複製、不重新編碼，所以 EXIF Orientation 保持原值（正確）。
+     之後若要輸出重新編碼的 JPEG，用 exif_for_reencode() 把 Orientation 設成 1。
+  6. 不呼叫任何外部服務。
+
+只需要 Python 3.9+ 和 Pillow（HEIC 需要 pillow-heif，可選）。
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import datetime as dt
+import fcntl
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import struct
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+try:
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None  # 單眼 4000 萬畫素，不要被當成炸彈圖
+except ImportError:  # 沒裝 Pillow 也能跑（只是讀不到 EXIF）
+    Image = None
+
+try:
+    import pillow_heif  # type: ignore
+    pillow_heif.register_heif_opener()
+    HEIF_OK = True
+except Exception:
+    HEIF_OK = False
+
+VERSION = "1.0.0"
+
+IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
+VIDEO_EXT = {".mov", ".mp4", ".m4v"}
+MEDIA_EXT = IMAGE_EXT | VIDEO_EXT
+# Synology 系統資料夾與本程式自己的資料夾（底線開頭）一律跳過
+SKIP_DIR_RE = re.compile(r"^(@eaDir|#recycle|#snapshot|\..*|_.*)$")
+# 已經整理過的檔名前綴：12-7_101341_粗勇_IMG_7140.jpg → 來源「粗勇」、原名 IMG_7140
+PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_(\d{6})_([^_]+)_(.+)$")
+DAY_FOLDER_RE = re.compile(r"^Day\d+\b")
+BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+
+TAG_ORIENTATION = 274
+TAG_MAKE, TAG_MODEL, TAG_DATETIME = 271, 272, 306
+TAG_EXIF_IFD = 0x8769
+TAG_DT_ORIGINAL, TAG_DT_DIGITIZED = 36867, 36868
+TAG_OFFSET, TAG_OFFSET_ORIGINAL, TAG_OFFSET_DIGITIZED = 36880, 36881, 36882
+
+log = logging.getLogger("photo-sorter")
+
+
+# ───────────────────────── 設定 ─────────────────────────
+
+@dataclass
+class Camera:
+    make: str = ""
+    model: str = ""
+    label: str = ""
+    clock_tz: str = ""
+    shift_minutes: int = 0
+    note: str = ""
+
+    def matches(self, make: str, model: str) -> bool:
+        if self.make and self.make.lower() not in (make or "").lower():
+            return False
+        if self.model and self.model.lower() not in (model or "").lower():
+            return False
+        return bool(self.make or self.model)
+
+
+@dataclass
+class Trip:
+    id: str
+    name: str
+    folder: str
+    start: dt.date
+    end: dt.date
+    tz: ZoneInfo
+    days: dict = field(default_factory=dict)          # date -> 資料夾名稱
+    file_time_rules: list = field(default_factory=list)
+
+    def day_folder(self, d: dt.date) -> str:
+        if d in self.days:
+            return self.days[d]
+        n = (d - self.start).days + 1
+        return f"Day{n} {d:%m-%d}"
+
+
+def load_trips(path: Path):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    cams = []
+    for c in data.get("cameras", []):
+        m = c.get("match", {})
+        cams.append(Camera(make=m.get("make", ""), model=m.get("model", ""), label=c.get("label", ""),
+                           clock_tz=c.get("clock_tz", ""), shift_minutes=int(c.get("shift_minutes", 0)),
+                           note=c.get("note", "")))
+    trips = []
+    for t in data.get("trips", []):
+        trip = Trip(id=t["id"], name=t.get("name", t["id"]), folder=t["folder"],
+                    start=dt.date.fromisoformat(t["start"]), end=dt.date.fromisoformat(t["end"]),
+                    tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
+                    file_time_rules=t.get("file_time_rules", []))
+        for d in t.get("days", []):
+            trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]
+        trips.append(trip)
+    return cams, trips
+
+
+# ───────────────────────── 讀時間 ─────────────────────────
+
+@dataclass
+class MediaInfo:
+    make: str = ""
+    model: str = ""
+    naive: Optional[dt.datetime] = None     # 沒時區的拍攝時間
+    aware: Optional[dt.datetime] = None     # 有時區的拍攝時間
+    source: str = ""                        # 時間來源說明
+    orientation: Optional[int] = None
+
+
+def _parse_exif_dt(s) -> Optional[dt.datetime]:
+    if not s:
+        return None
+    s = str(s).strip().rstrip("\x00")
+    for fmt in ("%Y:%m:%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y:%m:%d %H:%M"):
+        try:
+            return dt.datetime.strptime(s[:19] if fmt.endswith("%S") else s[:16], fmt)
+        except ValueError:
+            pass
+    return None
+
+
+def _parse_offset(s) -> Optional[dt.timezone]:
+    if not s:
+        return None
+    m = re.match(r"^\s*([+-])(\d{2}):?(\d{2})", str(s))
+    if not m:
+        return None
+    mins = int(m.group(2)) * 60 + int(m.group(3))
+    return dt.timezone(dt.timedelta(minutes=mins if m.group(1) == "+" else -mins))
+
+
+def _exif_from_image(img) -> MediaInfo:
+    info = MediaInfo()
+    exif = img.getexif()
+    if not exif:
+        return info
+    info.make = str(exif.get(TAG_MAKE, "") or "").strip("\x00 ")
+    info.model = str(exif.get(TAG_MODEL, "") or "").strip("\x00 ")
+    info.orientation = exif.get(TAG_ORIENTATION)
+    sub = exif.get_ifd(TAG_EXIF_IFD) or {}
+    for dt_tag, off_tags, label in (
+        (TAG_DT_ORIGINAL, (TAG_OFFSET_ORIGINAL, TAG_OFFSET), "EXIF 拍攝時間"),
+        (TAG_DT_DIGITIZED, (TAG_OFFSET_DIGITIZED, TAG_OFFSET), "EXIF 數位化時間"),
+    ):
+        t = _parse_exif_dt(sub.get(dt_tag))
+        if t:
+            tz = next((z for z in (_parse_offset(sub.get(o)) for o in off_tags) if z), None)
+            if tz:
+                info.aware, info.source = t.replace(tzinfo=tz), f"{label}（含時區 {sub.get(off_tags[0]) or sub.get(off_tags[1])}）"
+            else:
+                info.naive, info.source = t, f"{label}（無時區）"
+            return info
+    t = _parse_exif_dt(exif.get(TAG_DATETIME))
+    if t:
+        tz = _parse_offset(sub.get(TAG_OFFSET))
+        if tz:
+            info.aware, info.source = t.replace(tzinfo=tz), "EXIF 修改時間（含時區）"
+        else:
+            info.naive, info.source = t, "EXIF 修改時間（無時區）"
+    return info
+
+
+def _raf_embedded_jpeg(path: Path) -> Optional[bytes]:
+    """富士 RAF：檔頭第 84 位元組起記錄內嵌 JPEG（含 EXIF）的位置。"""
+    with open(path, "rb") as f:
+        head = f.read(100)
+        if not head.startswith(b"FUJIFILMCCD-RAW"):
+            return None
+        off, length = struct.unpack(">II", head[84:92])
+        f.seek(off)
+        return f.read(length)
+
+
+def _mp4_time(path: Path) -> MediaInfo:
+    """MOV/MP4：優先讀 Apple 的 creationdate（有時區），否則 mvhd（UTC）。"""
+    info = MediaInfo()
+    size = path.stat().st_size
+    with open(path, "rb") as f:
+        pos = 0
+        while pos + 8 <= size:
+            f.seek(pos)
+            hdr = f.read(8)
+            if len(hdr) < 8:
+                break
+            n, typ = struct.unpack(">I4s", hdr)
+            hl = 8
+            if n == 1:
+                n = struct.unpack(">Q", f.read(8))[0]
+                hl = 16
+            elif n == 0:
+                n = size - pos
+            if n < hl:
+                break
+            if typ == b"moov":
+                body = f.read(min(n - hl, 64 * 1024 * 1024))
+                m = re.search(rb"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)([+-]\d\d:?\d\d)", body)
+                if m:
+                    t = dt.datetime.strptime(m.group(1).decode(), "%Y-%m-%dT%H:%M:%S")
+                    info.aware = t.replace(tzinfo=_parse_offset(m.group(2).decode()))
+                    info.source = "影片建立時間（Apple，含時區）"
+                    return info
+                i = body.find(b"mvhd")
+                if i >= 4:
+                    ver = body[i + 4]
+                    secs = struct.unpack(">Q", body[i + 8:i + 16])[0] if ver == 1 else struct.unpack(">I", body[i + 8:i + 12])[0]
+                    if secs > 0:
+                        epoch = dt.datetime(1904, 1, 1, tzinfo=dt.timezone.utc)
+                        info.aware = epoch + dt.timedelta(seconds=secs)
+                        info.source = "影片 mvhd 時間（視為 UTC，請確認）"
+                return info
+            pos += n
+    return info
+
+
+def read_media_info(path: Path) -> MediaInfo:
+    ext = path.suffix.lower()
+    try:
+        if ext in VIDEO_EXT:
+            return _mp4_time(path)
+        if Image is None:
+            return MediaInfo()
+        if ext == ".raf":
+            data = _raf_embedded_jpeg(path)
+            if not data:
+                return MediaInfo()
+            import io
+            with Image.open(io.BytesIO(data)) as im:
+                return _exif_from_image(im)
+        if ext in (".heic", ".heif") and not HEIF_OK:
+            return MediaInfo()
+        with Image.open(path) as im:
+            return _exif_from_image(im)
+    except Exception as e:  # 壞檔、不支援的格式
+        log.debug("讀取 EXIF 失敗 %s：%s", path, e)
+        return MediaInfo()
+
+
+def exif_for_reencode(img):
+    """之後若要把照片重新編碼輸出（縮圖、修圖），用這個取得 EXIF：Orientation 一律設 1，
+    因為像素已經依 Orientation 轉正，不重設的話 App／相簿會再轉一次。"""
+    exif = img.getexif()
+    if TAG_ORIENTATION in exif:
+        exif[TAG_ORIENTATION] = 1
+    return exif
+
+
+# ───────────────────────── 判斷旅程 ─────────────────────────
+
+@dataclass
+class Placement:
+    trip: Trip
+    local: dt.datetime
+    day_folder: str
+    notes: list
+
+
+def find_camera(cams, make, model) -> Optional[Camera]:
+    return next((c for c in cams if c.matches(make, model)), None)
+
+
+def prefix_time(stem: str, trip: Trip) -> Optional[dt.datetime]:
+    """App 檔名 12-7_101341_粗勇_IMG_7140 → 旅程當地 12/7 10:13:41（年份取旅程的年份）。"""
+    m = PREFIX_RE.match(stem)
+    if not m:
+        return None
+    mo, d, hms = int(m.group(1)), int(m.group(2)), m.group(3)
+    for year in sorted({trip.start.year, trip.end.year}):
+        try:
+            t = dt.datetime(year, mo, d, int(hms[:2]), int(hms[2:4]), int(hms[4:]), tzinfo=trip.tz)
+        except ValueError:
+            continue
+        if trip.start <= t.date() <= trip.end:
+            return t
+    return None
+
+
+def place(info: MediaInfo, path: Path, mtime: float, cams, trips) -> tuple[Optional[Placement], str, list]:
+    """回傳（落點或 None, 時間來源, 說明）。"""
+    cam = find_camera(cams, info.make, info.model)
+    for trip in trips:
+        notes = []
+        if info.aware:
+            local = info.aware.astimezone(trip.tz)
+            source = info.source
+        elif info.naive:
+            clock = ZoneInfo(cam.clock_tz) if cam and cam.clock_tz else trip.tz
+            local = info.naive.replace(tzinfo=clock).astimezone(trip.tz)
+            source = info.source
+            if cam and cam.clock_tz:
+                notes.append(f"{cam.label or cam.model} 時鐘＝{cam.clock_tz}，已換算")
+        elif (pt := prefix_time(path.stem, trip)) is not None:
+            # App 上傳的檔名已含當地拍攝時間（App 已處理過單眼 +1 小時），比雲端下載後的檔案時間可靠
+            local, source = pt, "App 檔名裡的時間（沒有 EXIF）"
+        else:
+            local = dt.datetime.fromtimestamp(mtime, tz=dt.timezone.utc).astimezone(trip.tz)
+            source = "⚠ 檔案時間（沒有 EXIF，請確認）"
+            for r in trip.file_time_rules:
+                if re.search(r.get("filename_regex", "(?!)"), path.name):
+                    local += dt.timedelta(minutes=int(r.get("shift_minutes", 0)))
+                    notes.append(f"套用規則：{r.get('note', r['filename_regex'])}（{int(r.get('shift_minutes', 0)):+d} 分）")
+                    break
+        if cam and cam.shift_minutes:
+            local += dt.timedelta(minutes=cam.shift_minutes)
+            notes.append(f"{cam.label} 時間修正 {cam.shift_minutes:+d} 分")
+        if trip.start <= local.date() <= trip.end:
+            return Placement(trip, local, trip.day_folder(local.date()), notes), source, notes
+    # 沒有旅程：用台灣時間顯示在報告
+    if info.aware:
+        shown, source = info.aware, info.source
+    elif info.naive:
+        shown, source = info.naive, info.source
+    else:
+        shown, source = dt.datetime.fromtimestamp(mtime), "⚠ 檔案時間（沒有 EXIF，請確認）"
+    return None, f"{source}；時間 {shown:%Y-%m-%d %H:%M:%S}", []
+
+
+# ───────────────────────── 檔名、雜湊 ─────────────────────────
+
+def sha256(path: Path, bufsize=1024 * 1024) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(bufsize)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+
+def clean(s: str) -> str:
+    s = BAD_CHARS.sub("", s).strip()
+    return s.replace("_", "-") if s else s
+
+
+def source_label(path: Path, inbox: Path, info: MediaInfo, cams) -> tuple[str, str]:
+    """回傳（來源, 原名不含副檔名）。
+    來源優先順序：檔名裡已有的上傳者 → 收件夾裡的子資料夾名稱（略過 DayN 資料夾）→ 相機型號。"""
+    stem = path.stem
+    m = PREFIX_RE.match(stem)
+    if m:
+        return clean(m.group(4)), m.group(5)
+    rel = path.parent.relative_to(inbox).parts if path.parent != inbox else ()
+    for part in reversed(rel):
+        if not DAY_FOLDER_RE.match(part) and not SKIP_DIR_RE.match(part):
+            return clean(part) or "未知", stem
+    cam = find_camera(cams, info.make, info.model)
+    if cam and cam.label:
+        return clean(cam.label), stem
+    if info.model:
+        return clean(info.model.split()[0] if info.make.lower().startswith("apple") else info.model), stem
+    return "未知", stem
+
+
+def new_name(local: dt.datetime, src: str, stem: str, ext: str) -> str:
+    ext = ".jpg" if ext.lower() == ".jpeg" else ext.lower()
+    return f"{local.month}-{local.day}_{local:%H%M%S}_{src}_{BAD_CHARS.sub('', stem)}{ext}"
+
+
+class DestIndex:
+    """目的資料夾的檔案索引：先比大小，大小相同才算雜湊（有快取，夜間排程不用每次全部重算）。"""
+
+    def __init__(self, cache_file: Path):
+        self.cache_file = cache_file
+        self.by_size: dict[int, list[Path]] = {}
+        self.hash_cache: dict[str, list] = {}
+        if cache_file.exists():
+            try:
+                self.hash_cache = json.loads(cache_file.read_text(encoding="utf-8"))
+            except Exception:
+                self.hash_cache = {}
+
+    def scan(self, folders):
+        for root in folders:
+            if not root.exists():
+                continue
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames if not SKIP_DIR_RE.match(d)]
+                for fn in filenames:
+                    p = Path(dirpath) / fn
+                    if p.suffix.lower() in MEDIA_EXT and not fn.startswith("."):
+                        self.add(p)
+
+    def add(self, p: Path):
+        try:
+            self.by_size.setdefault(p.stat().st_size, []).append(p)
+        except FileNotFoundError:
+            pass
+
+    def hash_of(self, p: Path) -> str:
+        st = p.stat()
+        key = str(p)
+        c = self.hash_cache.get(key)
+        if c and c[0] == st.st_size and c[1] == st.st_mtime_ns:
+            return c[2]
+        h = sha256(p)
+        self.hash_cache[key] = [st.st_size, st.st_mtime_ns, h]
+        return h
+
+    def find_same(self, size: int, h: str) -> Optional[Path]:
+        for p in self.by_size.get(size, []):
+            try:
+                if self.hash_of(p) == h:
+                    return p
+            except FileNotFoundError:
+                continue
+        return None
+
+    def save(self):
+        alive = {k: v for k, v in self.hash_cache.items() if Path(k).exists()}
+        tmp = self.cache_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(alive, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.cache_file)
+
+
+# ───────────────────────── 主流程 ─────────────────────────
+
+@dataclass
+class Row:
+    status: str
+    src: str
+    dest_name: str = ""
+    dest_dir: str = ""
+    local: str = ""
+    time_source: str = ""
+    trip: str = ""
+    note: str = ""
+
+
+def iter_inbox(inbox: Path):
+    for dirpath, dirnames, filenames in os.walk(inbox):
+        dirnames[:] = sorted(d for d in dirnames if not SKIP_DIR_RE.match(d))
+        for fn in sorted(filenames):
+            if fn.startswith(".") or fn.startswith("SYNO"):
+                continue
+            yield Path(dirpath) / fn
+
+
+def copy_verified(src: Path, target: Path, src_hash: str) -> None:
+    """先複製成暫存檔，雜湊相同才改成正式檔名。失敗就丟例外，收件夾原檔不動。"""
+    tmp = target.with_name("." + target.name + ".part")
+    try:
+        shutil.copyfile(src, tmp)
+        shutil.copystat(src, tmp)  # 保留修改時間
+        got = sha256(tmp)
+        if got != src_hash:
+            raise IOError(f"複製後雜湊不同（{got[:12]} ≠ {src_hash[:12]}）")
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+def unique_target(target: Path) -> Path:
+    n = 2
+    t = target
+    while t.exists():
+        t = target.with_name(f"{target.stem}_{n}{target.suffix}")
+        n += 1
+    return t
+
+
+def run(cfg: dict, base: Path, execute: bool, limit: int = 0) -> list[Row]:
+    inbox = Path(cfg["inbox"])
+    out_root = Path(cfg["output_root"])
+    cams, trips = load_trips((base / cfg.get("trips_file", "trips.json")).resolve())
+    state_dir = Path(cfg.get("state_dir", base / "state"))
+    state_dir.mkdir(parents=True, exist_ok=True)
+    delete_dups = bool(cfg.get("delete_duplicates_from_inbox", True))
+
+    if not inbox.is_dir():
+        raise SystemExit(f"找不到收件夾：{inbox}（請檢查 config.json 的 inbox）")
+
+    index = DestIndex(state_dir / "hash_cache.json")
+    index.scan([out_root / t.folder for t in trips])
+    seen: dict[str, Path] = {}   # 這次執行內的雜湊 → 第一張
+    planned: set[Path] = set()   # 試跑時預計會用掉的檔名
+    rows: list[Row] = []
+    count = 0
+
+    for path in iter_inbox(inbox):
+        rel = str(path.relative_to(inbox))
+        ext = path.suffix.lower()
+        if ext not in MEDIA_EXT:
+            rows.append(Row("略過-不支援", rel, note=f"不是照片／影片（{ext or '無副檔名'}），留在收件夾"))
+            continue
+        if limit and count >= limit:
+            rows.append(Row("略過-本次上限", rel, note=f"--limit {limit}"))
+            continue
+        count += 1
+        try:
+            st = path.stat()
+            info = read_media_info(path)
+            plc, tsrc, notes = place(info, path, st.st_mtime, cams, trips)
+            if plc is None:
+                rows.append(Row("未歸檔-不屬於任何旅程", rel, time_source=tsrc, note="留在收件夾"))
+                continue
+            h = sha256(path)
+            src, stem = source_label(path, inbox, info, cams)
+            dest_dir = out_root / plc.trip.folder / plc.day_folder
+            name = new_name(plc.local, src, stem, path.suffix)
+            base_row = dict(src=rel, local=f"{plc.local:%Y-%m-%d %H:%M:%S}", time_source=tsrc,
+                            trip=plc.trip.name, dest_dir=str(dest_dir.relative_to(out_root)))
+
+            dup = index.find_same(st.st_size, h)
+            if dup is None and h in seen:
+                dup = seen[h]
+            if dup is not None:
+                note = f"跟 {dup.name} 完全相同"
+                if execute and delete_dups and dup.exists() and sha256(dup) == h:
+                    path.unlink()
+                    note += "，已刪除收件夾這份"
+                elif not execute:
+                    note += ("，執行時會刪除收件夾這份" if delete_dups else "，執行時保留")
+                rows.append(Row("略過-重複", dest_name=dup.name, note=note, **base_row))
+                continue
+
+            target = dest_dir / name
+            if target.exists() or target in planned:
+                if target.exists() and index.hash_of(target) == h:
+                    pass  # 不會發生（上面已用雜湊找到），保險
+                target = unique_target(target)
+                while target in planned:
+                    target = target.with_name(target.stem + "_b" + target.suffix)
+                notes.append("檔名已存在且內容不同，加編號")
+
+            if execute:
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                copy_verified(path, target, h)
+                path.unlink()
+                index.add(target)
+                index.hash_cache[str(target)] = [target.stat().st_size, target.stat().st_mtime_ns, h]
+                status = "成功"
+            else:
+                planned.add(target)
+                status = "試跑-會歸檔"
+            seen[h] = target
+            rows.append(Row(status, dest_name=target.name, note="；".join(notes), **base_row))
+        except Exception as e:
+            log.exception("處理失敗：%s", rel)
+            rows.append(Row("錯誤", rel, note=f"{type(e).__name__}: {e}（原檔保留在收件夾）"))
+
+    if execute:
+        index.save()
+    return rows
+
+
+def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool) -> tuple[Path, Path]:
+    log_dir.mkdir(parents=True, exist_ok=True)
+    mode = "執行" if execute else "試跑"
+    csv_path = log_dir / f"報告_{stamp}_{mode}.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:  # utf-8-sig：Excel 開中文不亂碼
+        w = csv.writer(f)
+        w.writerow(["狀態", "收件夾原檔", "新檔名", "目的資料夾", "拍攝時間（當地）", "時間來源", "旅程", "說明"])
+        for r in rows:
+            w.writerow([r.status, r.src, r.dest_name, r.dest_dir, r.local, r.time_source, r.trip, r.note])
+
+    from collections import Counter
+    c = Counter(r.status for r in rows)
+    lines = [f"旅行照片整理報告（{mode}）  {stamp}  程式 v{VERSION}", ""]
+    if not execute:
+        lines += ["※ 這是試跑，檔案都沒有動。確認沒問題後，用「執行」模式再跑一次。", ""]
+    lines.append("統計：" + "、".join(f"{k} {v}" for k, v in sorted(c.items())) if c else "收件夾是空的。")
+    groups = [
+        ("成功／會歸檔", ("成功", "試跑-會歸檔")),
+        ("略過（重複）", ("略過-重複",)),
+        ("不屬於任何旅程（留在收件夾）", ("未歸檔-不屬於任何旅程",)),
+        ("略過（不支援的檔案）", ("略過-不支援", "略過-本次上限")),
+        ("錯誤（原檔保留）", ("錯誤",)),
+    ]
+    for title, sts in groups:
+        rs = [r for r in rows if r.status in sts]
+        if not rs:
+            continue
+        lines += ["", f"■ {title}：{len(rs)}"]
+        for r in rs:
+            if r.status in ("成功", "試跑-會歸檔"):
+                warn = " ⚠時間待確認" if r.time_source.startswith("⚠") else ""
+                lines.append(f"  {r.src}  →  {r.dest_dir}/{r.dest_name}{warn}" + (f"  （{r.note}）" if r.note else ""))
+            else:
+                extra = r.time_source if r.status.startswith("未歸檔") else r.note
+                lines.append(f"  {r.src}  {extra}")
+    lines += ["", f"詳細表格：{csv_path.name}"]
+    txt = "\n".join(lines) + "\n"
+    txt_path = log_dir / f"報告_{stamp}_{mode}.txt"
+    txt_path.write_text(txt, encoding="utf-8")
+    (log_dir / "最新報告.txt").write_text(txt, encoding="utf-8")
+    return txt_path, csv_path
+
+
+def check(cfg: dict, base: Path) -> int:
+    """檢查路徑：部署時用來確認收件夾在哪。"""
+    ok = True
+    print(f"photo-sorter v{VERSION}  HEIC 支援：{'有' if HEIF_OK else '沒有（裝 pillow-heif）'}")
+    for key in ("inbox", "output_root"):
+        p = Path(cfg[key])
+        exists = p.is_dir()
+        ok &= exists
+        print(f"{key:12s} {p}  {'✅ 存在' if exists else '❌ 找不到'}")
+        if not exists and p.parent.is_dir():
+            print("   上一層有這些資料夾：", "、".join(sorted(x.name for x in p.parent.iterdir() if x.is_dir() and not SKIP_DIR_RE.match(x.name))))
+    try:
+        cams, trips = load_trips((base / cfg.get("trips_file", "trips.json")).resolve())
+        for t in trips:
+            print(f"旅程 {t.name}：{t.start}～{t.end}（{t.tz.key}）→ {Path(cfg['output_root']) / t.folder}，{len(t.days)} 天")
+    except Exception as e:
+        ok = False
+        print("❌ trips.json 讀取失敗：", e)
+    inbox = Path(cfg["inbox"])
+    if inbox.is_dir():
+        files = list(iter_inbox(inbox))
+        print(f"收件夾裡目前有 {len(files)} 個檔案")
+    return 0 if ok else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="旅行照片整理（預設試跑，不動檔案）")
+    ap.add_argument("--config", default=str(Path(__file__).with_name("config.json")))
+    ap.add_argument("--execute", action="store_true", help="真的複製、驗證、刪除收件夾原檔")
+    ap.add_argument("--check", action="store_true", help="只檢查路徑與設定")
+    ap.add_argument("--limit", type=int, default=0, help="這次最多處理幾個檔案（0＝不限）")
+    args = ap.parse_args(argv)
+    execute = args.execute or os.environ.get("SORTER_MODE", "").lower() == "execute"
+
+    cfg_path = Path(args.config).resolve()
+    base = cfg_path.parent
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if args.check:
+        return check(cfg, base)
+
+    log_dir = Path(cfg.get("log_dir", base / "logs"))
+    log_dir.mkdir(parents=True, exist_ok=True)
+    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    mode = "執行" if execute else "試跑"
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
+                        handlers=[logging.FileHandler(log_dir / f"紀錄_{stamp}_{mode}.log", encoding="utf-8"),
+                                  logging.StreamHandler(sys.stdout)])
+
+    state_dir = Path(cfg.get("state_dir", base / "state"))
+    state_dir.mkdir(parents=True, exist_ok=True)
+    lock = open(state_dir / "run.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        log.error("上一次的整理還在跑，這次跳過。")
+        return 2
+
+    log.info("開始（%s）v%s  收件夾=%s", mode, VERSION, cfg["inbox"])
+    rows = run(cfg, base, execute, args.limit)
+    for r in rows:
+        log.info("%s | %s → %s/%s | %s | %s | %s", r.status, r.src, r.dest_dir, r.dest_name, r.local, r.time_source, r.note)
+    txt, csvp = write_reports(rows, log_dir, stamp, execute)
+    print(txt.read_text(encoding="utf-8"))
+    log.info("完成。報告：%s", txt)
+    return 1 if any(r.status == "錯誤" for r in rows) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

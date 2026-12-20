@@ -14,6 +14,7 @@
 | `sw.js` | 離線功能。**每次改版要把 CACHE 版本號加 1** |
 | `backend/Code.gs` | Apps Script 固定外殼（貼一次就好） |
 | `backend/hub.js` | 後端邏輯，上傳到 Drive 私人資料夾時改名 `hub-vN.js` |
+| `nas/photo-sorter/` | NAS 夜間照片整理程式（Python，收件夾 → 旅程每天資料夾），部署說明在裡面的 README |
 
 ## 安全
 - 這個儲存庫是公開的：**不放任何金鑰、權杖、個人資料**。

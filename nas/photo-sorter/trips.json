@@ -1,0 +1,40 @@
+{
+  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。",
+  "cameras": [
+    {
+      "match": {"make": "FUJIFILM", "model": "X-T5"},
+      "label": "X-T5",
+      "clock_tz": "Asia/Taipei",
+      "note": "相機時鐘是台灣時間（在日本慢 1 小時）。EXIF 有 +08:00 時依時區換算；EXIF 沒時區時當台灣時間。相機改成當地時間後，把 clock_tz 刪掉。"
+    },
+    {"match": {"make": "Apple"}, "label": "iPhone"}
+  ],
+  "trips": [
+    {
+      "id": "2026-kyoto-osaka",
+      "name": "京阪紅葉旅",
+      "folder": "2026京都大阪",
+      "start": "2026-12-05",
+      "end": "2026-12-13",
+      "timezone": "Asia/Tokyo",
+      "file_time_rules": [
+        {
+          "filename_regex": "IMG_71\\d\\d",
+          "shift_minutes": 60,
+          "note": "12/7 X-T5 經手機匯入、EXIF 被清掉，檔案時間＝相機時鐘（慢 1 小時）"
+        }
+      ],
+      "days": [
+        {"date": "2026-12-05", "folder": "Day1 12-05 高雄→京都"},
+        {"date": "2026-12-06", "folder": "Day2 12-06 京都 祇園八阪神社"},
+        {"date": "2026-12-07", "folder": "Day3 12-07 京都 嵐山・京都車站"},
+        {"date": "2026-12-08", "folder": "Day4 12-08 京都 清水寺・錦市場・下鴨神社"},
+        {"date": "2026-12-09", "folder": "Day5 12-09 京都→大阪 teamLab・通天閣・HARUKAS"},
+        {"date": "2026-12-10", "folder": "Day6 12-10 大阪 環球影城"},
+        {"date": "2026-12-11", "folder": "Day7 12-11 大阪 勝尾寺・心齋橋・道頓堀"},
+        {"date": "2026-12-12", "folder": "Day8 12-12 大阪 藥妝・梅田"},
+        {"date": "2026-12-13", "folder": "Day9 12-13 大阪→高雄"}
+      ]
+    }
+  ]
+}

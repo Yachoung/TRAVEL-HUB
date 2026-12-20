@@ -1,0 +1,14 @@
+# Container Manager →「專案」用。啟動一次＝跑一次就結束（預設試跑）。
+# 要實際執行：把 SORTER_MODE 改成 execute 再啟動；平常建議用任務排程跑 run.sh。
+services:
+  photo-sorter:
+    build: .
+    image: photo-sorter:1
+    container_name: photo-sorter
+    restart: "no"
+    environment:
+      - SORTER_MODE=dryrun
+      - TZ=Asia/Taipei
+    volumes:
+      - ./:/app
+      - /volume1/photo:/photo
