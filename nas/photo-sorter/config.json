@@ -5,5 +5,14 @@
   "trips_file": "trips.json",
   "log_dir": "/app/logs",
   "state_dir": "/app/state",
-  "delete_duplicates_from_inbox": true
+  "delete_duplicates_from_inbox": true,
+  "cull": {
+    "_說明": "連拍篩選：同一人 burst_gap_sec 秒內、畫面幾乎一樣的照片一組，留 keep_per_group 張，其餘刪除。enabled 改 false 可關閉。",
+    "enabled": true,
+    "keep_per_group": 2,
+    "burst_gap_sec": 5,
+    "dhash_max": 20,
+    "ear_closed": 0.21,
+    "face_blur_min": 60
+  }
 }

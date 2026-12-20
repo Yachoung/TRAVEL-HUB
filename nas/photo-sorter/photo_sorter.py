@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -495,7 +495,8 @@ def unique_target(target: Path) -> Path:
     return t
 
 
-def run(cfg: dict, base: Path, execute: bool, limit: int = 0) -> list[Row]:
+def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
+    """回傳（每個檔案的處理結果, 試跑時預計歸檔的清單 {資料夾: [(新檔名, 原路徑)]}, 所有旅程每天資料夾）。"""
     inbox = Path(cfg["inbox"])
     out_root = Path(cfg["output_root"])
     cams, trips = load_trips((base / cfg.get("trips_file", "trips.json")).resolve())
@@ -511,6 +512,7 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0) -> list[Row]:
     seen: dict[str, Path] = {}   # 這次執行內的雜湊 → 第一張
     planned: set[Path] = set()   # 試跑時預計會用掉的檔名
     rows: list[Row] = []
+    planned_map: dict[Path, list] = {}
     count = 0
 
     for path in iter_inbox(inbox):
@@ -568,6 +570,7 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0) -> list[Row]:
                 status = "成功"
             else:
                 planned.add(target)
+                planned_map.setdefault(dest_dir, []).append((target.name, path))
                 status = "試跑-會歸檔"
             seen[h] = target
             rows.append(Row(status, dest_name=target.name, note="；".join(notes), **base_row))
@@ -577,10 +580,16 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0) -> list[Row]:
 
     if execute:
         index.save()
-    return rows
+    day_folders = []
+    for t in trips:
+        root = out_root / t.folder
+        if root.is_dir():
+            day_folders += [d for d in root.iterdir() if d.is_dir() and not SKIP_DIR_RE.match(d.name)]
+    return rows, planned_map, day_folders
 
 
-def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool) -> tuple[Path, Path]:
+def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool, cull_rows=None) -> tuple[Path, Path]:
+    cull_rows = cull_rows or []
     log_dir.mkdir(parents=True, exist_ok=True)
     mode = "執行" if execute else "試跑"
     csv_path = log_dir / f"報告_{stamp}_{mode}.csv"
@@ -615,6 +624,26 @@ def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool) -> 
             else:
                 extra = r.time_source if r.status.startswith("未歸檔") else r.note
                 lines.append(f"  {r.src}  {extra}")
+    if cull_rows:
+        cc = Counter(r["status"] for r in cull_rows)
+        lines += ["", "━━ 連拍篩選 ━━", "統計：" + "、".join(f"{k} {v}" for k, v in sorted(cc.items()))]
+        if not execute:
+            lines.append("（試跑：還沒刪任何照片）")
+        for title, sts in (("刪除", ("連拍-會刪除", "連拍-已刪除")), ("保留", ("連拍-保留",)),
+                           ("單張建議檢查（不會刪）", ("單張-建議檢查",))):
+            rs = [r for r in cull_rows if r["status"] in sts]
+            if not rs:
+                continue
+            lines += ["", f"■ {title}：{len(rs)}"]
+            for r in sorted(rs, key=lambda r: (r["folder"], r["group"], r["file"])):
+                grp = f"［{r['size']} 張一組］" if r["size"] > 1 else ""
+                lines.append(f"  {r['folder']}/{r['file']} {grp} {r['why']}")
+        cpath = log_dir / f"連拍_{stamp}_{mode}.csv"
+        with open(cpath, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["狀態", "資料夾", "檔名", "同組第一張", "組內張數", "原因", "細節"])
+            for r in cull_rows:
+                w.writerow([r["status"], r["folder"], r["file"], r["group"], r["size"], r["why"], r["detail"]])
     lines += ["", f"詳細表格：{csv_path.name}"]
     txt = "\n".join(lines) + "\n"
     txt_path = log_dir / f"報告_{stamp}_{mode}.txt"
@@ -627,6 +656,11 @@ def check(cfg: dict, base: Path) -> int:
     """檢查路徑：部署時用來確認收件夾在哪。"""
     ok = True
     print(f"photo-sorter v{VERSION}  HEIC 支援：{'有' if HEIF_OK else '沒有（裝 pillow-heif）'}")
+    try:
+        import onnxruntime, cv2  # noqa
+        print(f"連拍篩選：{'開啟' if cfg.get('cull', {'enabled': True}).get('enabled') else '關閉'}（onnxruntime {onnxruntime.__version__}）")
+    except ImportError:
+        print("連拍篩選：缺少 onnxruntime／opencv")
     for key in ("inbox", "output_root"):
         p = Path(cfg[key])
         exists = p.is_dir()
@@ -654,6 +688,7 @@ def main(argv=None) -> int:
     ap.add_argument("--execute", action="store_true", help="真的複製、驗證、刪除收件夾原檔")
     ap.add_argument("--check", action="store_true", help="只檢查路徑與設定")
     ap.add_argument("--limit", type=int, default=0, help="這次最多處理幾個檔案（0＝不限）")
+    ap.add_argument("--no-cull", action="store_true", help="這次不做連拍篩選")
     args = ap.parse_args(argv)
     execute = args.execute or os.environ.get("SORTER_MODE", "").lower() == "execute"
 
@@ -681,10 +716,22 @@ def main(argv=None) -> int:
         return 2
 
     log.info("開始（%s）v%s  收件夾=%s", mode, VERSION, cfg["inbox"])
-    rows = run(cfg, base, execute, args.limit)
+    rows, planned_map, day_folders = run(cfg, base, execute, args.limit)
+    cull_rows = []
+    cull_cfg = cfg.get("cull", {"enabled": True})  # 舊的 config.json 沒有這段＝預設開啟
+    if cull_cfg.get("enabled") and not args.no_cull:
+        try:
+            import cull
+            log.info("連拍篩選：%d 個每天資料夾", len(day_folders))
+            cull_rows = cull.run_cull(day_folders, cull_cfg, state_dir, Path(cfg.get("model_dir", base / "models")),
+                                      execute, log, planned=None if execute else planned_map)
+            for r in cull_rows:
+                log.info("%s | %s/%s | %s | %s", r["status"], r["folder"], r["file"], r["why"], r["detail"])
+        except Exception:
+            log.exception("連拍篩選失敗（照片歸檔不受影響）")
     for r in rows:
         log.info("%s | %s → %s/%s | %s | %s | %s", r.status, r.src, r.dest_dir, r.dest_name, r.local, r.time_source, r.note)
-    txt, csvp = write_reports(rows, log_dir, stamp, execute)
+    txt, csvp = write_reports(rows, log_dir, stamp, execute, cull_rows)
     print(txt.read_text(encoding="utf-8"))
     log.info("完成。報告：%s", txt)
     return 1 if any(r.status == "錯誤" for r in rows) else 0
