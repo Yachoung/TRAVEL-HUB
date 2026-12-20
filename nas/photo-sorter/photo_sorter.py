@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -808,6 +808,17 @@ def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool, cul
     if not execute:
         lines += ["※ 這是試跑，檔案都沒有動。確認沒問題後，用「執行」模式再跑一次。", ""]
     lines.append("統計：" + "、".join(f"{k} {v}" for k, v in sorted(c.items())) if c else "收件夾是空的。")
+    warn = [r for r in rows if r.status in ("成功", "試跑-會歸檔") and r.time_source.startswith("⚠")]
+    if warn:
+        lines += ["", f"■ ⚠ 時間待確認清單：{len(warn)} 張（沒有 EXIF，日期或時間是推估的，請看一下有沒有放錯天）"]
+        by_day: dict[str, list] = {}
+        for r in warn:
+            by_day.setdefault(r.dest_dir, []).append(r)
+        for day in sorted(by_day):
+            lines.append(f"  【{day}】{len(by_day[day])} 張")
+            for r in sorted(by_day[day], key=lambda r: r.dest_name):
+                how = r.time_source.replace("⚠ ", "").replace("（沒有 EXIF，請確認）", "")
+                lines.append(f"    {r.dest_name}  ← {Path(r.src).name}；{how}" + (f"；{r.note}" if r.note else ""))
     groups = [
         ("成功／會歸檔", ("成功", "試跑-會歸檔")),
         ("略過（重複）", ("略過-重複",)),
