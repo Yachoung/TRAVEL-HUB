@@ -58,3 +58,13 @@ with tempfile.TemporaryDirectory() as tmp:
     plc, src = placed(p)
     assert plc.local.strftime("%m-%d %H:%M:%S") == "12-07 10:13:41" and "App 檔名" in src, (plc, src)
 print("App 檔名時間 通過")
+
+# 沒 EXIF、只有日期的檔名或 雲端/DayN 資料夾 → 用那天，時間依 IMG 編號推估
+JST = ps.ZoneInfo("Asia/Tokyo")
+assert ps.hint_date(Path("/x/收件夾/雲端/Day4 12-08 京都/粗勇/a.jpg"), Path("/x/收件夾"))[:2] == (12, 8)
+assert ps.hint_date(Path("/x/收件夾/12-8_粗勇_IMG_4810.jpg"), Path("/x/收件夾"))[:2] == (12, 8)
+assert ps.core_name("12-8_粗勇_IMG_4810_edit") == "IMG_4810"
+k = {"IMG_4809": dt.datetime(2026, 12, 8, 10, 0, tzinfo=JST), "IMG_4815": dt.datetime(2026, 12, 8, 10, 6, tzinfo=JST)}
+t, how = ps.guess_time_of_day("IMG_4812", dt.date(2026, 12, 8), k, JST)
+assert t.strftime("%H:%M") == "10:03", t
+print("資料夾日期 通過")

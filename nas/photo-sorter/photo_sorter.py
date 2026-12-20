@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.1.0"
+VERSION = "2.2.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -63,6 +63,11 @@ SKIP_DIR_RE = re.compile(r"^(@eaDir|#recycle|#snapshot|\..*|_.*)$")
 # 已經整理過的檔名前綴：12-7_101341_粗勇_IMG_7140.jpg → 來源「粗勇」、原名 IMG_7140
 PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_(\d{6})_([^_]+)_(.+)$")
 DAY_FOLDER_RE = re.compile(r"^Day\d+\b")
+# 只有日期的舊檔名：12-8_粗勇_IMG_4810.jpg（12/8 Claude 修圖上傳的）
+SHORT_PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_([^_\d][^_]*)_(.+)$")
+# 雲端每天資料夾：Day4 12-08 京都 清水寺… → 12/8
+DAY_DATE_RE = re.compile(r"^Day\d+\s+(\d{1,2})-(\d{1,2})\b")
+IMG_NUM_RE = re.compile(r"^(?:IMG|DSCF|DSC|PXL)_?(\d{3,6})", re.I)
 BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 
 TAG_ORIENTATION = 274
@@ -294,6 +299,17 @@ def find_camera(cams, make, model) -> Optional[Camera]:
     return next((c for c in cams if c.matches(make, model)), None)
 
 
+def _date_in_trip(mo: int, d: int, trip: Trip) -> Optional[dt.date]:
+    for year in sorted({trip.start.year, trip.end.year}):
+        try:
+            x = dt.date(year, mo, d)
+        except ValueError:
+            continue
+        if trip.start <= x <= trip.end:
+            return x
+    return None
+
+
 def prefix_time(stem: str, trip: Trip) -> Optional[dt.datetime]:
     """App 檔名 12-7_101341_粗勇_IMG_7140 → 旅程當地 12/7 10:13:41（年份取旅程的年份）。"""
     m = PREFIX_RE.match(stem)
@@ -310,8 +326,57 @@ def prefix_time(stem: str, trip: Trip) -> Optional[dt.datetime]:
     return None
 
 
-def place(info: MediaInfo, path: Path, mtime: float, cams, trips) -> tuple[Optional[Placement], str, list]:
-    """回傳（落點或 None, 時間來源, 說明）。"""
+def hint_date(path: Path, inbox: Optional[Path]) -> Optional[tuple[int, int, str]]:
+    """沒有拍攝時間時，從檔名（12-8_粗勇_…）或來源資料夾（雲端/Day4 12-08 …）取日期。回傳（月, 日, 說明）。"""
+    m = SHORT_PREFIX_RE.match(path.stem)
+    if m:
+        return int(m.group(1)), int(m.group(2)), f"檔名日期 {m.group(1)}-{m.group(2)}"
+    parts = path.parent.relative_to(inbox).parts if inbox and path.parent != inbox and inbox in path.parents else path.parent.parts
+    for part in reversed(parts):
+        m = DAY_DATE_RE.match(part)
+        if m:
+            return int(m.group(1)), int(m.group(2)), f"來源資料夾「{part}」"
+    return None
+
+
+def core_name(stem: str) -> str:
+    """去掉前綴與 _edit：12-8_粗勇_IMG_4810_edit → IMG_4810"""
+    m = PREFIX_RE.match(stem) or SHORT_PREFIX_RE.match(stem)
+    if m:
+        stem = m.group(m.lastindex)
+    return re.sub(r"(_edit|_keep)+$", "", stem)
+
+
+def guess_time_of_day(core: str, day: dt.date, known: dict, tz) -> tuple[Optional[dt.datetime], str]:
+    """同一天已知時間的照片：同名原檔 → 直接用；否則依 IMG 編號前後兩張內插。"""
+    if core in known and known[core].date() == day:
+        return known[core], f"用同名原檔 {core} 的時間"
+    m = IMG_NUM_RE.match(core)
+    if not m:
+        return None, ""
+    n = int(m.group(1))
+    same = []
+    for k, t in known.items():
+        mk = IMG_NUM_RE.match(k)
+        if mk and t.date() == day and k[:3].upper() == core[:3].upper():
+            same.append((int(mk.group(1)), t))
+    if not same:
+        return None, ""
+    lo = max((x for x in same if x[0] < n), default=None, key=lambda x: x[0])
+    hi = min((x for x in same if x[0] > n), default=None, key=lambda x: x[0])
+    if lo and hi and hi[0] != lo[0] and lo[1] <= hi[1]:
+        t = lo[1] + (hi[1] - lo[1]) * ((n - lo[0]) / (hi[0] - lo[0]))
+        return t.replace(microsecond=0), f"依 IMG 編號推估（介於 {lo[0]} 和 {hi[0]} 之間）"
+    near = lo or hi
+    return near[1], f"依最接近的 IMG_{near[0]} 推估"
+
+
+def place(info: MediaInfo, path: Path, mtime: float, cams, trips, inbox: Optional[Path] = None,
+          known: Optional[dict] = None) -> tuple[Optional[Placement], str, list]:
+    """回傳（落點或 None, 時間來源, 說明）。
+    沒有 EXIF 時的順序：App 檔名時間 → 檔名／來源資料夾的日期（時間用同名原檔或 IMG 編號推估）→ 檔案時間。"""
+    known = known if known is not None else {}
+    hd = hint_date(path, inbox) if not (info.aware or info.naive) else None
     cam = find_camera(cams, info.make, info.model)
     for trip in trips:
         notes = []
@@ -327,6 +392,13 @@ def place(info: MediaInfo, path: Path, mtime: float, cams, trips) -> tuple[Optio
         elif (pt := prefix_time(path.stem, trip)) is not None:
             # App 上傳的檔名已含當地拍攝時間（App 已處理過單眼 +1 小時），比雲端下載後的檔案時間可靠
             local, source = pt, "App 檔名裡的時間（沒有 EXIF）"
+        elif hd and (d := _date_in_trip(hd[0], hd[1], trip)) is not None:
+            t, how = guess_time_of_day(core_name(path.stem), d, known.get(trip.id, {}), trip.tz)
+            if t is None:
+                t, how = dt.datetime(d.year, d.month, d.day, 12, 0, 0, tzinfo=trip.tz), "時間不明，暫用 12:00"
+            local = t
+            source = f"⚠ {hd[2]}的日期（沒有 EXIF，請確認）"
+            notes.append(how)
         else:
             local = dt.datetime.fromtimestamp(mtime, tz=dt.timezone.utc).astimezone(trip.tz)
             source = "⚠ 檔案時間（沒有 EXIF，請確認）"
@@ -375,6 +447,9 @@ def source_label(path: Path, inbox: Path, info: MediaInfo, cams) -> tuple[str, s
     m = PREFIX_RE.match(stem)
     if m:
         return clean(m.group(4)), m.group(5)
+    m = SHORT_PREFIX_RE.match(stem)
+    if m:
+        return clean(m.group(3)), m.group(4)
     rel = path.parent.relative_to(inbox).parts if path.parent != inbox else ()
     for part in reversed(rel):
         if not DAY_FOLDER_RE.match(part) and not SKIP_DIR_RE.match(part):
@@ -591,15 +666,31 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
     planned: set[Path] = set()   # 試跑時預計會用掉的檔名
     rows: list[Row] = []
     planned_map: dict[Path, list] = {}
+    known: dict[str, dict] = {}   # 旅程 id → {原名: 當地拍攝時間}，給沒有時間的照片推估用
+    for t in trips:
+        root = out_root / t.folder
+        if root.is_dir():
+            for dirpath, dirnames, filenames in os.walk(root):
+                dirnames[:] = [d for d in dirnames if not SKIP_DIR_RE.match(d)]
+                for fn in filenames:
+                    pt = prefix_time(Path(fn).stem, t)
+                    if pt and not Path(fn).stem.endswith("_edit"):
+                        known.setdefault(t.id, {})[core_name(Path(fn).stem)] = pt
     count = 0
 
     def handle(path: Path, rel: str, st, info: MediaInfo) -> None:
-        plc, tsrc, notes = place(info, path, st.st_mtime, cams, trips)
+        plc, tsrc, notes = place(info, path, st.st_mtime, cams, trips, inbox, known)
         if plc is None:
             rows.append(Row("未歸檔-不屬於任何旅程", rel, time_source=tsrc, note="留在收件夾"))
             return
         h = sha256(path)
         src, stem = source_label(path, inbox, info, cams)
+        core = core_name(stem)
+        if not tsrc.startswith("⚠"):
+            known.setdefault(plc.trip.id, {})[core] = plc.local
+        elif any(n.startswith("用同名原檔") for n in notes) and not stem.endswith("_edit"):
+            stem += "_edit"   # 沒有 EXIF、但有同名原檔＝修圖／下載過的版本
+            notes.append("命名為修圖版 _edit")
         dest_dir = out_root / plc.trip.folder / plc.day_folder
         name = new_name(plc.local, src, stem, path.suffix)
         base_row = dict(src=rel, local=f"{plc.local:%Y-%m-%d %H:%M:%S}", time_source=tsrc,
