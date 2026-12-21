@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -183,91 +184,93 @@ def _skin_like(A, B, m) -> np.ndarray:
     return np.exp(-(a * a + b * b) / (2 * 10.0 ** 2))
 
 
-def apply(img_bgr, m: dict, acts: list, model, cfg: dict) -> np.ndarray:
+def apply(img_bgr, m: dict, acts: list, model, cfg: dict, strip: int = 512) -> np.ndarray:
+    """遮罩和亮度底圖在小圖上算好再放大成 uint8；逐條（每 512 列）做浮點運算 → 4000 萬像素約 1 GB 以內記憶體。"""
     lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB)
-    L, A, B = cv2.split(lab)
+    L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]       # 直接改 lab 裡的資料
     H, W = L.shape
     names = {n: s for n, s, _ in acts}
-    fmask = None
+    fmask8 = None
     if m.get("_faces_small"):
-        sc = 1 / m["_scale"]
-        faces = [(box * sc, pts * sc) for box, pts in m["_faces_small"]]
-        fmask = skin_mask(L.shape, faces)
-
-    # 1/2. 中間調提亮（gamma）；臉部再局部補一點
-    if "臉部提亮" in names or "中間調提亮" in names:
-        s = names.get("臉部提亮", names.get("中間調提亮"))
-        g = 1 - 0.32 * s                                    # gamma 0.68–1
-        L = cv2.LUT(L, _lut(lambda x: x ** g))
-        if "臉部提亮" in names and fmask is not None:
-            boost = cv2.LUT(L, _lut(lambda x: np.minimum(1, x + 0.14 * s * (1 - x))))
-            w = fmask * _skin_like(A, B, m)
-            L = (L * (1 - w) + boost * w).astype(np.uint8)
-    # 4. 亮暗差：局部亮暗（像修圖軟體的「陰影／亮部」）。用低解析度的亮度底圖決定哪裡是暗部、亮部，
-    #    暗部提亮、亮部壓回，細節保留；底圖夠模糊所以不會有明顯光暈。
+        sm_shape = (int(round(H * m["_scale"])), int(round(W * m["_scale"])))
+        fm = skin_mask(sm_shape, m["_faces_small"])
+        fmask8 = cv2.resize((fm * 255).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR)
+    base8 = None
     if "亮暗差（HDR）" in names:
-        s = names["亮暗差（HDR）"]
-        sh_, sw_ = (256, int(256 * W / H)) if H >= W else (int(256 * H / W), 256)
-        small = cv2.resize(L, (sw_, sh_), interpolation=cv2.INTER_AREA)
+        sh_, sw_ = (256, max(1, int(256 * W / H))) if H >= W else (max(1, int(256 * H / W)), 256)
+        base = cv2.resize(L, (sw_, sh_), interpolation=cv2.INTER_AREA)
         # 保留邊緣的模糊（雙邊濾波）：暗的人像和亮的天空不會互相「滲色」，避免光暈
-        base = small
         for _ in range(3):
             base = cv2.bilateralFilter(base, 9, 25, 7)
-        base = cv2.resize(base, (W, H), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255
-        Lf = L.astype(np.float32) / 255
-        Lf = L.astype(np.float32) / 255
-        # 黑衣服、黑頭髮要維持黑：真正的深黑（< 0.12）幾乎不動，只提亮「看得到細節的暗部」
-        shadow = np.clip(1 - base / 0.45, 0, 1) ** 1.5 * np.clip((Lf - 0.04) / 0.14, 0, 1)
-        high = np.clip((base - 0.75) / 0.25, 0, 1)
-        Lf = Lf + s * cfg["hdr_max"] * 0.40 * shadow * (1 - Lf) - s * cfg["hdr_max"] * 0.18 * high * Lf
-        L = np.clip(Lf * 255 + 0.5, 0, 255).astype(np.uint8)
-        # 暗部提亮後畫面會變平，補一點中間調對比（輕微 S 曲線）
-        k = 0.22 * s
-        L = cv2.LUT(L, _lut(lambda x: x + k * (x - 0.5) * (1 - np.abs(2 * x - 1)) * np.clip((x - 0.15) / 0.2, 0, 1)))  # 暗部不加對比，避免變死黑
-    # 3. 高光肩部：0.82 以上壓縮
+        base8 = cv2.resize(base, (W, H), interpolation=cv2.INTER_LINEAR)
+
+    # 1/2. 中間調提亮（gamma，整張）
+    lift = names.get("臉部提亮", names.get("中間調提亮"))
+    if lift is not None:
+        L[:] = cv2.LUT(L, _lut(lambda x: x ** (1 - 0.32 * lift)))
+        if "臉部提亮" in names:
+            boost_lut = _lut(lambda x: np.minimum(1, x + 0.14 * lift * (1 - x)))
+    hdr = names.get("亮暗差（HDR）")
+    for y0 in range(0, H, strip):
+        y1 = min(H, y0 + strip)
+        Ls, As, Bs = L[y0:y1], A[y0:y1], B[y0:y1]
+        skin = None
+        if fmask8 is not None:
+            skin = fmask8[y0:y1].astype(np.float32) / 255 * _skin_like(As, Bs, m)
+        if lift is not None and "臉部提亮" in names and skin is not None:
+            boost = cv2.LUT(Ls, boost_lut)
+            Ls[:] = (Ls * (1 - skin) + boost * skin + 0.5).astype(np.uint8)
+        # 4. 局部亮暗（像修圖軟體的「陰影／亮部」）
+        if hdr is not None:
+            k = hdr * cfg["hdr_max"]
+            base = base8[y0:y1].astype(np.float32) / 255
+            Lf = Ls.astype(np.float32) / 255
+            # 黑衣服、黑頭髮要維持黑：真正的深黑幾乎不動，只提亮「看得到細節的暗部」
+            shadow = np.clip(1 - base / 0.45, 0, 1) ** 1.5 * np.clip((Lf - 0.04) / 0.14, 0, 1)
+            high = np.clip((base - 0.75) / 0.25, 0, 1)
+            Lf += k * 0.40 * shadow * (1 - Lf) - k * 0.18 * high * Lf
+            Ls[:] = np.clip(Lf * 255 + 0.5, 0, 255).astype(np.uint8)
+        # 色彩（逐條）
+        Af, Bf = As.astype(np.float32), Bs.astype(np.float32)
+        if skin is not None and ("膚色去黃" in names or "膚色去紅" in names):
+            a0, b0 = m["face_a"], m["face_b"]
+            target = 52.0 if "膚色去黃" in names else 45.0
+            s = names.get("膚色去黃", names.get("膚色去紅"))
+            r = math.hypot(a0, b0)
+            h1 = math.radians(m["face_h"] + (target - m["face_h"]) * 0.7 * s)
+            da = max(-4, min(4, r * math.cos(h1) - a0))
+            db = max(-7, min(7, r * math.sin(h1) - b0))
+            Af += da * skin
+            Bf += db * skin
+        if "氣色" in names and skin is not None:
+            # 7. 氣色：膚色像素往「紅潤」補一點
+            Af += 3.5 * names["氣色"] * skin
+            Bf += 1.5 * names["氣色"] * skin
+        if "鮮豔度" in names:
+            # 8. 鮮豔度：原本越不鮮豔加越多，已經很鮮豔的（紅葉、燈籠）幾乎不動；膚色只加一半
+            a, b = Af - 128, Bf - 128
+            gain = 1 + 0.35 * names["鮮豔度"] * np.clip(1 - np.hypot(a, b) / 50, 0, 1)
+            if skin is not None:
+                gain = 1 + (gain - 1) * (1 - 0.5 * skin)
+            Af, Bf = 128 + a * gain, 128 + b * gain
+        if "色偏" in names:
+            # 6. 整體色偏修一半；不動膚色（不然臉會變淡）
+            keep = 1 - skin if skin is not None else 1
+            Af -= m["cast_a"] * 0.5 * names["色偏"] * keep
+            Bf -= m["cast_b"] * 0.5 * names["色偏"] * keep
+        As[:] = np.clip(Af + 0.5, 0, 255).astype(np.uint8)
+        Bs[:] = np.clip(Bf + 0.5, 0, 255).astype(np.uint8)
+    if hdr is not None:
+        # 暗部提亮後畫面會變平，補一點中間調對比（暗部不加，避免變死黑）
+        k = 0.22 * hdr
+        L[:] = cv2.LUT(L, _lut(lambda x: x + k * (x - 0.5) * (1 - np.abs(2 * x - 1)) * np.clip((x - 0.15) / 0.2, 0, 1)))
     if "高光壓回" in names:
-        s = names["高光壓回"]
-        k = 0.82
+        s, k = names["高光壓回"], 0.82
 
         def shoulder(x):
             t = np.clip((x - k) / (1 - k), 0, 1)       # 白色維持白色，只把接近過曝的高光往下壓
             return np.where(x > k, k + (1 - k) * (t - 0.6 * s * t * (1 - t)), x)
-        L = cv2.LUT(L, _lut(shoulder))
-    Af, Bf = A.astype(np.float32), B.astype(np.float32)
-    # 5. 膚色：只在臉部區域、像膚色的像素
-    if fmask is not None and ("膚色去黃" in names or "膚色去紅" in names):
-        a0, b0 = m["face_a"], m["face_b"]
-        target = 52.0 if "膚色去黃" in names else 45.0
-        s = names.get("膚色去黃", names.get("膚色去紅"))
-        r = math.hypot(a0, b0)
-        h1 = math.radians(m["face_h"] + (target - m["face_h"]) * 0.7 * s)
-        da, db = r * math.cos(h1) - a0, r * math.sin(h1) - b0
-        da, db = max(-4, min(4, da)), max(-7, min(7, db))
-        w = fmask * _skin_like(A, B, m)
-        Af += da * w
-        Bf += db * w
-    # 7. 氣色：膚色像素往「紅潤」補一點（a* 加、b* 微加），彩度最多加 5
-    if "氣色" in names and fmask is not None:
-        s = names["氣色"]
-        w = fmask * _skin_like(A, B, m)
-        Af += 3.5 * s * w
-        Bf += 1.5 * s * w
-    # 8. 鮮豔度（vibrance）：原本越不鮮豔的顏色加越多，已經很鮮豔的（紅葉、燈籠）幾乎不動；膚色只加一半
-    if "鮮豔度" in names:
-        s = names["鮮豔度"]
-        a, b = Af - 128, Bf - 128
-        c = np.hypot(a, b)
-        gain = 1 + 0.35 * s * np.clip(1 - c / 50, 0, 1)
-        if fmask is not None:
-            gain = 1 + (gain - 1) * (1 - 0.5 * fmask * _skin_like(A, B, m))
-        Af, Bf = 128 + a * gain, 128 + b * gain
-    # 6. 整體色偏：修一半
-    if "色偏" in names:
-        s = names["色偏"]
-        keep = 1 - fmask * _skin_like(A, B, m) if fmask is not None else 1   # 去色偏不動膚色（不然臉會變淡）
-        Af -= m["cast_a"] * 0.5 * s * keep
-        Bf -= m["cast_b"] * 0.5 * s * keep
-    lab = cv2.merge([L, np.clip(Af, 0, 255).astype(np.uint8), np.clip(Bf, 0, 255).astype(np.uint8)])
+        L[:] = cv2.LUT(L, _lut(shoulder))
     return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
 
 
@@ -308,3 +311,100 @@ def enhance(img_bgr, model, cfg: Optional[dict] = None) -> tuple[Optional[np.nda
         return None, rep
     rep.verdict = "修"
     return out, rep
+
+
+# ───────────── 每晚流程（photo_sorter.py 連拍篩選之後呼叫） ─────────────
+
+ENHANCE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png"}
+
+
+def _candidates(day_folders, ps) -> list[Path]:
+    out = []
+    for d in day_folders:
+        if not d.is_dir():
+            continue
+        names = {p.name for p in d.iterdir()}
+        for p in sorted(d.iterdir()):
+            if p.suffix.lower() not in ENHANCE_EXT or "_edit" in p.stem or not ps.PREFIX_RE.match(p.stem):
+                continue
+            if f"{p.stem}_edit.jpg" in names or f"{p.stem}_edit{p.suffix}" in names:
+                continue      # 已經有修圖版（App、Claude 以前修的，或前幾晚修的）
+            out.append(p)
+    return out
+
+
+def _load(path: Path):
+    from PIL import Image, ImageOps
+    im = Image.open(path)
+    icc = im.info.get("icc_profile")
+    rgb = ImageOps.exif_transpose(im).convert("RGB")
+    return im, rgb, icc
+
+
+def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps) -> list[dict]:
+    """每天資料夾裡還沒有修圖版的照片：先量再修，修了就存 <原名>_edit.jpg（原檔不動）。
+    不用修／放棄的記在 state/enhance_cache.json，之後不再重算。每次最多 max_per_run 張（第一次大量時分幾晚做）。"""
+    import json
+    cfg = {**DEFAULTS, "max_per_run": 400, **cfg_in}
+    cache_file = state_dir / "enhance_cache.json"
+    try:
+        cache = json.loads(cache_file.read_text(encoding="utf-8"))
+    except Exception:
+        cache = {}
+    todo = []
+    for p in _candidates(day_folders, ps):
+        key = f"{p.name}|{p.stat().st_size}"
+        if key not in cache:
+            todo.append((p, key))
+    rows = []
+    if not execute:
+        log.info("修圖：%d 張還沒有修圖版（試跑不修）", len(todo))
+        return [dict(status="試跑-會檢查", folder=p.parent.name, file=p.name, actions="", verdict="") for p, _ in todo]
+    if not todo:
+        return rows
+    import cull
+    cull.ensure_models(model_dir, log)
+    model = cull.FaceModel(model_dir)
+    for i, (p, key) in enumerate(todo[: cfg["max_per_run"]]):
+        try:
+            im, rgb, icc = _load(p)
+            bgr = np.asarray(rgb)[:, :, ::-1].copy()
+            out, rep = enhance(bgr, model, cfg)
+            acts = "、".join(f"{n}{int(s * 100)}%" for n, s, _ in rep.actions)
+            if out is None:
+                cache[key] = rep.verdict
+                rows.append(dict(status=rep.verdict, folder=p.parent.name, file=p.name, actions=acts, verdict=rep.verdict))
+            else:
+                from PIL import Image
+                dst = p.with_name(f"{p.stem}_edit.jpg")
+                tmp = dst.with_name("." + dst.name + ".part")
+                exif = ps.exif_for_reencode(im)
+                Image.fromarray(out[:, :, ::-1]).save(tmp, "JPEG", quality=cfg["quality"], exif=exif.tobytes(),
+                                                      icc_profile=icc, subsampling=0)
+                os.replace(tmp, dst)
+                cache[key] = "修"
+                rows.append(dict(status="已修圖", folder=p.parent.name, file=dst.name, actions=acts, verdict="修"))
+            im.close()
+        except Exception as e:
+            log.warning("修圖失敗 %s：%s", p, e)
+            rows.append(dict(status="錯誤", folder=p.parent.name, file=p.name, actions=str(e), verdict=""))
+        if i % 20 == 19:
+            log.info("修圖：%d/%d", i + 1, min(len(todo), cfg["max_per_run"]))
+            cache_file.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    cache_file.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    left = len(todo) - cfg["max_per_run"]
+    if left > 0:
+        log.info("修圖：還有 %d 張留到下次", left)
+    return rows
+
+
+def format_report(rows: list[dict]) -> str:
+    from collections import Counter
+    if not rows:
+        return "修圖：沒有新照片要修\n"
+    c = Counter(r["status"] for r in rows)
+    lines = ["修圖：" + "、".join(f"{k} {v} 張" for k, v in c.most_common())]
+    for r in rows:
+        if r["status"] in ("已修圖", "錯誤") or r["status"].startswith("放棄"):
+            lines.append(f"   {r['status']}｜{r['folder']}／{r['file']}｜{r['actions']}")
+    return "\n".join(lines) + "\n"

@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -904,6 +904,7 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="只檢查路徑與設定")
     ap.add_argument("--limit", type=int, default=0, help="這次最多處理幾個檔案（0＝不限）")
     ap.add_argument("--no-cull", action="store_true", help="這次不做連拍篩選")
+    ap.add_argument("--no-enhance", action="store_true", help="這次不修圖")
     ap.add_argument("--clock", action="store_true",
                     help="只做相機時鐘檢查（用同場景的手機照片比對已歸檔的單眼照片）；加 --execute 才改檔名")
     args = ap.parse_args(argv)
@@ -963,6 +964,17 @@ def main(argv=None) -> int:
                 log.info("%s | %s/%s | %s | %s", r["status"], r["folder"], r["file"], r["why"], r["detail"])
         except Exception:
             log.exception("連拍篩選失敗（照片歸檔不受影響）")
+    enh_cfg = cfg.get("enhance", {"enabled": True})   # 舊的 config.json 沒有這段＝預設開啟（使用者 12/21 確認修圖方向）
+    if enh_cfg.get("enabled") and not args.no_enhance:
+        try:
+            import enhance
+            erows = enhance.run_enhance(day_folders, enh_cfg, state_dir, Path(cfg.get("model_dir", base / "models")),
+                                        execute, log, sys.modules[__name__])
+            etext = enhance.format_report(erows)
+            (log_dir / "修圖_最新.txt").write_text(f"修圖（{mode}）{stamp}\n" + etext, encoding="utf-8")
+            log.info(etext.splitlines()[0])
+        except Exception:
+            log.exception("修圖失敗（照片歸檔不受影響）")
     for r in rows:
         log.info("%s | %s → %s/%s | %s | %s | %s", r.status, r.src, r.dest_dir, r.dest_name, r.local, r.time_source, r.note)
     txt, csvp = write_reports(rows, log_dir, stamp, execute, cull_rows)

@@ -69,7 +69,7 @@ H = dt.timedelta(hours=1)
 for day, mode in ((11, "ok"), (12, "jst"), (13, "noexif")):
     dd = root / f"Day{day - 10} 12-{day}"
     for i in range(6):
-        truth = dt.datetime(2026, 12, day, 10, 0) + dt.timedelta(minutes=8 * i)
+        truth = dt.datetime(2026, 12, day, 10, 0, 17) + dt.timedelta(minutes=8 * i, seconds=13 * i)   # 秒數不能都是整數，否則會被當成推估時間
         sc = scene(day * 100 + i)
         # 手機（EXIF 有正確時區）：同場景晚 2 分鐘拍
         tp = truth + dt.timedelta(minutes=2)
@@ -86,6 +86,21 @@ for day, mode in ((11, "ok"), (12, "jst"), (13, "noexif")):
             else:
                 save(dd, truth - H, "粗勇", num, view(scene(999 + i), 2, 1.5))
 
+# 重複：12/11 第一張單眼照片另有 App 壓縮副本（沒 EXIF、時間少 1 小時、較小）和一份「(1)」
+import cv2 as _cv2
+src = sorted((root / "Day1 12-11").glob("*_粗勇_DSCF1100.jpg"))[0]
+small = _cv2.resize(_cv2.imread(str(src)), None, fx=0.6, fy=0.6)
+_cv2.imwrite(str(root / "Day1 12-11" / "12-11_090017_App_DSCF1100.jpg"), small)
+shutil.copy(src, src.with_name(src.stem + " (1).jpg"))
+
+# 12/14：時間本來就是推估的（v2.2 內插，秒數都是 0），真實時間比檔名晚 37 分 → 用同場景手機照片的時間
+dd = root / "Day5 12-14"
+for i in range(5):
+    truth = dt.datetime(2026, 12, 14, 14, 5, 41) + dt.timedelta(minutes=9 * i, seconds=7 * i)
+    sc = scene(1400 + i)
+    save(dd, truth, "媽媽", f"IMG_14{i:02d}", view(sc, 0, 4 / 3), "Apple", "iPhone 15", "+09:00", truth)
+    save(dd, dt.datetime(2026, 12, 14, 13, 30 + i, 0), "粗勇", f"DSCF14{i:02d}", view(sc, 2, 1.5))
+
 trips = {"cameras": [{"match": {"make": "FUJIFILM", "model": "X-T5"}, "label": "X-T5", "clock_tz": "Asia/Taipei", "check_clock": True},
                      {"match": {"make": "Apple"}, "label": "iPhone"}],
          "trips": [{"id": "t", "name": "測試旅程", "folder": "測試旅程", "start": "2026-12-10", "end": "2026-12-14",
@@ -97,17 +112,22 @@ cfg = {"inbox": str(tmp / "photo" / "收件夾"), "output_root": str(tmp / "phot
 log = logging.getLogger("t")
 
 rows = clock_check.run_clock_check(cfg, tmp, ps, False, log)
+dup = [r for r in rows if r["status"] == "重複-會刪除"]
+assert sorted(r["file"] for r in dup) == ["12-11_090017_App_DSCF1100.jpg", "12-11_100017_粗勇_DSCF1100 (1).jpg"], dup
+rows = [r for r in rows if r["kind"] != "重複"]
 res = {}
 for r in rows:
     res.setdefault(r["folder"][:4], set()).add((r["status"], r["shift"]))
 assert res["Day1"] == {("正確", 0)}, res
 assert res["Day2"] == {("試跑-會修正", -60)}, res
 assert res["Day3"] == {("正確", 0), ("試跑-會修正", 60)}, res
+assert res["Day5"] == {("試跑-會修正", m) for m in (36, 44, 52, 60, 68)}, res   # 每張各自用同場景手機照片的時間
 
 clock_check.run_clock_check(cfg, tmp, ps, True, log)
 again = clock_check.run_clock_check(cfg, tmp, ps, False, log)
+assert not (root / "Day1 12-11" / "12-11_090017_App_DSCF1100.jpg").exists()
 assert {r["status"] for r in again} == {"正確"}, [r for r in again if r["status"] != "正確"]
-assert (root / "Day2 12-12" / "12-12_100000_粗勇_DSCF1200.jpg").exists()
-assert (root / "Day3 12-13" / "12-13_100800_粗勇_DSCF1301.jpg").exists()
+assert (root / "Day2 12-12" / "12-12_100017_粗勇_DSCF1200.jpg").exists()
+assert (root / "Day3 12-13" / "12-13_100830_粗勇_DSCF1301.jpg").exists()
 shutil.rmtree(tmp)
 print("時鐘檢查 通過")
