@@ -1,0 +1,220 @@
+# -*- coding: utf-8 -*-
+"""
+展示版＋清單檔（photo-sorter v2.6）
+
+旅程資料夾（NAS 原檔／_edit 修圖版）→ display/<旅程>/<每天資料夾>/<原名>.jpg（長邊 2560、品質 88）＋ manifest.json。
+display 資料夾由 Synology Cloud Sync「僅上傳」到 Google Drive「TRAVEL-HUB 展示區」，TRAVEL-HUB 只讀清單檔。
+
+規則（旅行程式規則書 8-1、8-2）：
+  - 每張照片只出一個展示版：有 _edit 用修圖版，沒有用原檔。
+  - 展示版只留拍攝時間、時區、色彩描述檔；GPS 和相機資料不放進圖檔（位置寫在清單檔，App 依權限決定給誰看）。
+  - 程式輸出只寫在 display 資料夾，絕不寫回收件夾或 Drive 上傳區（避免無限迴圈）。
+  - 檔案被改名（時鐘修正）或刪掉（連拍、重複）→ 清單檔重新產生，舊的展示版自動刪除。
+  - 照片編號 id＝來源＋原名的雜湊：時鐘修正改了時間也不會變，App 上的收藏、留言不會掉。
+"""
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+DEFAULTS = {"enabled": True, "long_side": 2560, "quality": 88, "trip_ids": []}   # trip_ids 空＝全部旅程
+IMG_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png"}
+VID_EXT = {".mov", ".mp4", ".m4v"}
+DAY_DATE_RE = re.compile(r"^Day\d+\s+(\d{1,2})-(\d{1,2})")
+DUP_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
+
+
+def _gps(exif) -> list | None:
+    try:
+        g = exif.get_ifd(0x8825)
+        if not g or 2 not in g or 4 not in g:
+            return None
+        def deg(v):
+            return float(v[0]) + float(v[1]) / 60 + float(v[2]) / 3600
+        lat, lon = deg(g[2]), deg(g[4])
+        if g.get(1) == "S":
+            lat = -lat
+        if g.get(3) == "W":
+            lon = -lon
+        return [round(lat, 6), round(lon, 6)] if abs(lat) > 0.001 or abs(lon) > 0.001 else None
+    except Exception:
+        return None
+
+
+def photo_id(src: str, core: str) -> str:
+    return hashlib.sha1(f"{src}|{DUP_SUFFIX_RE.sub('', core)}".encode("utf-8")).hexdigest()[:12]
+
+
+def _make(src: Path, dst: Path, cfg) -> tuple[int, int, list | None]:
+    from PIL import Image, ImageOps
+    with Image.open(src) as im:
+        exif = im.getexif()
+        gps = _gps(exif)
+        sub = exif.get_ifd(0x8769)
+        icc = im.info.get("icc_profile")
+        if im.format == "JPEG":
+            im.draft("RGB", (cfg["long_side"], cfg["long_side"]))
+        img = ImageOps.exif_transpose(im).convert("RGB")
+    img.thumbnail((cfg["long_side"], cfg["long_side"]), Image.LANCZOS)   # 不放大
+    keep = Image.Exif()
+    for tag in (36867, 36881, 36868, 36880):       # 拍攝時間、時區
+        if sub.get(tag):
+            keep.get_ifd(0x8769)[tag] = sub[tag]
+    if exif.get(306):
+        keep[306] = exif[306]
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name("." + dst.name + ".part")
+    img.save(tmp, "JPEG", quality=cfg["quality"], progressive=True, optimize=True, exif=keep.tobytes(),
+             icc_profile=icc, subsampling=0)
+    os.replace(tmp, dst)
+    return img.size[0], img.size[1], gps
+
+
+def _day_date(folder: str, trip) -> str | None:
+    for d, name in trip.days.items():
+        if name == folder:
+            return d.isoformat()
+    m = DAY_DATE_RE.match(folder)
+    if not m:
+        return None
+    for year in sorted({trip.start.year, trip.end.year}):
+        try:
+            d = dt.date(year, int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            continue
+        if trip.start <= d <= trip.end:
+            return d.isoformat()
+    return None
+
+
+def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool, log) -> dict:
+    lib = out_root / trip.folder
+    out_trip = display_root / trip.folder
+    cache_file = display_root / ".gps_cache.json"
+    try:
+        meta_cache = json.loads(cache_file.read_text(encoding="utf-8"))
+    except Exception:
+        meta_cache = {}
+    photos, keep_files = [], set()
+    made = skipped = errors = 0
+    days = []
+    for day_dir in sorted((d for d in lib.iterdir() if d.is_dir() and not ps.SKIP_DIR_RE.match(d.name)), key=lambda d: d.name):
+        date = _day_date(day_dir.name, trip)
+        days.append({"folder": day_dir.name, "date": date})
+        files = {p.name: p for p in day_dir.iterdir() if p.is_file() and ps.PREFIX_RE.match(p.stem)}
+        for name, p in sorted(files.items()):
+            ext = p.suffix.lower()
+            if "_edit" in p.stem:
+                continue
+            m = ps.PREFIX_RE.match(p.stem)
+            local = ps.prefix_time(p.stem, trip)
+            src, core = m.group(4), ps.core_name(p.stem)
+            entry = {"id": photo_id(src, core), "day": date, "t": local.isoformat() if local else None,
+                     "src": src, "orig": f"{trip.folder}/{day_dir.name}/{name}"}
+            if ext in VID_EXT:
+                entry.update(kind="video", file=None)       # 影片之後由影片模組處理
+                photos.append(entry)
+                continue
+            if ext not in IMG_EXT:
+                continue
+            edit = next((files[n] for n in (f"{p.stem}_edit.jpg", f"{p.stem}_edit{p.suffix}") if n in files), None)
+            use = edit or p
+            rel = f"{day_dir.name}/{p.stem}.jpg"
+            dst = out_trip / rel
+            keep_files.add(dst)
+            key = f"{use.name}|{use.stat().st_size}"
+            fresh = dst.exists() and dst.stat().st_mtime >= use.stat().st_mtime and key in meta_cache
+            if fresh:
+                w, h, gps = meta_cache[key]
+                skipped += 1
+            elif execute:
+                try:
+                    w, h, gps = _make(use, dst, cfg)
+                    if gps is None and edit is not None:      # 修圖版沒有 GPS 就讀原檔的
+                        from PIL import Image
+                        with Image.open(p) as o:
+                            gps = _gps(o.getexif())
+                    meta_cache[key] = [w, h, gps]
+                    made += 1
+                except Exception as e:
+                    log.warning("展示版失敗 %s：%s", use, e)
+                    errors += 1
+                    keep_files.discard(dst)
+                    continue
+            else:
+                made += 1
+                continue
+            entry.update(kind="photo", file=rel, edited=edit is not None, w=w, h=h)
+            if gps:
+                entry["gps"] = gps
+            photos.append(entry)
+    photos.sort(key=lambda e: (e["t"] or "", e["src"], e["orig"]))
+    removed = 0
+    if execute:
+        # 清掉沒有對應原檔的舊展示版（被改名、刪除的）
+        if out_trip.exists():
+            for dirpath, _, filenames in os.walk(out_trip):
+                for fn in filenames:
+                    f = Path(dirpath) / fn
+                    if fn.endswith(".jpg") and f not in keep_files:
+                        f.unlink()
+                        removed += 1
+            for dirpath, dirnames, filenames in sorted(os.walk(out_trip), reverse=True):
+                if Path(dirpath) != out_trip and not os.listdir(dirpath):
+                    os.rmdir(dirpath)
+        manifest = {
+            "version": 1,
+            "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+            "trip": {"id": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
+                     "end": trip.end.isoformat(), "timezone": trip.tz.key},
+            "display": {"long_side": cfg["long_side"], "quality": cfg["quality"]},
+            "days": days,
+            "items": photos,
+        }
+        out_trip.mkdir(parents=True, exist_ok=True)
+        tmp = out_trip / ".manifest.json.part"
+        tmp.write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, out_trip / "manifest.json")
+        cache_file.write_text(json.dumps(meta_cache, ensure_ascii=False), encoding="utf-8")
+    n_photo = sum(1 for e in photos if e["kind"] == "photo")
+    return {"trip": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
+            "end": trip.end.isoformat(), "photos": n_photo, "videos": sum(1 for e in photos if e["kind"] == "video"),
+            "made": made, "skipped": skipped, "removed": removed, "errors": errors}
+
+
+def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]:
+    cfg = {**DEFAULTS, **cfg_all.get("display", {})}
+    out_root = Path(cfg_all["output_root"])
+    display_root = Path(cfg_all.get("display_root", base / "display"))
+    display_root.mkdir(parents=True, exist_ok=True)
+    _, trips = ps.load_trips((base / cfg_all.get("trips_file", "trips.json")).resolve())
+    results = []
+    for trip in trips:
+        if cfg["trip_ids"] and trip.id not in cfg["trip_ids"]:
+            continue
+        if not (out_root / trip.folder).is_dir():
+            continue
+        r = build_trip(trip, out_root, display_root, ps, cfg, execute, log)
+        log.info("展示版「%s」：照片 %d 張（新做 %d、沿用 %d、刪除舊的 %d、失敗 %d），影片 %d 個",
+                 trip.name, r["photos"], r["made"], r["skipped"], r["removed"], r["errors"], r["videos"])
+        results.append(r)
+    if execute:
+        index = {"version": 1, "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                 "trips": [{k: r[k] for k in ("trip", "name", "folder", "start", "end", "photos", "videos")} for r in results]}
+        (display_root / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+    return results
+
+
+def format_report(results: list[dict], execute: bool) -> str:
+    if not results:
+        return "展示版：沒有旅程資料夾\n"
+    lines = [f"展示版（{'執行' if execute else '試跑'}）"]
+    for r in results:
+        lines.append(f"  {r['name']}：照片 {r['photos'] if execute else r['made'] + r['skipped']} 張"
+                     + (f"（新做 {r['made']}、沿用 {r['skipped']}、刪除舊的 {r['removed']}、失敗 {r['errors']}）" if execute
+                        else f"（會新做 {r['made']}）") + f"，影片 {r['videos']} 個")
+    return "\n".join(lines) + "\n"

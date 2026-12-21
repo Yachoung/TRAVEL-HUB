@@ -6,7 +6,7 @@ set -e
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 BASE=https://raw.githubusercontent.com/Yachoung/TRAVEL-HUB/main/nas/photo-sorter
 cd "${1:-/volume1/docker/photo-sorter}"
-for f in photo_sorter.py cull.py clock_check.py enhance.py trips.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md; do
+for f in photo_sorter.py cull.py clock_check.py enhance.py display.py trips.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md; do
   curl -fsSL "$BASE/$f" -o "$f.new" && mv "$f.new" "$f"
 done
 [ -f config.json ] || curl -fsSL "$BASE/config.json" -o config.json
@@ -15,5 +15,5 @@ chmod +x run.sh update.sh
 if [ -f state/requirements.txt ] && ! cmp -s requirements.txt state/requirements.txt; then
   docker rmi photo-sorter:1 >/dev/null 2>&1 || true
 fi
-mkdir -p state logs && cp requirements.txt state/requirements.txt
+mkdir -p state logs display && cp requirements.txt state/requirements.txt
 echo "更新完成：$(grep -m1 '^VERSION' photo_sorter.py)"

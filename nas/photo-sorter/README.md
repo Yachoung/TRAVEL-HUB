@@ -24,6 +24,7 @@ photo/收件夾/粗勇/IMG_5547.jpg
 | `cull.py` | 連拍篩選（人臉、閉眼、清晰度、相似度） |
 | `clock_check.py` | 相機時鐘檢查（用同場景的手機照片校正單眼時間）＋刪除同一張照片的重複副本 |
 | `enhance.py` | 自動輕量修圖（先量再修，成品 `_edit.jpg`，原檔不動） |
+| `display.py` | 展示版（長邊 2560、品質 88）＋清單檔 `manifest.json`，給 TRAVEL-HUB 讀 |
 | `trips.json` | 旅程設定：資料夾名稱、起訖日期、時區、每天資料夾名稱、相機時鐘 |
 | `config.json` | NAS 路徑（只在第一次安裝時下載，之後更新不會覆蓋） |
 | `run.sh` | 任務排程呼叫的指令（第一次會自動建立 Python 環境） |
@@ -176,6 +177,15 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 - 不用修／放棄的記在 `state/enhance_cache.json`，不會每晚重算。報告：`logs/修圖_最新.txt`。
 - 關掉：`config.json` 加 `"enhance": {"enabled": false}`；單次不修：`run.sh --execute --no-enhance`。
 
+## 展示版＋清單檔（v2.6，每晚修圖後自動跑）
+
+- 輸出到 `/volume1/docker/photo-sorter/display/<旅程資料夾>/<每天資料夾>/<原名>.jpg`，每趟一份 `manifest.json`，總表 `display/index.json`。
+- 每張照片一個展示版：有 `_edit` 用修圖版，沒有用原檔。長邊 2560（小圖不放大）、品質 88、漸進式 JPEG；圖檔裡只留拍攝時間，**GPS 只寫在清單檔**。
+- 清單檔每張：`id`（來源＋原名的雜湊，時鐘修正改時間也不變）、`day`、`t`（當地時間）、`src`（誰拍的）、`orig`（NAS 原檔路徑）、`file`、`edited`、`w`、`h`、`gps`。影片先列 `kind: video`、`file: null`。
+- 原檔改名、刪除後，下次執行會刪掉舊展示版、重做清單。報告：`logs/展示版_最新.txt`。
+- **上傳到 Drive**：Cloud Sync 另建一個任務，本地 `docker/photo-sorter/display` → Google Drive「TRAVEL-HUB 展示區」，方向「僅上傳本地變更」，**不要勾**「來源刪除時不刪除目的地檔案」（舊展示版要跟著刪）。跟下載收件夾的那個任務分開，互不監看。
+- 只同步部分旅程：`config.json` 加 `"display": {"trip_ids": ["2026-kyoto-osaka"]}`。
+
 ## 新增一趟旅程
 
 在 `trips.json` 的 `trips` 裡加一段（或請 Claude 改好推上 GitHub，再按「照片整理-安裝更新」的執行）：
@@ -211,6 +221,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 python3 tests/test_basic.py                         # 時區、X-T5、Orientation、複製驗證
 python3 tests/test_cull.py                          # 連拍分組與取捨
 python3 tests/test_clock.py                         # 相機時鐘檢查（模擬：正確／多 1 小時／少 1 小時）
+python3 tests/test_display.py                       # 展示版：2560、不放大、不含 GPS、改名後 id 不變
 python3 tests/make_sandbox.py <照片資料夾> <沙盒>     # 建一個模擬 NAS 結構
 ```
 
