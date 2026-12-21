@@ -72,6 +72,82 @@ var HUB_EXPORT = (function () {
   }
 
 
+
+  /* ---------- 相簿（展示區）讀取 ---------- */
+  function displayFolder_() {
+    var props = PropertiesService.getScriptProperties(), id = props.getProperty('DISPLAY_FOLDER');
+    if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+    var it = DriveApp.getFoldersByName('TRAVEL-HUB 展示區');
+    if (!it.hasNext()) throw new Error('Drive 上還沒有「TRAVEL-HUB 展示區」（NAS 第一次整理完、Cloud Sync 上傳後才會有）');
+    var f = it.next();
+    // 照片要讓 App 直接顯示（lh3 網址），資料夾設成「知道連結的人可以檢視」；資料夾編號不公開，只由後端給成員或有效的分享網址
+    try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) {}
+    props.setProperty('DISPLAY_FOLDER', f.getId());
+    return f;
+  }
+  function childFolder_(parent, name) { var it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : null; }
+  function readJsonFile_(folder, name) {
+    var it = folder.getFilesByName(name);
+    return it.hasNext() ? JSON.parse(it.next().getBlob().getDataAsString('UTF-8')) : null;
+  }
+  function albumIndex_() {
+    var cache = CacheService.getScriptCache(), c = cache.get('album_index');
+    if (c) return JSON.parse(c);
+    var idx = readJsonFile_(displayFolder_(), 'index.json') || { trips: [] };
+    cache.put('album_index', JSON.stringify(idx), 600);
+    return idx;
+  }
+  /** 清單檔＋每張照片的 Drive 編號（fid）。依 generated 時間快取，NAS 重新產生後自動更新。 */
+  function albumManifest_(folderName) {
+    var cache = CacheService.getScriptCache(), key = 'album_m_' + Utilities.base64EncodeWebSafe(folderName).slice(0, 200);
+    var root = childFolder_(displayFolder_(), folderName);
+    if (!root) return null;
+    var files = root.getFilesByName('manifest.json');
+    if (!files.hasNext()) return null;
+    var mf = files.next(), stamp = String(mf.getLastUpdated().getTime());
+    var parts = Number(cache.get(key + '_n') || 0);
+    if (parts && cache.get(key + '_s') === stamp) {
+      var got = cache.getAll(Array.apply(null, Array(parts)).map(function (_, i) { return key + '_' + i; })), txt = '';
+      for (var i = 0; i < parts; i++) { if (!got[key + '_' + i]) { txt = ''; break; } txt += got[key + '_' + i]; }
+      if (txt) return JSON.parse(txt);
+    }
+    var m = JSON.parse(mf.getBlob().getDataAsString('UTF-8'));
+    var ids = {};
+    var days = root.getFolders();
+    while (days.hasNext()) {
+      var d = days.next(), dn = d.getName(), fs = d.getFiles();
+      while (fs.hasNext()) { var f = fs.next(); ids[dn + '/' + f.getName()] = f.getId(); }
+    }
+    m.items.forEach(function (x) { if (x.file) x.fid = ids[x.file] || ''; });
+    var s = JSON.stringify(m), chunk = 90000, put = {}, n = Math.ceil(s.length / chunk);
+    for (var j = 0; j < n; j++) put[key + '_' + j] = s.slice(j * chunk, (j + 1) * chunk);
+    put[key + '_n'] = String(n); put[key + '_s'] = stamp;
+    try { cache.putAll(put, 21600); } catch (e) {}
+    return m;
+  }
+  function albumAllowed_(who, t) {
+    if (!who.trip) return true;                       // 擁有者、全部旅程的成員
+    if (t.hubTrip && t.hubTrip === who.trip) return true;
+    var tr = readDocs_().rows.filter(function (r) { return r[0] === who.trip; })[0];
+    try { return !!tr && JSON.parse(tr[3]).data.name === t.name; } catch (e) { return false; }
+  }
+  /** 給前端的清單：還沒上傳到 Drive 的（沒有 fid）先不給；分享網址不給位置 */
+  function albumOut_(m, withGps, canShare) {
+    if (!m) throw new Error('這趟旅程的照片還在整理或上傳中');
+    var items = m.items.filter(function (x) { return x.kind === 'photo' && x.fid; }).map(function (x) {
+      var o = { id: x.id, day: x.day, t: x.t, src: x.src, fid: x.fid, w: x.w, h: x.h, edited: !!x.edited };
+      if (withGps && x.gps) o.gps = x.gps;
+      return o;
+    });
+    return { trip: m.trip, days: m.days, items: items, generated: m.generated, canDownload: withGps, canShare: !!canShare,
+             pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length };
+  }
+  function shareSheet_() {
+    var sh = sheet_('shares');
+    if (!sh) { sh = ss_().insertSheet('shares'); sh.appendRow(['id', 'folder', 'exp', 'off', 'note', 'by', 'made']); }
+    return sh;
+  }
+
   /* ---------- 外部服務的用量保險：每月（或每天）計數，超過就停 ---------- */
   var LIMITS = {   // 都低於 Google／SerpApi 的免費額度
     'g.text': { per: 'month', max: 4000 },      // Text Search（Pro 每月免費 5,000）
@@ -985,6 +1061,87 @@ var HUB_EXPORT = (function () {
       for (var i = 1; i < vals.length; i++) if (vals[i][0] === a.token) { sh.getRange(i + 1, 5).setValue(1); return { revoked: true }; }
       return { revoked: false };
     },
+    /* ---------- 相簿：讀 NAS 產生、Cloud Sync 上傳到 Drive「TRAVEL-HUB 展示區」的展示版＋清單檔 ---------- */
+    'album.trips': function (a, who) {
+      var idx = albumIndex_();
+      var trips = idx.trips.filter(function (t) { return albumAllowed_(who, t); });
+      return { trips: trips.map(function (t) {
+        var m = albumManifest_(t.folder);
+        var covers = m ? m.items.filter(function (x) { return x.fid; }).filter(function (x, i, arr) { return i % Math.max(1, Math.floor(arr.length / 3)) === 0; }).slice(0, 3).map(function (x) { return x.fid; }) : [];
+        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: covers, hubTrip: t.hubTrip || '' };
+      }), generated: idx.generated, canShare: who.role !== 'viewer' };
+    },
+    'album.manifest': function (a, who) {
+      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
+      if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
+      return albumOut_(albumManifest_(t.folder), true, who.role !== 'viewer');
+    },
+    /** 照片分段的地名：對不到行程景點時，用拍照位置找最近的景點名稱（Google 附近搜尋，依距離，200 公尺內）。
+     *  只快取 6 小時（Google 規定地點資料不能長期存）；每次最多 20 段。 */
+    'album.placeNames': function (a, who) {
+      need_(who, 'viewer');
+      var cache = CacheService.getScriptCache(), out = [];
+      (a.pts || []).slice(0, 20).forEach(function (p) {
+        var lat = Math.round(Number(p[0]) * 1000) / 1000, lng = Math.round(Number(p[1]) * 1000) / 1000;
+        var ck = 'pn_' + lat + '_' + lng, hit = cache.get(ck);
+        if (hit !== null) { out.push(hit); return; }
+        var name = '';
+        try {
+          use_('g.nearby');
+          var j = gplaces_('places:searchNearby', {
+            includedTypes: ['tourist_attraction', 'place_of_worship', 'park', 'museum', 'shopping_mall', 'train_station', 'amusement_park', 'market', 'zoo', 'aquarium', 'restaurant'],
+            maxResultCount: 1, rankPreference: 'DISTANCE', languageCode: 'zh-TW',
+            locationRestriction: { circle: { center: { latitude: Number(p[0]), longitude: Number(p[1]) }, radius: 200 } }
+          }, 'places.displayName');
+          name = (((j.places || [])[0] || {}).displayName || {}).text || '';
+        } catch (e) { name = ''; }
+        cache.put(ck, name, 21600);
+        out.push(name);
+      });
+      return { names: out };
+    },
+    /** 分享網址：只能看、不能下載，可設到期日、可作廢（規則書 8-2） */
+    'album.shareCreate': function (a, who) {
+      need_(who, 'editor');
+      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
+      if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿');
+      var id = Utilities.getUuid().replace(/-/g, '').slice(0, 16), days = Math.max(1, Math.min(365, Number(a.days) || 30));
+      var exp = Date.now() + days * 864e5;
+      shareSheet_().appendRow([id, t.folder, exp, '', String(a.note || '').slice(0, 40), who.member || 'owner', Date.now()]);
+      return { id: id, exp: exp };
+    },
+    'album.shareList': function (a, who) {
+      need_(who, 'editor');
+      var sh = shareSheet_(), n = sh.getLastRow(); if (n < 2) return { list: [] };
+      return { list: sh.getRange(2, 1, n - 1, 7).getValues().filter(function (r) { return !a.folder || r[1] === a.folder; })
+        .map(function (r) { return { id: r[0], folder: r[1], exp: Number(r[2]), off: !!r[3], note: r[4], made: Number(r[6]) }; }) };
+    },
+    'album.shareRevoke': function (a, who) {
+      need_(who, 'editor');
+      var sh = shareSheet_(), vals = sh.getDataRange().getValues();
+      for (var i = 1; i < vals.length; i++) if (vals[i][0] === a.id) { sh.getRange(i + 1, 4).setValue(1); return { revoked: true }; }
+      return { revoked: false };
+    },
+    /** 不用權杖：拿分享網址的人看相簿（沒有下載、沒有位置） */
+    'album.shared': function (a) {
+      var cache = CacheService.getScriptCache(), bad = Number(cache.get('share_bad') || 0);
+      if (bad > 60) throw new Error('嘗試太多次，請稍後再試');
+      var sh = shareSheet_(), n = sh.getLastRow(), id = String(a.id || '');
+      var vals = n >= 2 ? sh.getRange(2, 1, n - 1, 4).getValues() : [];
+      for (var i = 0; i < vals.length; i++) {
+        if (vals[i][0] !== id || !id) continue;
+        if (vals[i][3]) throw new Error('這個分享網址已經停用');
+        if (Number(vals[i][2]) < Date.now()) throw new Error('這個分享網址已經過期');
+        var t = albumIndex_().trips.filter(function (x) { return x.folder === vals[i][1]; })[0];
+        if (!t) throw new Error('相簿已經不存在');
+        var out = albumOut_(albumManifest_(t.folder), false, false);
+        out.exp = Number(vals[i][2]);
+        return out;
+      }
+      cache.put('share_bad', String(bad + 1), 3600);
+      throw new Error('分享網址不對');
+    },
+
     'stats': function (a, who) {
       need_(who, 'owner');
       var t = readDocs_(), byKind = {};
@@ -997,7 +1154,7 @@ var HUB_EXPORT = (function () {
     handle: function (req) {
       var fn = API[req.api];
       if (!fn) throw new Error('沒有這個接口：' + req.api);
-      if (req.api === 'invite.redeem' || req.api === 'admin.unlock') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
+      if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
       return fn(req.args || {}, auth_(req.token));
     },
     _api: API, // 測試用
