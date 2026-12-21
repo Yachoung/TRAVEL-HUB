@@ -327,13 +327,20 @@ def analyze(photos: list[Photo], matcher: Matcher, cfg, log) -> None:
             class_rule[cls] = top
 
     def per_photo(c, why):
-        if c.ref_time:
+        """矛盾或推估的批：逐張看自己的證據。①自己的投票一致 → 用它；②清楚的同場景手機照片 → 用那張的時間；③都沒有 → 需確認。
+        （同一批 App 副本可能有的上傳時勾了「+1 小時」、有的沒勾，所以只能逐張判斷。）"""
+        own = Counter(v[0] for v in c.votes)
+        if own and len(own) == 1 and not why.startswith("這批時間本來"):
+            sh = next(iter(own))
+            c.shift = sh
+            c.how = f"{why}；這張自己的證據：{c.votes[0][1]}"
+        elif c.ref_time:
             r, sc = c.ref_time
             c.shift = round((r.local - c.local).total_seconds() / 60)
             c.how = f"{why}；改用同場景 {r.path.name}（{sc} 點）的時間"
         else:
             c.shift = None
-            c.how = f"⚠ {why}，又沒有清楚的同場景手機照片，請人工確認"
+            c.how = f"⚠ {why}，這張沒有自己的證據，請人工確認"
 
     for g, members in groups.items():
         cnt, est = first[g]
@@ -347,7 +354,8 @@ def analyze(photos: list[Photo], matcher: Matcher, cfg, log) -> None:
         if cnt:
             (top, n), total = cnt.most_common(1)[0], sum(cnt.values())
             share = n / total
-            if share >= 0.7 or (share >= 0.6 and class_rule.get(cls) == top):
+            # ±120 分不是時鐘問題（是原本時間就是推估的），只能用在有自己證據的那張，不能整批套用
+            if abs(top) <= 60 and (share >= 0.7 or (share >= 0.6 and class_rule.get(cls) == top)):
                 for c in members:
                     c.shift = top
                     mine = [v for v in c.votes if v[0] == top]
