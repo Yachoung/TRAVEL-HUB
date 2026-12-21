@@ -91,10 +91,11 @@ def _day_date(folder: str, trip) -> str | None:
     return None
 
 
-def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool, log) -> dict:
+def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool, log, state_dir: Path = None) -> dict:
     lib = out_root / trip.folder
     out_trip = display_root / trip.folder
-    cache_file = display_root / ".gps_cache.json"
+    # 快取放 state，不放 display（display 整個會被 Cloud Sync 上傳到 Drive）
+    cache_file = (state_dir or display_root) / "display_cache.json"
     try:
         meta_cache = json.loads(cache_file.read_text(encoding="utf-8"))
     except Exception:
@@ -179,6 +180,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
         tmp = out_trip / ".manifest.json.part"
         tmp.write_text(json.dumps(manifest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
         os.replace(tmp, out_trip / "manifest.json")
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(meta_cache, ensure_ascii=False), encoding="utf-8")
     n_photo = sum(1 for e in photos if e["kind"] == "photo")
     return {"trip": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
@@ -198,7 +200,8 @@ def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]
             continue
         if not (out_root / trip.folder).is_dir():
             continue
-        r = build_trip(trip, out_root, display_root, ps, cfg, execute, log)
+        r = build_trip(trip, out_root, display_root, ps, cfg, execute, log,
+                       Path(cfg_all.get("state_dir", base / "state")))
         log.info("展示版「%s」：照片 %d 張（新做 %d、沿用 %d、刪除舊的 %d、失敗 %d），影片 %d 個",
                  trip.name, r["photos"], r["made"], r["skipped"], r["removed"], r["errors"], r["videos"])
         results.append(r)
