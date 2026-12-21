@@ -36,6 +36,7 @@ DEFAULTS = {
     "tolerance_min": 20,      # 時間差離 0／±60 多少分以內才算數
     "group_gap_min": 45,      # 相機照片間隔多久算另一組
     "neighbor_num": 2,        # 編號緊鄰的範圍
+    "neighbor_tolerance_min": 10,  # 編號緊鄰的兩張應該幾乎同時拍：時間差離 0／±60 超過 10 分就不算數（12/9 實測 +76 分被誤算成 +60）
     "analyze_px": 640,
     "same_photo_inliers": 600,  # 點數太多＝同一張照片的副本（修圖版、下載版），不能當證據
     "camera_aspect": 1.5,     # 沒有 EXIF 時，長寬比 3:2 推測是單眼
@@ -216,7 +217,7 @@ def analyze(photos: list[Photo], matcher: Matcher, cfg, log) -> None:
             c = min(near, key=lambda c: abs(c.num - a.num))
             a_shift = Counter(v[0] for v in a.votes).most_common(1)[0][0] if a.votes else 0
             delta = (a.local + dt.timedelta(minutes=a_shift) - c.local).total_seconds() / 60
-            sh = _snap(delta, cfg["tolerance_min"])
+            sh = _snap(delta, cfg["neighbor_tolerance_min"])
             if sh is not None:
                 c.votes.append((sh, f"編號緊鄰的 {a.path.name}（有 EXIF）時間差 {delta:+.0f} 分"))
     # 3. 分組投票
