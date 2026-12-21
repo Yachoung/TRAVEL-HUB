@@ -5,6 +5,7 @@
       "match": {"make": "FUJIFILM", "model": "X-T5"},
       "label": "X-T5",
       "clock_tz": "Asia/Taipei",
+      "check_clock": true,
       "note": "相機時鐘是台灣時間（在日本慢 1 小時）。EXIF 有 +08:00 時依時區換算；EXIF 沒時區時當台灣時間。相機改成當地時間後，把 clock_tz 刪掉。"
     },
     {"match": {"make": "Apple"}, "label": "iPhone"}

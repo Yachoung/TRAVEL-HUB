@@ -22,6 +22,7 @@ photo/收件夾/粗勇/IMG_5547.jpg
 |---|---|
 | `photo_sorter.py` | 主程式 |
 | `cull.py` | 連拍篩選（人臉、閉眼、清晰度、相似度） |
+| `clock_check.py` | 相機時鐘檢查（用同場景的手機照片校正單眼時間） |
 | `trips.json` | 旅程設定：資料夾名稱、起訖日期、時區、每天資料夾名稱、相機時鐘 |
 | `config.json` | NAS 路徑（只在第一次安裝時下載，之後更新不會覆蓋） |
 | `run.sh` | 任務排程呼叫的指令（第一次會自動建立 Python 環境） |
@@ -137,6 +138,25 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 - 每張約 1 秒（NAS CPU），分析過的會記住，之後每晚只分析新照片。
 - **建議開快照當保險**：套件中心裝「Snapshot Replication」→ 快照 → 選共用資料夾 `photo` →「設定」→ 啟用排程快照（每天、保留 14 天）。萬一刪錯，可以從快照救回。
 
+## 相機時鐘檢查（v2.4）
+
+單眼（X-T5）的時鐘有時是台灣時間、有時已改日本時間；App 上傳的檔名有的加了 +1 小時、有的沒加。
+這個檢查拿**同一個場景、前後 2.5 小時內的手機照片**（iPhone 的 EXIF 有正確時區）跟單眼照片比對畫面，
+算出時間差：接近 0 分＝對、接近 +60＝少 1 小時、接近 −60＝多 1 小時。沒 EXIF 的單眼照片（App 壓縮版）用編號緊鄰、
+有 EXIF 的那張判斷。時間連續的一批照片一起投票決定。
+
+只檢查**已歸檔**的旅程資料夾，不碰收件夾。建兩個任務（使用者 root，**都取消勾選「已啟用」**，要用時按「執行」）：
+
+| 任務名稱 | 指令碼 | 做什麼 |
+|---|---|---|
+| `Photo clock check` | `bash /volume1/docker/photo-sorter/run.sh --clock` | 試跑：只產生報告 `logs/時鐘檢查_最新.txt` |
+| `Photo clock fix` | `bash /volume1/docker/photo-sorter/run.sh --clock --execute` | 照報告改檔名（`_edit` 一起改、跨天會搬資料夾） |
+
+- 先跑 check、看報告，沒問題才跑 fix。改過的紀錄在 `state/clock_fixes.json`。
+- 報告裡「無法判斷」＝那批照片附近沒有同場景的手機照片，不會動它；「需確認」＝證據互相矛盾，請截圖給 Claude。
+- 修好之後再跑一次 check，應該全部「正確」。
+- 只檢查 `trips.json` 裡標 `"check_clock": true` 的相機。每張約 0.2 秒，比對結果記在 `state/clock_cache.json`。
+
 ## 新增一趟旅程
 
 在 `trips.json` 的 `trips` 裡加一段（或請 Claude 改好推上 GitHub，再按「照片整理-安裝更新」的執行）：
@@ -171,6 +191,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 ```
 python3 tests/test_basic.py                         # 時區、X-T5、Orientation、複製驗證
 python3 tests/test_cull.py                          # 連拍分組與取捨
+python3 tests/test_clock.py                         # 相機時鐘檢查（模擬：正確／多 1 小時／少 1 小時）
 python3 tests/make_sandbox.py <照片資料夾> <沙盒>     # 建一個模擬 NAS 結構
 ```
 

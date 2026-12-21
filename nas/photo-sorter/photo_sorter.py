@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -88,6 +88,7 @@ class Camera:
     label: str = ""
     clock_tz: str = ""
     shift_minutes: int = 0
+    check_clock: bool = False     # 時鐘檢查（clock_check.py）要不要檢查這台相機
     note: str = ""
 
     def matches(self, make: str, model: str) -> bool:
@@ -123,7 +124,7 @@ def load_trips(path: Path):
         m = c.get("match", {})
         cams.append(Camera(make=m.get("make", ""), model=m.get("model", ""), label=c.get("label", ""),
                            clock_tz=c.get("clock_tz", ""), shift_minutes=int(c.get("shift_minutes", 0)),
-                           note=c.get("note", "")))
+                           check_clock=bool(c.get("check_clock", False)), note=c.get("note", "")))
     trips = []
     for t in data.get("trips", []):
         trip = Trip(id=t["id"], name=t.get("name", t["id"]), folder=t["folder"],
@@ -903,6 +904,8 @@ def main(argv=None) -> int:
     ap.add_argument("--check", action="store_true", help="只檢查路徑與設定")
     ap.add_argument("--limit", type=int, default=0, help="這次最多處理幾個檔案（0＝不限）")
     ap.add_argument("--no-cull", action="store_true", help="這次不做連拍篩選")
+    ap.add_argument("--clock", action="store_true",
+                    help="只做相機時鐘檢查（用同場景的手機照片比對已歸檔的單眼照片）；加 --execute 才改檔名")
     args = ap.parse_args(argv)
     execute = args.execute or os.environ.get("SORTER_MODE", "").lower() == "execute"
 
@@ -928,6 +931,23 @@ def main(argv=None) -> int:
     except OSError:
         log.error("上一次的整理還在跑，這次跳過。")
         return 2
+
+    if args.clock:
+        import clock_check
+        log.info("相機時鐘檢查（%s）v%s", mode, VERSION)
+        crow = clock_check.run_clock_check(cfg, base, sys.modules[__name__], execute, log)
+        text = f"相機時鐘檢查（{mode}）{stamp}\n" + ("" if execute else "這是試跑，沒有改任何檔名。確認沒問題後執行「Photo clock fix」。\n") \
+            + clock_check.format_report(crow)
+        out = log_dir / f"時鐘檢查_{stamp}_{mode}.txt"
+        out.write_text(text, encoding="utf-8")
+        (log_dir / "時鐘檢查_最新.txt").write_text(text, encoding="utf-8")
+        with open(log_dir / f"時鐘檢查_{stamp}_{mode}.csv", "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, fieldnames=["status", "trip", "folder", "file", "kind", "now", "shift", "new", "new_file", "how"],
+                               extrasaction="ignore")
+            w.writeheader()
+            w.writerows(crow)
+        print(text)
+        return 0
 
     log.info("開始（%s）v%s  收件夾=%s", mode, VERSION, cfg["inbox"])
     rows, planned_map, day_folders = run(cfg, base, execute, args.limit)
