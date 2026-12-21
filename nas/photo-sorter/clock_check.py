@@ -137,6 +137,7 @@ class Matcher:
         if p not in self.feat:
             from PIL import Image, ImageOps
             with Image.open(p) as im:
+                im.draft("RGB", (self.px, self.px))   # JPEG 直接用 1/2～1/8 解碼，4000 萬像素的單眼照片快很多
                 im = ImageOps.exif_transpose(im).convert("L")
                 im.thumbnail((self.px, self.px))
                 arr = np.asarray(im)
@@ -199,9 +200,11 @@ def analyze(photos: list[Photo], matcher: Matcher, cfg, log) -> None:
             sh = _snap(delta, cfg["tolerance_min"])
             if sh is not None:
                 c.votes.append((sh, f"跟 {best[1].path.name} 同場景（{best[0]} 點），時間差 {delta:+.0f} 分"))
+        if i % 10 == 9 or i == len(cams) - 1:
+            log.info("時鐘檢查：已比對 %d/%d 張相機照片", i + 1, len(cams))
         if i % 50 == 49:
             matcher.forget_before({x.path for x in cams[i + 1:i + 60]} | {r.path for r in refs if abs(r.local - c.local) <= win})
-            log.info("時鐘檢查：已比對 %d/%d 張相機照片", i + 1, len(cams))
+            matcher.save()
     # 2. 沒 EXIF 的相機照片：只拿「編號緊鄰」（±2）的那一張跟有 EXIF 的比，其他張靠分組跟著決定
     #    （編號離越遠，真實拍攝間隔越不確定，時間差就不能當證據）
     noexif = [c for c in cams if not c.has_exif and c.num is not None]
@@ -271,6 +274,7 @@ def run_clock_check(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[d
         fixes = []
     rows = []
     for trip in trips:
+        log.info("時鐘檢查「%s」：讀取照片資料中…", trip.name)
         photos = collect(trip, out_root, cams, ps, cfg)
         n_cam = sum(p.kind == "cam" for p in photos)
         n_ref = sum(p.kind == "ref" for p in photos)

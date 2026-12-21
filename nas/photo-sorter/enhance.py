@@ -30,8 +30,8 @@ import cv2
 import numpy as np
 
 DEFAULTS = {
-    "face_target": 66.0,      # 臉部 L*（0–100）目標
-    "face_dark": 58.0,        # 低於這個才提亮
+    "face_target": 62.0,      # 臉部 L*（0–100）目標
+    "face_dark": 55.0,        # 低於這個才提亮
     "dark_median": 85,        # 沒有臉時，中位數（0–255）低於這個才提亮
     "hi_frac": 0.005,         # 過曝比例門檻
     "skin_yellow": 62.0,      # 膚色色相角上限（度）
@@ -39,6 +39,8 @@ DEFAULTS = {
     "cast": 4.0,              # 灰色像素平均 a*/b* 偏離門檻
     "hdr_max": 1.0,
     "quality": 92,
+    "vivid_chroma": 22.0,     # 中間調平均彩度低於這個（陰天、雨天常見）才加鮮豔度
+    "face_chroma": 20.0,      # 膚色彩度低於這個＝氣色差、慘白，補一點紅潤
 }
 
 
@@ -89,7 +91,7 @@ def skin_mask(shape, faces, feather=True) -> np.ndarray:
     return m.astype(np.float32) / 255
 
 
-def measure(img_bgr, model, faces=None) -> dict:
+def measure(img_bgr, model, faces=None, skin=None) -> dict:
     sm, s = _small(img_bgr)
     lab = cv2.cvtColor(sm, cv2.COLOR_BGR2LAB)
     L = lab[..., 0]
@@ -101,6 +103,8 @@ def measure(img_bgr, model, faces=None) -> dict:
         "p2": float(np.percentile(L, 2)), "p50": float(np.median(L)), "p98": float(np.percentile(L, 98)),
         "colorful": float((chroma > 35).mean()),
     }
+    mid = (L > 30) & (L < 230)
+    m["chroma_mean"] = float(chroma[mid].mean()) if mid.any() else 0.0
     m["night"] = m["p50"] < 70 or (m["colorful"] > 0.35 and m["p50"] < 110)
     m["colored_light"] = m["colorful"] > 0.35
     gray = (chroma < 12) & (L > 60) & (L < 220)
@@ -115,13 +119,15 @@ def measure(img_bgr, model, faces=None) -> dict:
     if faces:
         fm = skin_mask(sm.shape, faces, feather=False) > 0.5
         # 只取像膚色的像素（排除眼鏡、頭髮、嘴巴）
-        sk = fm & (L > 40) & (chroma > 5) & (chroma < 45)
+        sk = fm & (L > 40) & (chroma > 5) & (chroma < 45) if skin is None else skin   # 修完再量時用同一批像素
+        m["_skin"] = sk
         if sk.sum() > 50:
             Lf = L[sk].astype(np.float32) * 100 / 255
             m["face_L"] = float(np.median(Lf))
             m["face_a"] = float(np.median(a[sk]))
             m["face_b"] = float(np.median(b[sk]))
             m["face_h"] = math.degrees(math.atan2(m["face_b"], m["face_a"]))
+            m["face_c"] = math.hypot(m["face_a"], m["face_b"])
             m["bg_p90"] = float(np.percentile(L[~fm], 90)) * 100 / 255
             # 膚色色相離正常範圍太遠（< 15° 或 > 85°）＝彩色燈光（teamLab、霓虹），不是膚色問題
             if not 15 <= m["face_h"] <= 85:
@@ -152,6 +158,10 @@ def plan(m: dict, cfg: dict) -> list:
             acts.append(("膚色去黃", clamp((h - 55) / 20), f"膚色色相 {h:.0f}°（偏黃）"))
         elif h < cfg["skin_red"]:
             acts.append(("膚色去紅", clamp((45 - h) / 20), f"膚色色相 {h:.0f}°（偏紅）"))
+    if has_face and m["faces"] and not m["night"] and m["face_c"] < cfg["face_chroma"]:
+        acts.append(("氣色", clamp((cfg["face_chroma"] + 4 - m["face_c"]) / 10), f"膚色彩度 {m['face_c']:.0f}（偏白、氣色差）"))
+    if not m["night"] and not m.get("colored_light") and m["chroma_mean"] < cfg["vivid_chroma"]:
+        acts.append(("鮮豔度", clamp((cfg["vivid_chroma"] + 6 - m["chroma_mean"]) / 14), f"整體彩度 {m['chroma_mean']:.0f}（偏灰）"))
     if not m["night"] and not m.get("colored_light") and m["gray_frac"] > 0.04 and m["colorful"] < 0.3:
         dev = math.hypot(m["cast_a"], m["cast_b"])
         if dev > cfg["cast"]:
@@ -211,6 +221,9 @@ def apply(img_bgr, m: dict, acts: list, model, cfg: dict) -> np.ndarray:
         high = np.clip((base - 0.75) / 0.25, 0, 1)
         Lf = Lf + s * cfg["hdr_max"] * 0.40 * shadow * (1 - Lf) - s * cfg["hdr_max"] * 0.18 * high * Lf
         L = np.clip(Lf * 255 + 0.5, 0, 255).astype(np.uint8)
+        # 暗部提亮後畫面會變平，補一點中間調對比（輕微 S 曲線）
+        k = 0.22 * s
+        L = cv2.LUT(L, _lut(lambda x: x + k * (x - 0.5) * (1 - np.abs(2 * x - 1)) * np.clip((x - 0.15) / 0.2, 0, 1)))  # 暗部不加對比，避免變死黑
     # 3. 高光肩部：0.82 以上壓縮
     if "高光壓回" in names:
         s = names["高光壓回"]
@@ -233,11 +246,27 @@ def apply(img_bgr, m: dict, acts: list, model, cfg: dict) -> np.ndarray:
         w = fmask * _skin_like(A, B, m)
         Af += da * w
         Bf += db * w
+    # 7. 氣色：膚色像素往「紅潤」補一點（a* 加、b* 微加），彩度最多加 5
+    if "氣色" in names and fmask is not None:
+        s = names["氣色"]
+        w = fmask * _skin_like(A, B, m)
+        Af += 3.5 * s * w
+        Bf += 1.5 * s * w
+    # 8. 鮮豔度（vibrance）：原本越不鮮豔的顏色加越多，已經很鮮豔的（紅葉、燈籠）幾乎不動；膚色只加一半
+    if "鮮豔度" in names:
+        s = names["鮮豔度"]
+        a, b = Af - 128, Bf - 128
+        c = np.hypot(a, b)
+        gain = 1 + 0.35 * s * np.clip(1 - c / 50, 0, 1)
+        if fmask is not None:
+            gain = 1 + (gain - 1) * (1 - 0.5 * fmask * _skin_like(A, B, m))
+        Af, Bf = 128 + a * gain, 128 + b * gain
     # 6. 整體色偏：修一半
     if "色偏" in names:
         s = names["色偏"]
-        Af -= m["cast_a"] * 0.5 * s
-        Bf -= m["cast_b"] * 0.5 * s
+        keep = 1 - fmask * _skin_like(A, B, m) if fmask is not None else 1   # 去色偏不動膚色（不然臉會變淡）
+        Af -= m["cast_a"] * 0.5 * s * keep
+        Bf -= m["cast_b"] * 0.5 * s * keep
     lab = cv2.merge([L, np.clip(Af, 0, 255).astype(np.uint8), np.clip(Bf, 0, 255).astype(np.uint8)])
     return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
 
@@ -249,8 +278,10 @@ def judge(before: dict, after: dict, acts: list, cfg: dict) -> Optional[str]:
     if "face_L" in before and "face_L" in after:
         if abs(after["face_L"] - cfg["face_target"]) > abs(before["face_L"] - cfg["face_target"]) + 2:
             return "臉部亮度離目標更遠"
-        if after["face_L"] > 82:
+        if after["face_L"] > 80:
             return "臉太白"
+        if after.get("face_c", 99) < before.get("face_c", 0) - 2:
+            return "臉色變淡"
     if after["lo"] > before["lo"] + 0.01:
         return "死黑變多"
     if abs(after["p50"] - before["p50"]) > 45:
@@ -269,7 +300,7 @@ def enhance(img_bgr, model, cfg: Optional[dict] = None) -> tuple[Optional[np.nda
         rep.verdict = "不用修"
         return None, rep
     out = apply(img_bgr, m, acts, model, cfg)
-    m2 = measure(out, model, faces=m["_faces_small"])
+    m2 = measure(out, model, faces=m["_faces_small"], skin=m.get("_skin"))
     rep.after = {k: v for k, v in m2.items() if not k.startswith("_")}
     bad = judge(m, m2, acts, cfg)
     if bad:
