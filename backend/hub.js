@@ -355,6 +355,52 @@ var HUB_EXPORT = (function () {
     return localizeJa_(out, key);
   }
 
+  /* ---------- 景點特色（這裡要做什麼） ---------- */
+  var GUIDE_PROMPT = ['下面是幾個景點的維基百科原文。請幫要去玩的台灣旅客，整理每個景點「到現場可以做什麼、看什麼」。只回 JSON：',
+    '{"places":[{"i":0,"one":"一句話特色，20 字內","do":[{"t":"看｜玩｜走｜買｜吃","x":"到現場可以做的一件具體的事，繁體中文台灣用語，12～24 字","min":建議分鐘數,"q":"原文裡支持這件事的一小段，一字不改照抄，10～40 字"}]}]}',
+    '規則：1. 每個景點 2～5 條，挑最有特色、現在到現場還看得到或做得到的。已經拆除、搬走、停辦、只有特定日期才有的不要。',
+    '2. 只用原文寫到的內容，不要用自己知道的補充。原文不夠就少寫，寧可空白。',
+    '3. q 一定要跟原文一模一樣，會用程式比對，對不上就會被丟掉。',
+    '4. 不要寫票價、營業時間、交通、電話、建築結構數字。x 要具體，例如「看天守三重櫓和石垣」，不要寫「感受歷史氣氛」這種空話。'].join('\n');
+  function getJson_(url) { var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)' } }); try { return r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : {}; } catch (e) { return {}; } }
+  /** 每個景點找維基百科條目：有 Wikidata 編號直接對；沒有就用名稱找，名稱要很像、而且離座標 3 公里內才算同一個 */
+  function wikiTexts_(list) {
+    var ids = list.map(function (x) { return x.wd; }).filter(Boolean), link = {};
+    if (ids.length) { var e = getJson_('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=sitelinks&sitefilter=jawiki%7Czhwiki&ids=' + ids.join('%7C')).entities || {}; ids.forEach(function (q) { link[q] = (e[q] || {}).sitelinks || {}; }); }
+    list.forEach(function (x) {
+      var L = link[x.wd] || {}, t = [];
+      ['ja', 'zh'].forEach(function (lg) {
+        var api = 'https://' + lg + '.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&', title = (L[lg + 'wiki'] || {}).title;
+        if (!title && !x.wd) {
+          var nm = lg === 'ja' ? (x.ja || x.name) : x.name;
+          var ps = ((getJson_(api + 'prop=coordinates&generator=search&gsrlimit=5&gsrsearch=' + encodeURIComponent(nm)).query || {}).pages) || [];
+          var hit = ps.sort(function (p, q) { return p.index - q.index; }).filter(function (p) { var c = (p.coordinates || [])[0]; return sim_(p.title, nm) >= 0.9 && c && x.lat != null && km2_(c.lat, c.lon, Number(x.lat), Number(x.lng)) < 3; })[0];
+          title = hit && hit.title;
+        }
+        if (!title) return;
+        var p = (((getJson_(api + 'prop=extracts&explaintext=1&redirects=1&titles=' + encodeURIComponent(title)).query || {}).pages) || [])[0];
+        if (!p || !p.extract) return;
+        var tx = p.extract.replace(/\n==+ *(脚注|注釈|出典|参考文献|関連項目|外部リンク|關聯條目|參考文獻|參考資料|外部連結|参见|參見|注释)[\s\S]*$/, '');
+        t.push(tx.slice(0, lg === 'ja' ? 6000 : 2500));
+        (x.src = x.src || []).push({ name: '維基百科' + (lg === 'ja' ? '（日文）' : ''), url: 'https://' + lg + '.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')) });
+      });
+      x.text = t.join('\n');
+    });
+  }
+  function km2_(a, b, c, d) { var r = Math.PI / 180, y = Math.pow(Math.sin((c - a) * r / 2), 2) + Math.cos(a * r) * Math.cos(c * r) * Math.pow(Math.sin((d - b) * r / 2), 2); return 12742 * Math.asin(Math.sqrt(y)); }
+  var sq_ = function (x) { return String(x || '').replace(/[\s\u3000「」『』、。，,.()（）]/g, ''); };
+  /** AI 的答案逐條檢查：原文要真的有、不能有會變的資料、不重複 */
+  function guideOf_(x) {
+    var body = sq_(x.text), p = x.ans || {}, seen = {};
+    var list = (p.do || []).filter(function (d) {
+      var q = sq_(d.q), t = String(d.x || '').trim();
+      if (q.length < 6 || body.indexOf(q) < 0 || t.length < 4 || t.length > 40 || seen[t]) return false;
+      if (/[0-9０-９,]+ *(日圓|円|元)|\d{1,2}:\d{2}|營業|票價|門票|公休|免費/.test(t)) return false;
+      return (seen[t] = true);
+    }).slice(0, 5).map(function (d) { var m = Math.round(Number(d.min) / 5) * 5; return { t: ['看', '玩', '走', '買', '吃'].indexOf(d.t) >= 0 ? d.t : '看', x: String(d.x).trim(), min: m >= 5 && m <= 120 ? m : 15 }; });
+    return { do: list, one: list.length ? String(p.one || '').slice(0, 30) : '', src: list.length ? x.src || [] : [], at: Date.now() };
+  }
+
   /* ---------- 地點正確性（規則書 R-A1、R-A2） ---------- */
   var REGION_TYPES = ['locality', 'sublocality', 'neighborhood', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'country', 'postal_code', 'route', 'political', 'colloquial_area', 'intersection'];
   var VARIANT = { '與': 'と', '和': 'と', '寶': '宝', '國': '国', '圓': '円', '澤': '沢', '滿': '満', '灣': '湾', '壽': '寿', '鹽': '塩', '廣': '広', '關': '関', '驛': '駅', '櫻': '桜', '藏': '蔵', '龍': '竜', '瀧': '滝', '館': '舘', '緣': '縁', '佛': '仏', '傳': '伝', '樂': '楽', '點': '店', '當': '当', '學': '学', '會': '会', '縣': '県', '區': '区', '條': '条', '齋': '斎', '濱': '浜', '邊': '辺', '嶽': '岳', '德': '徳', '黑': '黒', '靜': '静', '鐵': '鉄', '燒': '焼', '壹': '一', '榮': '栄', '豐': '豊', '巖': '巌', '號': '号', '芳': '芳' };
@@ -531,7 +577,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 30 }; },
+    'ping': function () { return { pong: true, version: 31 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -805,6 +851,53 @@ var HUB_EXPORT = (function () {
       var list = (j.places || []).map(slimPlace_).filter(function (p) { return p.status !== 'CLOSED_PERMANENTLY'; });
       list.sort(function (x, y) { return (y.rating || 0) * Math.log(1 + y.count) - (x.rating || 0) * Math.log(1 + x.count); });
       return { places: list };
+    },
+
+    /** 附近的點心、咖啡、小吃、購物（補滿一天用）。只回當下查到的，評分不長期存 */
+    'places.around': function (a, who) {
+      need_(who, 'viewer');
+      var lat = Number(a.lat), lng = Number(a.lng), rad = Math.min(2000, Number(a.radius) || 700);
+      if (!isFinite(lat) || !isFinite(lng)) throw new Error('沒有位置');
+      var cache = CacheService.getScriptCache(), ck = 'ar1_' + [lat.toFixed(3), lng.toFixed(3), rad].join('_'), hit = cache.get(ck);
+      if (hit) return JSON.parse(hit);
+      var G = { eat: ['cafe', 'coffee_shop', 'tea_house', 'bakery', 'dessert_shop', 'ice_cream_shop', 'confectionery', 'candy_store'], shop: ['gift_shop', 'market', 'shopping_mall', 'department_store', 'book_store', 'home_goods_store', 'clothing_store'] }, out = { eat: [], shop: [] };
+      Object.keys(G).forEach(function (k) {
+        use_('g.nearby');
+        var j = gplaces_('places:searchNearby', { includedPrimaryTypes: G[k], maxResultCount: 20, rankPreference: 'POPULARITY', languageCode: 'zh-TW',
+          locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: rad } } },
+          'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.primaryTypeDisplayName,places.location,places.businessStatus,places.regularOpeningHours,places.googleMapsUri');
+        out[k] = (j.places || []).map(function (x) { var p = slimPlace_(x); return { gid: p.gid, name: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', lat: p.lat, lng: p.lng, periods: p.periods, status: p.status, maps: p.maps }; })
+          .filter(function (p) { return !/^CLOSED/.test(p.status) && p.lat != null && (p.rating || 0) >= 3.6 && p.count >= 20; });
+      });
+      try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+      return out;
+    },
+
+    /** 景點特色：維基百科原文 → AI 整理成「這裡要做什麼」。每一條都要附原文，原文裡找不到就丟掉；不寫票價、時間。
+     *  items: [{id, name, ja, wd}]，一次最多 6 個。整理過的存在 guides 工作表，下次直接用 */
+    'places.guide': function (a, who) {
+      need_(who, 'editor');
+      var items = (a.items || []).slice(0, 6), out = {}, need = [];
+      var sh = sheet_('guides'); if (!sh) { sh = ss_().insertSheet('guides'); sh.appendRow(['key', 'name', 'json', 'at']); }
+      var rows = sh.getDataRange().getValues(), at = {}; for (var i = 1; i < rows.length; i++) at[rows[i][0]] = i;
+      items.forEach(function (x) {
+        x.key = x.wd || 'n:' + norm_(x.ja || x.name); var r = at[x.key];
+        if (r && !a.fresh) { var g = JSON.parse(rows[r][2]); if (g.do.length || Date.now() - g.at < 30 * 864e5) { out[x.id] = g; return; } }
+        need.push(x);
+      });
+      if (need.length) wikiTexts_(need);
+      var ask = need.filter(function (x) { return x.text && x.text.length > 150; });
+      if (ask.length) {
+        use_('ai');
+        var ans = gemini_([{ text: GUIDE_PROMPT + '\n\n' + ask.map(function (x, k) { return '### ' + k + '：' + (x.ja || x.name) + '\n' + x.text; }).join('\n\n') }], { fast: false }).data;
+        ask.forEach(function (x, k) { x.ans = ((ans.places || []).filter(function (p) { return Number(p.i) === k; })[0]) || {}; });
+      }
+      need.forEach(function (x) {
+        var g = guideOf_(x); out[x.id] = g;
+        var row = [x.key, x.ja || x.name, JSON.stringify(g), g.at], r = at[x.key];
+        if (r) sh.getRange(r + 1, 1, 1, 4).setValues([row]); else sh.appendRow(row);
+      });
+      return { guides: out };
     },
 
     /* ---------- 機票：確認價格、找賣家（SerpApi，每天最多 20 次） ---------- */

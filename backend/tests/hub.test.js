@@ -96,3 +96,29 @@ test('匯入行程檔：只有擁有者可以，已經有的不覆蓋', () => {
   A.throws(() => f.call('trip.import', { name: 'a.json' }, 'ED'), /權限/); A.equal(f.call('trip.import', { name: 'a.json' }).saved, 1); A.equal(f.docs('stop').find((d) => d.id === id('stp', 1)).data.name, '圖書館');
   A.equal(f.call('trip.import', { name: 'a.json' }).saved, 0); A.throws(() => f.call('trip.import', { name: 'x' }), /找不到/);
 });
+
+const G_TEXT = '金刀比羅宮は香川県琴平町にある神社。' + '参道の石段は本宮まで785段あり、奥社まで登ると1368段になる。桜馬場は春に桜のトンネルとなる名所である。'.repeat(3) + '\n== 脚注 ==\n秘密の脚注';
+const guideFetch = (ai, seen) => (u, o) => ({ getResponseCode: () => 200, getContentText: () => { seen.push(u + ' ' + ((o && o.payload) || '')); return JSON.stringify(
+  /generativelanguage/.test(u) ? { candidates: [{ content: { parts: [{ text: JSON.stringify(ai) }] } }] }
+    : /wbgetentities/.test(u) ? { entities: { Q1: { sitelinks: { jawiki: { title: '金刀比羅宮' } } } } }
+      : /gsrsearch/.test(u) ? { query: { pages: [{ index: 1, title: '遠い神社', coordinates: [{ lat: 43, lon: 141 }] }] } }
+        : { query: { pages: [{ title: '金刀比羅宮', extract: G_TEXT }] } }); } });
+const withSheets = (f) => { f.sheets.guides = { rows: [['key', 'name', 'json', 'at']] }; const s = f.sheets.guides; s.getDataRange = () => ({ getValues: () => s.rows }); s.appendRow = (x) => s.rows.push(x); s.getRange = (r) => ({ setValues: (v) => { s.rows[r - 1] = v[0]; } }); return f; };
+test('景點特色：原文找不到的、有價錢的都丟掉；存起來下次不再問 AI', () => {
+  const seen = [], f = withSheets(fake({ fetch: guideFetch({ places: [{ i: 0, one: '海神總本宮', do: [
+    { t: '走', x: '沿石階走到本宮，共 785 階', min: 62, q: '参道の石段は本宮まで785段あり' }, { t: '看', x: '春天走進櫻馬場的櫻花隧道', min: 20, q: '桜馬場は春に桜のトンネル' },
+    { t: '吃', x: '吃參道的名產霜淇淋', min: 10, q: 'ソフトクリームが有名である' }, { t: '看', x: '門票 500 日圓的寶物館', min: 10, q: '参道の石段は本宮まで785段' }] }] }, seen) }));
+  const g = f.call('places.guide', { items: [{ id: 'a', name: '金刀比羅宮', wd: 'Q1' }] }).guides.a;
+  A.deepEqual(g.do.map((d) => d.x), ['沿石階走到本宮，共 785 階', '春天走進櫻馬場的櫻花隧道']); A.equal(g.do[0].min, 60); A.match(g.src[0].url, /ja\.wikipedia/);
+  A.ok(!seen.some((s) => /秘密の脚注/.test(s))); const n = seen.length; f.call('places.guide', { items: [{ id: 'b', name: '別名', wd: 'Q1' }] }); A.equal(seen.length, n);
+  A.throws(() => { f.sheets.tokens.rows.push(['VW', 'x', 'viewer', '', '']); f.call('places.guide', { items: [] }, 'VW'); }, /權限/);
+});
+test('景點特色：同名但離很遠的條目不用', () => {
+  const seen = [], f = withSheets(fake({ fetch: guideFetch({ places: [] }, seen) })), g = f.call('places.guide', { items: [{ id: 'a', name: '遠い神社', lat: 34, lng: 133 }] }).guides.a;
+  A.deepEqual(g.do, []); A.ok(!seen.some((s) => /generativelanguage/.test(s)));
+});
+test('附近點心和購物：歇業、評分低、評論少的不要', () => {
+  const P = (id, r, c, s) => ({ id, displayName: { text: id }, rating: r, userRatingCount: c, businessStatus: s, location: { latitude: 34, longitude: 133 }, primaryType: 'cafe' });
+  const f = fake({ fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ places: [P('好', 4.3, 200, 'OPERATIONAL'), P('歇', 4.8, 900, 'CLOSED_PERMANENTLY'), P('低', 3.1, 900, 'OPERATIONAL'), P('少', 5, 3, 'OPERATIONAL')] }) }) });
+  const r = f.call('places.around', { lat: 34, lng: 133 }); A.deepEqual(r.eat.map((p) => p.gid), ['好']); A.equal(r.shop.length, 1); A.throws(() => f.call('places.around', {}), /沒有位置/);
+});
