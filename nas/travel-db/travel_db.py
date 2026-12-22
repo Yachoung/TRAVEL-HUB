@@ -9,7 +9,7 @@
 """
 import argparse, datetime, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 UA = f"TravelHubBot/{VERSION} (https://github.com/Yachoung/TRAVEL-HUB; personal family use) python-urllib"
 MAX_BYTES = 500 * 1024 * 1024          # 單次最多 500 MB
 TW_URL = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip"
@@ -32,7 +32,7 @@ def today():
     return datetime.date.today().isoformat()
 
 
-def fetch(url, params=None, accept="*/*", limit=MAX_BYTES, tries=3, opener=urllib.request.urlopen, sleep=time.sleep):
+def fetch(url, params=None, accept="*/*", limit=MAX_BYTES, tries=3, wait=10, opener=urllib.request.urlopen, sleep=time.sleep):
     """下載。被要求放慢（429/503）就照對方說的時間等，最多等 2 分鐘。"""
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -47,8 +47,8 @@ def fetch(url, params=None, accept="*/*", limit=MAX_BYTES, tries=3, opener=urlli
         except urllib.error.HTTPError as e:
             if e.code not in (429, 500, 502, 503, 504) or n == tries - 1:
                 raise
-            wait = e.headers.get("Retry-After", "") if e.headers else ""
-            sleep(min(120, int(wait) if wait.isdigit() else 10 * (n + 1)))
+            after = e.headers.get("Retry-After", "") if e.headers else ""
+            sleep(min(120, int(after) if after.isdigit() else wait * (n + 1)))
         except (urllib.error.URLError, TimeoutError):
             if n == tries - 1:
                 raise
@@ -129,11 +129,20 @@ def clean_tw(r):
 def find_region(iso, expect, get=fetch):
     """用官方地區代碼查維基編號，名稱不一樣就停。"""
     q = f'SELECT ?r ?n WHERE {{ ?r wdt:P300 "{iso}" ; rdfs:label ?n . FILTER(LANG(?n) = "ja") }}'
-    b = json.loads(get(WDQS, {"query": q}, accept="application/sparql-results+json"))["results"]["bindings"]
+    b = json.loads(ask_wikidata(q, "查地區", get))["results"]["bindings"]
     names = {x["n"]["value"]: x["r"]["value"].rsplit("/", 1)[-1] for x in b}
     if expect not in names:
         raise ValueError(f"地區對不上：{iso} 查到 {list(names) or '沒有資料'}，不是「{expect}」")
     return names[expect]
+
+
+def ask_wikidata(q, step, get=fetch):
+    """Wikidata 查詢常會暫時忙線（502/504），多等幾次；還是失敗就寫清楚卡在哪一步、花了多久。"""
+    t = time.time()
+    try:
+        return get(WDQS, {"query": q}, accept="application/sparql-results+json", tries=5, wait=30)
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise RuntimeError(f"Wikidata「{step}」試了 5 次都沒成功，共 {time.time() - t:.0f} 秒，最後是 {type(e).__name__}: {e}") from e
 
 
 def wikidata_query(qid, limit):
@@ -238,7 +247,8 @@ def run_tw(base, say, get=fetch):
 def run_jp(base, say, limit, get=fetch, sleep=time.sleep):
     t = time.time()
     qid = find_region(*REGION, get=get)
-    raw = get(WDQS, {"query": wikidata_query(qid, limit)}, accept="application/sparql-results+json")
+    say(f"  地區確認：{REGION[1]}（{qid}），{time.time() - t:.0f} 秒")
+    raw = ask_wikidata(wikidata_query(qid, limit), "找景點", get)
     save(f"{base}/raw/wikidata/{REGION[0]}.json", raw)
     items = parse_wikidata(raw)
     say(f"  {REGION[1]}找到 {len(items)} 個景點，{time.time() - t:.0f} 秒")
