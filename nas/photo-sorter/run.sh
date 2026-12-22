@@ -6,6 +6,13 @@
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
 mkdir -p logs state
+# 正式執行前先抓新版（使用者 12/22 同意）。抓不到或檢查沒過就用原本的版本照常整理；紀錄在 logs/update.txt
+if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
+  export SORTER_UPDATED=1
+  { date '+%F %T'; bash ./update.sh "$PWD" || echo "沒有更新，沿用原本的版本"; } > logs/update.txt 2>&1
+  tail -n 1 logs/update.txt
+  exec bash ./run.sh "$@"
+fi
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1

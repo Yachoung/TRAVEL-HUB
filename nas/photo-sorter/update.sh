@@ -4,11 +4,20 @@
 #   mkdir -p /volume1/docker/photo-sorter && cd /volume1/docker/photo-sorter && curl -fsSL https://raw.githubusercontent.com/Yachoung/TRAVEL-HUB/main/nas/photo-sorter/update.sh | bash
 set -e
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
-BASE=https://raw.githubusercontent.com/Yachoung/TRAVEL-HUB/main/nas/photo-sorter
+BASE=${SORTER_BASE:-https://raw.githubusercontent.com/Yachoung/TRAVEL-HUB/main/nas/photo-sorter}
 cd "${1:-/volume1/docker/photo-sorter}"
-for f in photo_sorter.py cull.py clock_check.py enhance.py display.py trips.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md; do
-  curl -fsSL "$BASE/$f" -o "$f.new" && mv "$f.new" "$f"
-done
+FILES="photo_sorter.py cull.py clock_check.py enhance.py display.py trips.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md"
+# 全部下載好、檢查過才一起換，不會新舊混在一起
+rm -rf .new && mkdir .new
+trap 'rm -rf .new' EXIT
+for f in $FILES; do curl -fsSL --retry 2 --max-time 120 "$BASE/$f" -o ".new/$f"; done
+bash -n .new/run.sh && bash -n .new/update.sh || { echo "新版檢查沒過，不更新"; exit 1; }
+if docker image inspect photo-sorter:1 >/dev/null 2>&1; then
+  docker run --rm -v "$PWD/.new":/new:ro photo-sorter:1 python -c 'import ast, glob, json
+for f in glob.glob("/new/*.py"): ast.parse(open(f, encoding="utf-8").read(), f)
+json.load(open("/new/trips.json", encoding="utf-8"))' || { echo "新版檢查沒過，不更新"; exit 1; }
+fi
+for f in $FILES; do mv -f ".new/$f" "$f"; done
 [ -f config.json ] || curl -fsSL "$BASE/config.json" -o config.json
 chmod +x run.sh update.sh
 # Python 套件有變才需要重建
