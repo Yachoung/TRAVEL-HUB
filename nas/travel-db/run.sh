@@ -10,6 +10,7 @@ fi
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "找不到 photo-sorter:1，請先跑過照片整理。"; exit 1
 fi
-docker run --rm --name travel-db-run --memory 1g -e TZ=Asia/Taipei \
+# NAS 的容器預設網路查不到網址（name resolution 失敗），所以直接用 NAS 的網路
+docker run --rm --network host --name travel-db-run --memory 1g -e TZ=Asia/Taipei \
   -v "$PWD":/app:ro -v "$PWD/data":/data \
   photo-sorter:1 python /app/travel_db.py "$@"
