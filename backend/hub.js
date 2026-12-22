@@ -531,7 +531,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 29 }; },
+    'ping': function () { return { pong: true, version: 30 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1095,6 +1095,16 @@ var HUB_EXPORT = (function () {
         }
       });
       return { docs: out, serverTime: Date.now() };
+    },
+
+    /** 匯入行程檔（擁有者）：私人後台資料夾裡的 JSON 檔，內容是文件陣列；走跟同步一樣的檢查，已經有的不覆蓋 */
+    'trip.import': function (a, who) {
+      need_(who, 'owner');
+      var it = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('HUB_FOLDER')).getFilesByName(String(a.name || ''));
+      if (!it.hasNext()) throw new Error('私人資料夾裡找不到這個檔案');
+      var t = readDocs_(), docs = JSON.parse(it.next().getBlob().getDataAsString()).filter(function (d) { return t.index[d.id] === undefined; });
+      var r = API['sync.push']({ docs: docs }, who);
+      return { saved: r.saved.length, errors: r.errors };
     },
 
     /** 拿票券圖（只給可編輯的成員；檔案編號一定要在那張票券裡） */

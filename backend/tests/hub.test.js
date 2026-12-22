@@ -91,3 +91,8 @@ test('別趟旅程的成員拿不到票券圖', () => {
   f.sheets.tokens.rows.push(['T2', 'per_y', 'editor', id('trp', 2), '']);
   A.throws(() => f.call('files.get', { id: id('bkg', 1), ref: 'priv:F1' }, 'T2'), /找不到/);
 });
+test('匯入行程檔：只有擁有者可以，已經有的不覆蓋', () => {
+  const f = fake({ files: { 'a.json': JSON.stringify([D(1, { name: '新的' }), D(2, { name: '第二個' })]) } }); f.call('sync.push', { docs: [D(1, base)] });
+  A.throws(() => f.call('trip.import', { name: 'a.json' }, 'ED'), /權限/); A.equal(f.call('trip.import', { name: 'a.json' }).saved, 1); A.equal(f.docs('stop').find((d) => d.id === id('stp', 1)).data.name, '圖書館');
+  A.equal(f.call('trip.import', { name: 'a.json' }).saved, 0); A.throws(() => f.call('trip.import', { name: 'x' }), /找不到/);
+});
