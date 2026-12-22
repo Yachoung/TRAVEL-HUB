@@ -16,14 +16,17 @@
     const o = await DD.load(id); if (!o) return null;
     const today = DD.today(), date = (d) => (d ? DD.dateIso(o.d, d) : ''), days = [];
     for (let i = 1; i <= o.n; i++) {
-      const dy = DD.day(o, i), seen = {}, rows = [], last = i === o.n; let back = null;
-      dy.routes.forEach((r) => { r.rows.forEach((x) => { if (!seen[x.s.id]) { seen[x.s.id] = 1; rows.push({ s: x.s, leg: x.leg && { min: x.leg.min, walk: DD.isWalk(x.leg), real: x.leg.real } }); } }); if (r.back && (!back || r.back.min > back.min)) back = { min: r.back.min, walk: DD.isWalk(r.back), real: r.back.real }; });
-      days.push({ day: i, date: date(i), rows, back, start: DD.startBase(o, i), night: last ? null : DD.nights(o, i) || undefined });
+      const dy = DD.day(o, i), rows = [], backs = [], last = i === o.n;
+      dy.routes.forEach((r) => {
+        r.rows.forEach((x) => { const leg = x.leg && { min: x.leg.min, walk: DD.isWalk(x.leg), real: x.leg.real }, had = rows.find((y) => y.s.id === x.s.id); if (!had) rows.push({ s: x.s, leg }); else if (leg && (!had.leg || leg.min > had.leg.min)) had.leg = leg; });
+        const e = r.rows[r.rows.length - 1], q = r.back && e && { s: e.s, min: r.back.min, walk: DD.isWalk(r.back), real: r.back.real }; if (q && !backs.some((y) => y.s.id === q.s.id)) backs.push(q);
+      });
+      days.push({ day: i, date: date(i), rows, backs, start: DD.startBase(o, i), night: last ? null : DD.nights(o, i) || undefined });
     }
     const ids = {}; o.stops.forEach((s) => (ids[s.id] = 1));
     const c = C.of(o.d.country), left = o.d.start ? P.diff(today, o.d.start) : null;
     const m = { o, days, today, left, c, date, pack: await pack(o), cancels: P.cancels(o.bookings, today), books: P.books(o.stops, o.bookings, date),
-      todos: P.merge(P.autos(days, o.stops, o.d.start), o.todos, 'todo', ids), list: P.merge(C.list(c), o.todos, 'list', ids), finals: P.finals(days, o.reports, o.d.start, today) };
+      todos: P.merge(P.autos(days, o.stops, o.d.start, !!((o.d.plan && o.d.plan.bases) || []).length), o.todos, 'todo', ids), list: P.merge(C.list(c), o.todos, 'list', ids), finals: P.finals(days, o.reports, o.d.start, today) };
     m.packed = m.pack.ok; return m;
   }
   const cnt = (l) => l.filter((x) => x.done).length + ' / ' + l.length, open = (l) => l.filter((x) => !x.done).map((x) => x.title || x.name);
@@ -82,12 +85,12 @@
     todo: (m) => head(m, '待辦清單', '行程改了，這裡會自動跟著改。') + (m.todos.length ? tick(m, 'todos', m.todos) : '<div class="vcard pad mid"><p class="cap">目前沒有待辦</p></div>') + addBtn(m, 'todo'),
     list: (m) => head(m, '出發前清單', m.c.todo ? '這個國家的資料還沒整理，入境規定請看官網。' : '全家共用一張，勾了大家都看得到。') + tick(m, 'list', m.list) + addBtn(m, 'list'),
     sos(m) {
-      const c = m.c, seen = {}, hs = [].concat((m.o.d.plan && m.o.d.plan.bases) || [], m.o.base || []).filter((b) => b && !seen[b.name] && (seen[b.name] = 1)), own = m.o.d.sos || [];
+      const c = m.c, seen = {}, bs = (m.o.d.plan && m.o.d.plan.bases) || [], hs = (bs.length ? bs : [].concat(m.o.base || [])).filter((b) => { const k = b.name + '|' + b.from + '|' + b.to; return !seen[k] && (seen[k] = 1); }), own = m.o.todos.filter((t) => t.data.group === 'sos').map((t) => ({ id: t.id, name: t.data.title, tel: t.data.tel || '' }));
       const call = (t, x) => '<div class="ti"><span class="grow"><b>' + esc(t.name) + '</b><small>' + esc([t.tel, t.note].filter(Boolean).join('。')) + '</small></span>' + (x || '') + '<a class="icb s" href="tel:' + esc((t.dial || t.tel).replace(/[^\d+]/g, '')) + '" aria-label="打給' + esc(t.name) + '">' + icon('phone', 20) + '</a></div>';
       const age = c.checkedAt ? P.diff(c.checkedAt, m.today) : 0;
       return head(m, '緊急聯絡', '存在手機裡，沒網路也看得到。') + '<section><h2 class="sec">' + esc(c.name || '電話') + '</h2><div class="vcard rows">' + c.tel.map((t) => call(t)).join('') + '</div>' + (c.more ? '<a class="lk" target="_blank" rel="noopener" href="' + c.more.url + '">' + icon('external-link', 16) + c.more.label + '</a>' : '') +
         (c.checkedAt ? '<p class="cap">' + (c.home ? '' : '來源是日本觀光局、外交部，') + P.md(c.checkedAt) + ' 查證' + (age > 180 ? '。超過半年了，出發前重查一次' : '') + '</p>' : '') + '</section>' +
-        '<section><h2 class="sec">自己加的電話</h2>' + (own.length ? '<div class="vcard rows">' + own.map((t, i) => call(t, m.o.edit ? '<button class="icb s" data-do="nosos" data-x="' + i + '" aria-label="刪除">' + icon('trash-2', 18) + '</button>' : '')).join('') + '</div>' : '<div class="vcard pad"><p class="cap">保險公司、信用卡掛失、家人，先加進來。</p></div>') + (m.o.edit ? '<button class="vbtn ghost" data-do="sos">' + icon('plus', 20) + '加電話</button>' : '') + '</section>' +
+        '<section><h2 class="sec">自己加的電話</h2>' + (own.length ? '<div class="vcard rows">' + own.map((t) => call(t, m.o.edit ? '<button class="icb s" data-do="nosos" data-x="' + t.id + '" aria-label="刪除">' + icon('trash-2', 18) + '</button>' : '')).join('') + '</div>' : '<div class="vcard pad"><p class="cap">保險公司、信用卡掛失、家人，先加進來。</p></div>') + (m.o.edit ? '<button class="vbtn ghost" data-do="sos">' + icon('plus', 20) + '加電話</button>' : '') + '</section>' +
         '<section><h2 class="sec">住宿</h2>' + (hs.length ? '<div class="vcard rows">' + hs.map((b) => '<div class="ti"><span class="grow"><b>' + esc(b.name) + '</b><small>' + (b.from ? '第 ' + b.from + (b.to !== b.from ? '–' + b.to : '') + ' 晚' : '整趟') + '</small></span><a class="icb s" target="_blank" rel="noopener" href="' + esc(DD.nav(b)) + '" aria-label="導航到' + esc(b.name) + '">' + icon('navigation', 20) + '</a></div>').join('') + '</div>' : '<div class="vcard pad"><p class="cap">還沒設定住宿</p></div>') + '</section>';
     },
     weather: (m) => head(m, '天氣穿搭', '越接近出發越準。') + (m.left == null ? '<div class="vcard pad mid"><p class="cap">先填出發日期</p></div>' : m.left > 7 ? '<div class="vcard pad mid"><h2>' + wd(P.add(m.o.d.start, -7)) + ' 開始更新</h2><p class="cap">太早查不準</p></div>' : '<div class="vcard rows" id="wxl"><p class="cap none">查詢中</p></div><p class="cap mid">資料來源：Open-Meteo</p>'),
@@ -105,7 +108,10 @@
   async function download(m, b) {
     if (!navigator.onLine) return TH.toast('現在沒有網路，連上再按一次');
     b.disabled = true; b.textContent = '下載中'; const o = m.o; let err = '';
-    try { await TH.sync.run(); } catch (e) { err = e.message; }
+    try {   // 背景正在同步就等它做完再跑一次；真的同步成功才算數
+      let r = await TH.sync.run(); for (let i = 0; r.busy && i < 60; i++) { await new Promise((ok) => setTimeout(ok, 500)); r = await TH.sync.run(); }
+      if (r.skipped && (r.busy || (await TH.settings.get('backendUrl')))) err = '還沒連上，等一下再按一次';
+    } catch (e) { err = e.message; }
     const fresh = await DD.load(o.id), miss = await DD.prefetch(fresh);
     if (m.left != null && m.left <= 7) for (let i = 1; i <= o.n; i++) try { await DD.wx(fresh, DD.dateIso(o.d, i)); } catch (e) { /* 天氣沒有就算了 */ }
     if (navigator.storage && navigator.storage.persist) try { await navigator.storage.persist(); } catch (e) { /* 有些手機不支援 */ }
@@ -121,16 +127,16 @@
     TH.setTitle(sec ? o.d.name : '行前準備', sec ? root : '#/trips/' + o.id);
     view.innerHTML = '<div class="v2 before">' + (sec ? PAGE[sec](m) : home(m)) + '</div>';
     const bk = (id) => o.bookings.find((b) => b.id === id), stop = (id) => o.stops.find((s) => s.id === id);
-    const look = async (b, ok) => { const s = stop(b.dataset.x); await TH.docs.save('stop', Object.assign({}, s.data, { look: { at: TH.now(), date: b.dataset.d, ok, by: (o.me && o.me.data.name) || '' } }), Object.assign({ id: s.id }, trip)); const y = scrollY; await TH.render(); scrollTo(0, y); };
+    const look = async (b, ok) => { await TH.docs.patch(b.dataset.x, { look: { at: DD.today(), date: b.dataset.d, ok } }); const y = scrollY; await TH.render(); scrollTo(0, y); };
     const DO = {
       go: (b) => TH.go(b.dataset.x), pack: (b) => download(m, b), tk: (b) => DD.ticketView(o, bk(b.dataset.x)), newtk: () => DD.ticketEdit(o, null, { type: '機票' }),
       got: (b) => { const s = stop(b.dataset.x), x = s.data; DD.ticketEdit(o, null, { name: x.name, ref: s.id, useDate: m.date(x.day), useTime: x.arrive || '', type: /餐/.test(x.cat || x.name) ? '餐廳訂位' : '門票' }); },
-      keep: async (b) => { const x = bk(b.dataset.x); await TH.docs.save('booking', Object.assign({}, x.data, { cancelKeep: true }), Object.assign({ id: x.id }, trip)); TH.toast('好，不再提醒'); TH.render(); },
-      tick: async (b) => { const t = m[b.dataset.g][+b.dataset.x], done = !t.done, g = b.dataset.g === 'list' ? 'list' : 'todo'; if (t.ids.length) for (const id of t.ids) { const d = await TH.docs.get(id); await TH.docs.save('todo', Object.assign({}, d.data, { done }), Object.assign({ id }, trip)); } else await TH.docs.save('todo', { group: g, key: t.key, from: t.from || '', title: t.title, due: t.due || '', done }, trip); const y = scrollY; await TH.render(); scrollTo(0, y); },
+      keep: async (b) => { const x = bk(b.dataset.x); await TH.docs.patch(x.id, { cancelKeep: true }); TH.toast('好，不再提醒'); TH.render(); },
+      tick: async (b) => { const t = m[b.dataset.g][+b.dataset.x], done = !t.done, g = b.dataset.g === 'list' ? 'list' : 'todo'; if (t.ids.length) for (const id of t.ids) { await TH.docs.patch(id, { done }); } else await TH.docs.save('todo', { group: g, key: t.key, from: t.from || '', title: t.title, due: t.due || '', done }, trip); const y = scrollY; await TH.render(); scrollTo(0, y); },
       del: async (b) => { if (!confirm('刪除這一項？')) return; await TH.docs.remove(b.dataset.x); TH.render(); },
       add: (b) => form('加一項', [['title', '要做什麼', 'text'], ['due', '哪天以前（可空白）', 'date']], async (v) => { if (!v.title) { TH.toast('請輸入內容'); return false; } await TH.docs.save('todo', { group: b.dataset.x, title: v.title, due: v.due, done: false }, trip); }),
-      sos: () => form('加電話', [['name', '名稱', 'text', '例如 旅平險'], ['tel', '電話', 'tel', '從國外打，前面加 +886']], async (v) => { if (!v.name || !/\d{3}/.test(v.tel)) { TH.toast('請填名稱和電話'); return false; } await TH.docs.save('trip', Object.assign({}, o.d, { sos: (o.d.sos || []).concat([v]) }), { id: o.id }); }),
-      nosos: async (b) => { if (!confirm('刪除這支電話？')) return; await TH.docs.save('trip', Object.assign({}, o.d, { sos: o.d.sos.filter((_, i) => i !== +b.dataset.x) }), { id: o.id }); TH.render(); },
+      sos: () => form('加電話', [['name', '名稱', 'text', '例如 旅平險'], ['tel', '電話', 'tel', '從國外打，前面加 +886']], async (v) => { if (!v.name || !/\d{3}/.test(v.tel)) { TH.toast('請填名稱和電話'); return false; } await TH.docs.save('todo', { group: 'sos', title: v.name, tel: v.tel }, trip); }),
+      nosos: async (b) => { if (!confirm('刪除這支電話？')) return; await TH.docs.remove(b.dataset.x); TH.render(); },
       ok: (b) => look(b, true), ng: (b) => look(b, false),
     };
     view.querySelectorAll('[data-do]').forEach((b) => (b.onclick = () => DO[b.dataset.do](b)));

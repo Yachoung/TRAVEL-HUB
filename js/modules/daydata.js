@@ -61,8 +61,9 @@
       '<div id="tk_f" class="tkf">' + ((x.files || []).length ? '<p class="cap">讀取票面…</p>' : '') + '</div>' +
       '<section class="entry"><span>進站方式</span><h2>' + (e ? esc(e[0]) : '待確認') + '</h2>' + (steps.length ? steps : e ? e[1] : ['還沒填，看購票確認信或官網再填']).map((q, i) => '<div><b>' + (i + 1) + '</b><span>' + esc(q) + '</span></div>').join('') + (e && !steps.length ? '<small>這是一般步驟，實際以票券說明為準</small>' : '') + '</section>' +
       '<div class="vcard rows">' + (who.length ? '<div class="kv"><span class="cap">誰要用</span><b>' + who.map(esc).join('、') + '</b></div>' : '') + (x.cancelBy ? '<div class="kv"><span class="cap">免費取消到</span><b>' + esc(x.cancelBy.slice(5).replace('-', '/')) + (x.cancelKeep ? '，已決定保留' : '') + '</b></div>' : '') + (x.confirmCode ? '<div class="kv"><span class="cap">訂位代號</span><b>' + esc(x.confirmCode) + '</b></div>' : '') + (s ? '<div class="kv"><span class="cap">對應行程</span><b>' + esc(s.data.name) + '</b></div>' : '') + '</div>' +
-      (o.edit ? '<button class="vbtn soft" id="tk_e">' + icon('pencil', 20) + '修改</button>' : '') + '</div>');
+      (o.edit && x.cancelBy && x.cancelKeep ? '<button class="vbtn ghost" id="tk_r">恢復取消提醒</button>' : '') + (o.edit ? '<button class="vbtn soft" id="tk_e">' + icon('pencil', 20) + '修改</button>' : '') + '</div>');
     const ed = TH.$('#tk_e', card); if (ed) ed.onclick = () => DD.ticketEdit(o, b);
+    const rb = TH.$('#tk_r', card); if (rb) rb.onclick = async () => { await TH.docs.patch(b.id, { cancelKeep: false }); TH.sheet.close(); TH.toast('會再提醒取消期限'); TH.render(); };
     const box = TH.$('#tk_f', card); let h = '';
     for (const ref of x.files || []) { try { h += '<img src="' + esc(await DD.file(b, ref)) + '" alt="票面">'; } catch (err) { h += '<div class="note amber">' + icon('wifi-off', 22) + '<span>這張票面還沒存到手機，要有網路才看得到。</span></div>'; } }
     box.innerHTML = h;
@@ -91,7 +92,8 @@
     $('k_ok').onclick = async () => {
       const name = $('k_n').value.trim(); if (!name) return TH.toast('請輸入名稱');
       const on = [...$('k_m').querySelectorAll('[aria-pressed=true]')].map((q) => q.dataset.m);
-      await TH.docs.save('booking', Object.assign({}, b && b.data, { name, type: $('k_t').value, ref: $('k_r').value, useDate: $('k_d').value, useTime: $('k_h').value, cancelBy: $('k_x2').value, cancelKeep: !!x.cancelKeep && $('k_x2').value === (x.cancelBy || ''), entry: $('k_e').value, entryNote: $('k_s').value.trim(), confirmCode: $('k_c').value.trim(), members: on.length === o.members.length ? [] : on, files }), { id: b && b.id, trip: o.id });
+      const nx = { name, type: $('k_t').value, ref: $('k_r').value, useDate: $('k_d').value, useTime: $('k_h').value, cancelBy: $('k_x2').value, cancelKeep: !!x.cancelKeep && $('k_x2').value === (x.cancelBy || ''), entry: $('k_e').value, entryNote: $('k_s').value.trim(), confirmCode: $('k_c').value.trim(), members: on.length === o.members.length ? [] : on, files };
+      if (b) { const was = Object.assign({ ref: '', useDate: '', useTime: '', cancelBy: '', cancelKeep: false, entry: '', entryNote: '', confirmCode: '', members: [], files: [] }, b.data); if (!(await TH.docs.patch(b.id, TH.docs.diff(was, nx)))) return TH.toast('這張票券已經被刪除了'); } else await TH.docs.save('booking', nx, { trip: o.id });
       TH.sheet.close(); TH.toast('已儲存'); TH.render();
     };
     if (b) $('k_x').onclick = async () => { if (!confirm('刪除「' + x.name + '」？')) return; await TH.docs.remove(b.id); TH.sheet.close(); TH.render(); };

@@ -5,7 +5,7 @@
   const WX = [[0, '晴'], [2, '晴時多雲'], [3, '陰'], [48, '霧'], [57, '毛毛雨'], [67, '雨'], [77, '雪'], [82, '陣雨'], [86, '陣雪'], [99, '雷雨']];
   /** 天氣（Open-Meteo，不用金鑰；只送住宿附近的座標，取到小數 1 位）。太遠的日期沒有預報就不顯示 */
   DD.wx = async function (o, date) {
-    const p = DD.nights(o, DD.dayOfDate(o.d, date)) || (o.stops.find((s) => D.located(s.data)) || {}).data, n = Math.round((new Date(date) - new Date(DD.today())) / 864e5);
+    const dn = DD.dayOfDate(o.d, date), p = [DD.nights(o, dn), DD.startBase(o, dn)].concat(o.stops.filter((s) => s.data.day === dn).map((s) => s.data), o.stops.map((s) => s.data)).find((x) => D.located(x)), n = Math.round((new Date(date) - new Date(DD.today())) / 864e5);
     if (!D.located(p) || !(n >= 0 && n <= 14)) return null;
     const k = 'wx:' + (+p.lat).toFixed(1) + ',' + (+p.lng).toFixed(1), c = await TH.meta.get(k); let w = c;
     if (navigator.onLine && (!c || TH.now() - c.at > 3 * 36e5)) try {

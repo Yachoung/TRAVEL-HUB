@@ -7,6 +7,8 @@
   addEventListener('hashchange', () => { if (!document.getElementById('sheet').hidden) TH.sheet.close(); TH.render(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('sheet').hidden) TH.sheet.dismiss(); });
   document.getElementById('share').onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
+  /* App 放著過了半夜：回來時重畫，倒數和取消期限才會對 */
+  document.addEventListener('visibilitychange', () => { if (document.hidden) return; TH.sync.soon(); if (TH._day !== new Date().toDateString() && document.getElementById('sheet').hidden) TH.render(); });
   TH.render();
   TH.sync.status();
   TH.sync.soon();

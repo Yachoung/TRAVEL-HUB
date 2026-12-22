@@ -8,7 +8,6 @@
   const add = (d, n) => (d ? new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10) : '');
   const md = (d) => (d ? +d.slice(5, 7) + '/' + +d.slice(8, 10) : '');
   const hm = (n) => (n >= 60 ? Math.floor(n / 60) + ' 小時' + (n % 60 ? ' ' + (n % 60) + ' 分' : '') : n + ' 分');
-  const isoLocal = (ms) => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
   /** 免費取消期限：還沒過、還沒決定保留的，最近的排前面 */
   function cancels(bookings, today) {
@@ -30,15 +29,15 @@
     return out.sort((a, b) => (a.done - b.done) || (a.date || '9').localeCompare(b.date || '9'));
   }
 
-  /** 自動待辦。days: [{day, date, rows:[{s, leg}], back, start（早上的住宿）, night（晚上的住宿，最後一天 null）}] */
-  function autos(days, stops, start) {
+  /** 自動待辦。days: [{day, date, rows:[{s, leg}], backs:[{s, min}]（每條路線的回程）, start（早上的住宿）, night（晚上的住宿，最後一天 null）}] */
+  function autos(days, stops, start, split) {
     const out = [], due = add(start, -CHECK_DAYS);
     days.forEach((d) => {
       const last = d.rows[d.rows.length - 1];
-      if (last && d.back && d.back.min >= FAR && !d.back.walk) out.push({ key: 'last:' + last.s.id, from: last.s.id, title: '查末班車：' + last.s.data.name, sub: md(d.date) + ' 回程約 ' + hm(d.back.min) + (d.back.real ? '' : '（估）'), due, go: 'plan/' + d.day });
-      const out2 = d.start && (!d.night || d.night.name !== d.start.name);
+      (d.backs || []).filter((b) => b.min >= FAR && !b.walk).forEach((b) => out.push({ key: 'last:' + b.s.id, from: b.s.id, title: '查末班車：' + b.s.data.name, sub: md(d.date) + ' 回程約 ' + hm(b.min) + (b.real ? '' : '（估）'), due, go: 'plan/' + d.day }));
+      const out2 = days.length > 1 && d.start && (!d.night || d.night.name !== d.start.name);
       if (last && out2) out.push({ key: 'lug:' + d.day, title: (md(d.date) ? md(d.date) + ' ' : '') + '退房後行李放哪裡', sub: '這天還有 ' + d.rows.length + ' 個地方要去', due, go: 'today/' + d.day });
-      if (d.night === undefined) out.push({ key: 'night:' + d.day, title: '第 ' + d.day + ' 晚還沒有住宿', sub: md(d.date), due: '', go: 'plan/wizard/3' });
+      if (d.night === undefined) out.push({ key: 'night:' + d.day, title: '第 ' + d.day + ' 晚還沒有住宿', sub: [md(d.date), split ? '這趟分段住宿，App 還不能補' : ''].filter(Boolean).join('，'), due: '', go: split ? '' : 'plan/wizard/3' });
       else if (d.night && d.night.guess && !out.some((x) => x.key === 'guess')) out.push({ key: 'guess', title: '住宿還是暫定的', sub: d.night.name, due: '', go: 'plan/wizard/3' });
     });
     stops.filter((s) => s.data.day && (s.data.lat == null || s.data.lat === '')).forEach((s) => out.push({ key: 'geo:' + s.id, from: s.id, title: '確認位置：' + s.data.name, sub: '還沒定位，算不出交通時間', due, go: 'plan/' + s.data.day }));
@@ -64,8 +63,8 @@
       const why = []; if (x.must) why.push('必去'); if (r.leg && !r.leg.walk && r.leg.min >= FAR) why.push('搭車比較遠');
       if (reports.some((p) => !p.data.handled && (p.data.target === s.id || (x.pid && p.data.place === x.pid)))) why.push('有人回報過');
       if (!why.length) return; seen[s.id] = 1;
-      const k = x.look, ok = k && k.date === d.date && isoLocal(k.at) >= from;
-      items.push({ s, day: d.day, date: d.date, why, state: ok ? (k.ok ? 'ok' : 'bad') : '', old: k && !ok ? isoLocal(k.at) : '' });
+      const k = x.look, ok = k && k.date === d.date && k.at >= from;
+      items.push({ s, day: d.day, date: d.date, why, state: ok ? (k.ok ? 'ok' : 'bad') : '', old: k && !ok ? k.at : '' });
     }));
     return { open, from, items, done: items.filter((i) => i.state).length, bad: items.filter((i) => i.state === 'bad') };
   }

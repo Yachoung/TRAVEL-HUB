@@ -98,6 +98,13 @@
       TH.sync.soon();
       return doc;
     },
+    /** 只改幾個欄位：儲存當下重讀最新版再套上去，表單開著時別人的修改不會被蓋回舊的 */
+    async patch(id, p) {
+      const cur = await this.get(id); if (!cur || cur.deleted) return null;
+      return this.save(cur.kind, Object.assign({}, cur.data, p), { id, trip: cur.trip });
+    },
+    /** 表單用：before＝打開時的內容，after＝儲存時的內容，回傳真的改過的欄位 */
+    diff(before, after) { const o = {}; Object.keys(after).forEach((k) => { if (JSON.stringify(after[k]) !== JSON.stringify((before || {})[k])) o[k] = after[k]; }); return o; },
     async remove(id) {
       const old = await this.get(id); if (!old) return;
       const base = this.baseOf(old); if (base) old.base = base;
@@ -147,7 +154,7 @@
     soon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => TH.sync.run().catch(() => {}), 1500); },
     async run() {
       const s = await TH.settings.all();
-      if (!s.backendUrl || !navigator.onLine || syncing) return { skipped: true };
+      if (!s.backendUrl || !navigator.onLine || syncing) return { skipped: true, busy: syncing };
       syncing = true; TH.sync.status('同步中');
       try {
         const dirty = await TH.docs.dirty();
@@ -220,6 +227,7 @@
     const m = TH.modules.find((x) => x.id === parts[0]) || TH.modules[0];
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('cur', a.dataset.id === (m.parent || m.id)));
     const view = document.getElementById('view');
+    TH._day = new Date().toDateString();
     TH.setTitle(m.title, null);
     try { await m.render(view, parts.slice(1)); } catch (e) { console.error(e); view.innerHTML = '<div class="empty">畫面出錯：' + TH.esc(e.message) + '</div>'; }
     view.focus({ preventScroll: true });
