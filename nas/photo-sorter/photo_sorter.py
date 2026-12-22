@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -109,6 +109,8 @@ class Trip:
     tz: ZoneInfo
     days: dict = field(default_factory=dict)          # date -> 資料夾名稱
     file_time_rules: list = field(default_factory=list)
+    sources: list = field(default_factory=list)       # 收件夾以外、也要收照片的資料夾（相對於 output_root），只收這趟日期內的
+    hold: bool = False                                # True＝只能試跑，--execute 會跳過這趟（等使用者看過報告）
 
     def day_folder(self, d: dt.date) -> str:
         if d in self.days:
@@ -130,7 +132,7 @@ def load_trips(path: Path):
         trip = Trip(id=t["id"], name=t.get("name", t["id"]), folder=t["folder"],
                     start=dt.date.fromisoformat(t["start"]), end=dt.date.fromisoformat(t["end"]),
                     tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
-                    file_time_rules=t.get("file_time_rules", []))
+                    file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), hold=bool(t.get("hold", False)))
         for d in t.get("days", []):
             trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]
         trips.append(trip)
@@ -657,6 +659,9 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
     state_dir = Path(cfg.get("state_dir", base / "state"))
     state_dir.mkdir(parents=True, exist_ok=True)
     delete_dups = bool(cfg.get("delete_duplicates_from_inbox", True))
+    held = [t for t in trips if t.hold] if execute else []
+    if held:
+        trips = [t for t in trips if not t.hold]
 
     if not inbox.is_dir():
         raise SystemExit(f"找不到收件夾：{inbox}（請檢查 config.json 的 inbox）")
@@ -678,14 +683,20 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
                     if pt and not Path(fn).stem.endswith("_edit"):
                         known.setdefault(t.id, {})[core_name(Path(fn).stem)] = pt
     count = 0
+    outside: dict[str, int] = {}
+    for t in held:
+        rows.append(Row("等確認", "、".join(t.sources) or t.folder, trip=t.name, note="這趟設定成只能試跑，照片沒有動。看過試跑報告、確認後才會執行"))
 
-    def handle(path: Path, rel: str, st, info: MediaInfo) -> None:
-        plc, tsrc, notes = place(info, path, st.st_mtime, cams, trips, inbox, known)
+    def handle(path: Path, rel: str, st, info: MediaInfo, root: Path = inbox, only: Optional[Trip] = None) -> None:
+        plc, tsrc, notes = place(info, path, st.st_mtime, cams, [only] if only else trips, root, known)
+        if plc is None and only:      # 這趟以外的照片：留在原地，不列進報告（可能很多）
+            outside[only.id] = outside.get(only.id, 0) + 1
+            return
         if plc is None:
             rows.append(Row("未歸檔-不屬於任何旅程", rel, time_source=tsrc, note="留在收件夾"))
             return
         h = sha256(path)
-        src, stem = source_label(path, inbox, info, cams)
+        src, stem = source_label(path, root, info, cams)
         core = core_name(stem)
         if not tsrc.startswith("⚠"):
             known.setdefault(plc.trip.id, {})[core] = plc.local
@@ -734,10 +745,20 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
         rows.append(Row(status, dest_name=target.name, note="；".join(notes), **base_row))
 
     deferred = []   # 沒有任何拍攝時間的照片：先跟已有的照片比對畫面
-    for path in iter_inbox(inbox):
-        rel = str(path.relative_to(inbox))
+    work = [(p, inbox, None) for p in iter_inbox(inbox)]
+    for t in trips:
+        for s in t.sources:
+            root = out_root / s
+            if not root.is_dir():
+                rows.append(Row("錯誤", s, trip=t.name, note="找不到這個來源資料夾，請檢查 trips.json 的 sources"))
+                continue
+            work += [(p, root, t) for p in iter_inbox(root)]
+    for path, root, only in work:
+        rel = str(path.relative_to(inbox)) if only is None else str(path.relative_to(out_root))
         ext = path.suffix.lower()
         if ext not in MEDIA_EXT:
+            if only:
+                continue
             rows.append(Row("略過-不支援", rel, note=f"不是照片／影片（{ext or '無副檔名'}），留在收件夾"))
             continue
         if limit and count >= limit:
@@ -747,10 +768,10 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
         try:
             st = path.stat()
             info = read_media_info(path)
-            if not (info.aware or info.naive) and ext in IMAGE_EXT and not PREFIX_RE.match(path.stem):
-                deferred.append((path, rel, st, info))
+            if not (info.aware or info.naive) and ext in IMAGE_EXT and not PREFIX_RE.match(path.stem) and not only:
+                deferred.append((path, rel, st, info, root, only))
                 continue
-            handle(path, rel, st, info)
+            handle(path, rel, st, info, root, only)
         except Exception as e:
             log.exception("處理失敗：%s", rel)
             rows.append(Row("錯誤", rel, note=f"{type(e).__name__}: {e}（原檔保留在收件夾）"))
@@ -761,7 +782,7 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
         for d, items in planned_map.items():
             for name, src_path in items:
                 fpi.add(src_path, label=name)
-        for path, rel, st, info in deferred:
+        for path, rel, st, info, root, only in deferred:
             try:
                 hit = fpi.match(path, max_dist=int(cfg.get("visual_match_max", 24)))
                 if hit:
@@ -775,13 +796,16 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
                     rows.append(Row("略過-重複", rel, dest_name=other, time_source="沒有拍攝時間，用畫面比對", note=note))
                     continue
                 fpi.add_last(path.name)   # 收件夾裡互相重複的也只留第一張
-                handle(path, rel, st, info)
+                handle(path, rel, st, info, root, only)
             except Exception as e:
                 log.exception("處理失敗：%s", rel)
                 rows.append(Row("錯誤", rel, note=f"{type(e).__name__}: {e}（原檔保留在收件夾）"))
         if execute:
             fpi.save()
 
+    for t in trips:
+        if outside.get(t.id):
+            rows.append(Row("不在這趟日期內", "、".join(t.sources), trip=t.name, note=f"{outside[t.id]} 個檔案不是 {t.start:%m/%d}～{t.end:%m/%d} 拍的，留在原地沒有動"))
     if execute:
         index.save()
     day_folders = []
@@ -809,6 +833,16 @@ def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool, cul
     if not execute:
         lines += ["※ 這是試跑，檔案都沒有動。確認沒問題後，用「執行」模式再跑一次。", ""]
     lines.append("統計：" + "、".join(f"{k} {v}" for k, v in sorted(c.items())) if c else "收件夾是空的。")
+    for r in rows:
+        if r.status in ("等確認", "不在這趟日期內"):
+            lines.append(f"・{r.trip}（{r.src}）：{r.note}")
+    per: dict[str, list] = {}
+    for r in rows:
+        if r.status in ("成功", "試跑-會歸檔"):
+            per.setdefault(r.dest_dir, []).append(r.local)
+    if per:
+        lines += ["", "■ 每天張數（拍攝時間是旅程當地時間）"]
+        lines += [f"  {d}：{len(x)} 個，{min(x)[5:16]}～{max(x)[5:16]}" for d, x in sorted(per.items(), key=lambda q: min(q[1]))]
     warn = [r for r in rows if r.status in ("成功", "試跑-會歸檔") and r.time_source.startswith("⚠")]
     if warn:
         lines += ["", f"■ ⚠ 時間待確認清單：{len(warn)} 張（沒有 EXIF，日期或時間是推估的，請看一下有沒有放錯天）"]
@@ -886,7 +920,10 @@ def check(cfg: dict, base: Path) -> int:
     try:
         cams, trips = load_trips((base / cfg.get("trips_file", "trips.json")).resolve())
         for t in trips:
-            print(f"旅程 {t.name}：{t.start}～{t.end}（{t.tz.key}）→ {Path(cfg['output_root']) / t.folder}，{len(t.days)} 天")
+            print(f"旅程 {t.name}：{t.start}～{t.end}（{t.tz.key}）→ {Path(cfg['output_root']) / t.folder}，{len(t.days)} 天" + ("（只能試跑）" if t.hold else ""))
+            for s in t.sources:
+                d = Path(cfg["output_root"]) / s
+                print(f"  來源 {d}  {'✅ ' + str(len(list(iter_inbox(d)))) + ' 個檔案' if d.is_dir() else '❌ 找不到'}")
     except Exception as e:
         ok = False
         print("❌ trips.json 讀取失敗：", e)

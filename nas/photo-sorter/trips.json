@@ -1,14 +1,22 @@
 {
-  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。",
+  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。 sources＝收件夾以外、也要收照片的資料夾（只收這趟日期內的）。hold: true＝只能試跑，等使用者看過報告才拿掉。",
   "cameras": [
     {
-      "match": {"make": "FUJIFILM", "model": "X-T5"},
+      "match": {
+        "make": "FUJIFILM",
+        "model": "X-T5"
+      },
       "label": "X-T5",
       "clock_tz": "Asia/Taipei",
       "check_clock": true,
       "note": "相機時鐘是台灣時間（在日本慢 1 小時）。EXIF 有 +08:00 時依時區換算；EXIF 沒時區時當台灣時間。相機改成當地時間後，把 clock_tz 刪掉。"
     },
-    {"match": {"make": "Apple"}, "label": "iPhone"}
+    {
+      "match": {
+        "make": "Apple"
+      },
+      "label": "iPhone"
+    }
   ],
   "trips": [
     {
@@ -35,6 +43,37 @@
         {"date": "2026-12-11", "folder": "Day7 12-11 大阪 勝尾寺・心齋橋・道頓堀"},
         {"date": "2026-12-12", "folder": "Day8 12-12 大阪 藥妝・梅田"},
         {"date": "2026-12-13", "folder": "Day9 12-13 大阪→高雄"}
+      ]
+    },
+    {
+      "id": "2026-austria-czech",
+      "name": "2026 奧地利・德國・捷克",
+      "folder": "2026奧德捷",
+      "start": "2026-02-15",
+      "end": "2026-03-02",
+      "timezone": "Europe/Vienna",
+      "hold": true,
+      "sources": [
+        "PhotoLibrary/2026/02",
+        "PhotoLibrary/2026/03"
+      ],
+      "days": [
+        {"date": "2026-02-15", "folder": "Day0 02-15 出發（日期待確認）"},
+        {"date": "2026-02-16", "folder": "Day1 02-16 高雄→曼谷→維也納"},
+        {"date": "2026-02-17", "folder": "Day2 02-17 維也納 美泉宮・聖史蒂芬大教堂"},
+        {"date": "2026-02-18", "folder": "Day3 02-18 維也納 西西博物館・藝術史博物館"},
+        {"date": "2026-02-19", "folder": "Day4 02-19 維也納→哈爾施塔特"},
+        {"date": "2026-02-20", "folder": "Day5 02-20 哈爾施塔特→薩爾斯堡"},
+        {"date": "2026-02-21", "folder": "Day6 02-21 薩爾斯堡"},
+        {"date": "2026-02-22", "folder": "Day7 02-22 國王湖"},
+        {"date": "2026-02-23", "folder": "Day8 02-23 薩爾斯堡→慕尼黑"},
+        {"date": "2026-02-24", "folder": "Day9 02-24 新天鵝堡"},
+        {"date": "2026-02-25", "folder": "Day10 02-25 慕尼黑→庫倫洛夫"},
+        {"date": "2026-02-26", "folder": "Day11 02-26 庫倫洛夫→布拉格"},
+        {"date": "2026-02-27", "folder": "Day12 02-27 布拉格 老城"},
+        {"date": "2026-02-28", "folder": "Day13 02-28 布拉格 城堡區"},
+        {"date": "2026-03-01", "folder": "Day14 03-01 布拉格→維也納"},
+        {"date": "2026-03-02", "folder": "Day15 03-02 曼谷→高雄"}
       ]
     }
   ]
