@@ -42,4 +42,10 @@ with tempfile.TemporaryDirectory() as tmp:       # 確認後：搬走這趟的�
     assert not f["in"].exists() and len(list((root / "2026奧德捷").rglob("*.jpg"))) == 3
     assert all(f[k].exists() for k in ("jan", "home", "noexif", "other"))
     rows, _, _ = ps.run(cfg, base, True); assert not [r for r in rows if r.status in ("成功", "錯誤")]
+with tempfile.TemporaryDirectory() as tmp:       # RICOH 時鐘是台灣時間；影片和沒 EXIF 的 IMG_ 標成 iPhone
+    root, base, cfg, f = setup(tmp, True); L = root / "PhotoLibrary/2026/02"
+    jpg(L / "IMG_0468.JPG", "2026:02:24 23:35:51", None, "RICOH GR IIIx", "RICOH", c=9); p = jpg(L / "IMG_3504.JPG", None, c=10)
+    import datetime as dt; ts = dt.datetime(2026, 2, 25, 10, 0, 46, tzinfo=dt.timezone.utc).timestamp(); os.utime(p, (ts, ts))
+    r = {Path(x.src).name: x for x in ps.run(cfg, base, False)[0]}
+    assert r["IMG_0468.JPG"].local == "2026-02-24 16:35:51", r["IMG_0468.JPG"]; assert r["IMG_3504.JPG"].dest_name == "2-25_110046_iPhone_IMG_3504.jpg", r["IMG_3504.JPG"]
 print("來源資料夾 全部通過")

@@ -53,7 +53,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.7.0"
+VERSION = "2.7.1"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -110,6 +110,8 @@ class Trip:
     days: dict = field(default_factory=dict)          # date -> 資料夾名稱
     file_time_rules: list = field(default_factory=list)
     sources: list = field(default_factory=list)       # 收件夾以外、也要收照片的資料夾（相對於 output_root），只收這趟日期內的
+    default_source: str = ""                          # 讀不到相機時（影片、沒有 EXIF 的 IMG_ 照片）標成誰拍的
+    camera_clock: dict = field(default_factory=dict)  # 只在這趟有效：相機型號（部分文字）→ 時鐘是哪個時區
     hold: bool = False                                # True＝只能試跑，--execute 會跳過這趟（等使用者看過報告）
 
     def day_folder(self, d: dt.date) -> str:
@@ -132,7 +134,8 @@ def load_trips(path: Path):
         trip = Trip(id=t["id"], name=t.get("name", t["id"]), folder=t["folder"],
                     start=dt.date.fromisoformat(t["start"]), end=dt.date.fromisoformat(t["end"]),
                     tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
-                    file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), hold=bool(t.get("hold", False)))
+                    file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), default_source=t.get("default_source", ""),
+                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)))
         for d in t.get("days", []):
             trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]
         trips.append(trip)
@@ -387,10 +390,13 @@ def place(info: MediaInfo, path: Path, mtime: float, cams, trips, inbox: Optiona
             local = info.aware.astimezone(trip.tz)
             source = info.source
         elif info.naive:
-            clock = ZoneInfo(cam.clock_tz) if cam and cam.clock_tz else trip.tz
+            own = next((z for m, z in trip.camera_clock.items() if m.lower() in (info.model or "").lower()), "")
+            clock = ZoneInfo(own) if own else ZoneInfo(cam.clock_tz) if cam and cam.clock_tz else trip.tz
+            if own:
+                notes.append(f"{info.model} 時鐘＝{own}，已換算")
             local = info.naive.replace(tzinfo=clock).astimezone(trip.tz)
             source = info.source
-            if cam and cam.clock_tz:
+            if cam and cam.clock_tz and not own:
                 notes.append(f"{cam.label or cam.model} 時鐘＝{cam.clock_tz}，已換算")
         elif (pt := prefix_time(path.stem, trip)) is not None:
             # App 上傳的檔名已含當地拍攝時間（App 已處理過單眼 +1 小時），比雲端下載後的檔案時間可靠
@@ -697,6 +703,8 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
             return
         h = sha256(path)
         src, stem = source_label(path, root, info, cams)
+        if src == "未知" and only and only.default_source and IMG_NUM_RE.match(stem):
+            src = clean(only.default_source)
         core = core_name(stem)
         if not tsrc.startswith("⚠"):
             known.setdefault(plc.trip.id, {})[core] = plc.local

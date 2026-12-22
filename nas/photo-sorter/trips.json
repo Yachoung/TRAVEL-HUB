@@ -53,6 +53,8 @@
       "end": "2026-03-02",
       "timezone": "Europe/Vienna",
       "hold": true,
+      "default_source": "iPhone",
+      "camera_clock": {"RICOH": "Asia/Taipei"},
       "sources": [
         "PhotoLibrary/2026/02",
         "PhotoLibrary/2026/03"
