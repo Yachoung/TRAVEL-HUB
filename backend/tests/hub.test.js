@@ -126,3 +126,11 @@ test('AI 太忙（503）會換下一個模型，額度用完（429）就停', ()
   const run = (code, times = 1) => { const seen = []; const f = withSheets(fake({ fetch: (u, o) => { if (!/generativelanguage/.test(u)) return guideFetch({}, [])(u, o); seen.push(u); return { getResponseCode: () => (seen.length <= times ? code : 200), getContentText: () => JSON.stringify(seen.length <= times ? { error: { message: 'busy' } } : { candidates: [{ content: { parts: [{ text: '{"places":[]}' }] } }] }) }; } })); try { f.call('places.guide', { items: [{ id: 'a', name: 'x', wd: 'Q1' }] }); } catch (e) { /* 429 */ } return seen.length; };
   A.equal(run(503), 2); A.equal(run(429), 1); A.equal(run(503, 3), 4);
 });
+
+test('維基百科擋太快：不可以存成沒資料，下次要再試', () => {
+  let bad = true; const seen = [], ok = guideFetch({ places: [] }, seen);
+  const f = withSheets(fake({ fetch: (u, o) => (bad && /wikipedia|wikidata/.test(u) ? { getResponseCode: () => 429, getContentText: () => 'slow down' } : ok(u, o)) }));
+  const g = f.call('places.guide', { items: [{ id: 'a', name: '城', lat: 34, lng: 133 }] }).guides.a;
+  A.equal(g.retry, true); A.equal(f.sheets.guides.rows.length, 1); bad = false;
+  A.ok(!f.call('places.guide', { items: [{ id: 'a', name: '城', lat: 34, lng: 133 }] }).guides.a.retry); A.equal(f.sheets.guides.rows.length, 2);
+});

@@ -364,20 +364,35 @@ var HUB_EXPORT = (function () {
     '2. 只用原文寫到的內容，不要用自己知道的補充。原文不夠就少寫，寧可空白。',
     '3. q 一定要跟原文一模一樣，會用程式比對，對不上就會被丟掉。',
     '4. 不要寫票價、營業時間、交通、電話、建築結構數字。x 要具體，例如「看天守三重櫓和石垣」，不要寫「感受歷史氣氛」這種空話。'].join('\n');
-  function getJson_(url) { var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)' } }); try { return r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : {}; } catch (e) { return {}; } }
+  /** 維基百科擋太快（429）或忙線（5xx）：等一下再試；還是不行就記下來，不可以當成「查無資料」存起來 */
+  var netFail = false;
+  function getJson_(url) {
+    for (var i = 0; i < 3; i++) {
+      if (i) Utilities.sleep(i * 4000);
+      try {
+        var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)' } }), c = r.getResponseCode();
+        if (c === 200) return JSON.parse(r.getContentText());
+        if (c !== 429 && c < 500) return {};
+      } catch (e) { /* 再試 */ }
+    }
+    netFail = true; return {};
+  }
   /** 每個景點找維基百科條目：有 Wikidata 編號直接對；沒有就用名稱找，名稱要很像、而且離座標 3 公里內才算同一個 */
   function wikiTexts_(list) {
-    var ids = list.map(function (x) { return x.wd; }).filter(Boolean), link = {};
-    if (ids.length) { var e = getJson_('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=sitelinks&sitefilter=jawiki%7Czhwiki&ids=' + ids.join('%7C')).entities || {}; ids.forEach(function (q) { link[q] = (e[q] || {}).sitelinks || {}; }); }
+    var ids = list.map(function (x) { return x.wd; }).filter(Boolean), link = {}, idFail = false; netFail = false;
+    if (ids.length) { var e = getJson_('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=sitelinks&sitefilter=jawiki%7Czhwiki&ids=' + ids.join('%7C')).entities || {}; ids.forEach(function (q) { link[q] = (e[q] || {}).sitelinks || {}; }); idFail = netFail; }
     list.forEach(function (x) {
-      var L = link[x.wd] || {}, t = [];
+      var L = link[x.wd] || {}, t = []; netFail = false;
       ['ja', 'zh'].forEach(function (lg) {
         var api = 'https://' + lg + '.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&', title = (L[lg + 'wiki'] || {}).title;
         if (!title && !x.wd) {
           var nm = lg === 'ja' ? (x.ja || x.name) : x.name;
-          var ps = ((getJson_(api + 'prop=coordinates&generator=search&gsrlimit=5&gsrsearch=' + encodeURIComponent(nm)).query || {}).pages) || [];
-          var hit = ps.sort(function (p, q) { return p.index - q.index; }).filter(function (p) { var c = (p.coordinates || [])[0]; return sim_(p.title, nm) >= 0.9 && c && x.lat != null && km2_(c.lat, c.lon, Number(x.lat), Number(x.lng)) < 3; })[0];
-          title = hit && hit.title;
+          var near = function (p) { var c = (p && p.coordinates || [])[0]; return c && x.lat != null && km2_(c.lat, c.lon, Number(x.lat), Number(x.lng)) < 3; };
+          var d0 = (((getJson_(api + 'prop=coordinates&redirects=1&titles=' + encodeURIComponent(nm)).query || {}).pages) || [])[0];   // 名稱剛好就是條目（或轉址）
+          if (near(d0)) title = d0.title;
+          var ps = title ? [] : ((getJson_(api + 'prop=coordinates&generator=search&gsrlimit=5&gsrsearch=' + encodeURIComponent(nm)).query || {}).pages) || [];
+          var hit = ps.sort(function (p, q) { return p.index - q.index; }).filter(function (p) { return sim_(p.title, nm) >= 0.9 && near(p); })[0];
+          title = title || (hit && hit.title);
         }
         if (!title) return;
         var p = (((getJson_(api + 'prop=extracts&explaintext=1&redirects=1&titles=' + encodeURIComponent(title)).query || {}).pages) || [])[0];
@@ -386,7 +401,7 @@ var HUB_EXPORT = (function () {
         t.push(tx.slice(0, lg === 'ja' ? 6000 : 2500));
         (x.src = x.src || []).push({ name: '維基百科' + (lg === 'ja' ? '（日文）' : ''), url: 'https://' + lg + '.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')) });
       });
-      x.text = t.join('\n');
+      x.text = t.join('\n'); x.busy = netFail || (idFail && !!x.wd);
     });
   }
   function km2_(a, b, c, d) { var r = Math.PI / 180, y = Math.pow(Math.sin((c - a) * r / 2), 2) + Math.cos(a * r) * Math.cos(c * r) * Math.pow(Math.sin((d - b) * r / 2), 2); return 12742 * Math.asin(Math.sqrt(y)); }
@@ -400,7 +415,7 @@ var HUB_EXPORT = (function () {
       if (/[0-9０-９,]+ *(日圓|円|元)|\d{1,2}:\d{2}|營業|票價|門票|公休|免費/.test(t)) return false;
       return (seen[t] = true);
     }).slice(0, 5).map(function (d) { var m = Math.round(Number(d.min) / 5) * 5; return { t: ['看', '玩', '走', '買', '吃'].indexOf(d.t) >= 0 ? d.t : '看', x: String(d.x).trim(), min: m >= 5 && m <= 120 ? m : 15 }; });
-    return { do: list, one: list.length ? String(p.one || '').slice(0, 30) : '', src: list.length ? x.src || [] : [], at: Date.now() };
+    return { do: list, one: list.length ? String(p.one || '').slice(0, 30) : '', src: list.length ? x.src || [] : [], at: Date.now(), v: 2 };
   }
 
   /* ---------- 地點正確性（規則書 R-A1、R-A2） ---------- */
@@ -579,7 +594,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 33 }; },
+    'ping': function () { return { pong: true, version: 34 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -884,7 +899,7 @@ var HUB_EXPORT = (function () {
       var rows = sh.getDataRange().getValues(), at = {}; for (var i = 1; i < rows.length; i++) at[rows[i][0]] = i;
       items.forEach(function (x) {
         x.key = x.wd || 'n:' + norm_(x.ja || x.name); var r = at[x.key];
-        if (r && !a.fresh) { var g = JSON.parse(rows[r][2]); if (g.do.length || Date.now() - g.at < 30 * 864e5) { out[x.id] = g; return; } }
+        if (r && !a.fresh) { var g = JSON.parse(rows[r][2]); if (g.do.length || (g.v === 2 && Date.now() - g.at < 30 * 864e5)) { out[x.id] = g; return; } }
         need.push(x);
       });
       if (need.length) wikiTexts_(need);
@@ -895,7 +910,7 @@ var HUB_EXPORT = (function () {
         ask.forEach(function (x, k) { x.ans = ((ans.places || []).filter(function (p) { return Number(p.i) === k; })[0]) || {}; });
       }
       need.forEach(function (x) {
-        var g = guideOf_(x); out[x.id] = g;
+        var g = guideOf_(x); out[x.id] = g; if (!g.do.length && x.busy) { g.retry = true; return; }   // 沒連上，不存，下次再試
         var row = [x.key, x.ja || x.name, JSON.stringify(g), g.at], r = at[x.key];
         if (r) sh.getRange(r + 1, 1, 1, 4).setValues([row]); else sh.appendRow(row);
       });

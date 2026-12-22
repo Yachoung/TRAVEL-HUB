@@ -59,7 +59,7 @@
     busy = true;
     try {
       const r = await TH.api('places.guide', { items: list.map((s) => ({ id: s.id, name: s.data.name, ja: s.data.ja || '', wd: s.data.wd || '', lat: s.data.lat, lng: s.data.lng })) }); let n = 0;
-      for (const s of list) { const g = (r.guides || {})[s.id], cur = await TH.docs.get(s.id); if (!g || !cur || cur.deleted || (cur.data.do || []).length) continue; const p = { doTry: TH.now() }; if (g.do.length) { p.do = g.do; if (!(cur.data.src || []).length) { p.src = g.src; p.srcAt = DD.today(); } n++; } await TH.docs.patch(s.id, p); }
+      for (const s of list) { const g = (r.guides || {})[s.id], cur = await TH.docs.get(s.id); if (!g || g.retry || !cur || cur.deleted || (cur.data.do || []).length) continue; const p = { doTry: TH.now() }; if (g.do.length) { p.do = g.do; if (!(cur.data.src || []).length) { p.src = g.src; p.srcAt = DD.today(); } n++; } await TH.docs.patch(s.id, p); }
       if (n) done();
     } catch (e) { console.warn('景點特色', e.message); } finally { busy = false; }
   };
