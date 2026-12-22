@@ -14,7 +14,7 @@ module.exports = function (opt) {
     DriveApp: { Access: {}, Permission: {}, getFolderById: () => ({ getFilesByName: (n) => { let c = (opt.files || {})[n]; return { hasNext: () => c !== undefined, next: () => ({ getBlob: () => ({ getDataAsString: () => c }) }) }; }, createFile: (b) => { const n = 'F' + ++files; store[n] = b; return { setSharing() { shared++; }, getId: () => n }; } }), getFileById: (x) => ({ getBlob: () => ({ getContentType: () => store[x].t, getBytes: () => store[x].b }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    Utilities: { formatDate: () => '2026-12', newBlob: (b, t) => ({ b, t }), base64Decode: (x) => x, base64Encode: (x) => x, getUuid: () => 'u-u' },
+    Utilities: { sleep() {}, formatDate: () => '2026-12', newBlob: (b, t) => ({ b, t }), base64Decode: (x) => x, base64Encode: (x) => x, getUuid: () => 'u-u' },
     UrlFetchApp: { fetch: opt.fetch, fetchAll: (l) => l.map((x) => opt.fetch(x.url, x)) },
     CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) } };
   const src = fs.readFileSync(path.join(__dirname, '..', 'hub.js'), 'utf8');

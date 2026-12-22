@@ -309,8 +309,10 @@ var HUB_EXPORT = (function () {
     var models = (p.getProperty('GEMINI_MODEL') || 'gemini-flash-latest,gemini-flash-lite-latest').split(',');
     /* 12/19 實測：flash-lite-latest（3.5 flash lite）約 1 秒；flash-latest（3.8 flash）7～44 秒不穩；2.5 系列已停用 */
     if (opt && opt.fast) models = ['fast:gemini-flash-lite-latest'].concat(models);
-    var last = '';
+    var last = '', busy = false;
+    if (!(opt && opt.fast)) models = models.concat(['wait', models[0], 'gemini-flash-lite-latest']);   // 忙線（5xx）才會走到這裡：等一下再試
     for (var i = 0; i < models.length; i++) {
+      if (models[i] === 'wait') { if (!busy) break; Utilities.sleep(6000); continue; }
       var m = models[i].trim(), fast = /^fast:/.test(m); m = m.replace(/^fast:/, '');
       var gc = { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW' };
       var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
@@ -324,7 +326,7 @@ var HUB_EXPORT = (function () {
         try { return { model: m, data: JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim()) }; }
         catch (e) { last = 'AI 回傳的格式不對'; continue; }
       }
-      last = (j.error && j.error.message) || ('HTTP ' + code);
+      last = (j.error && j.error.message) || ('HTTP ' + code); if (code >= 500) busy = true;
       if (code !== 404 && code !== 400 && code < 500 && !(fast && code === 429)) break;   // 額度、權限問題不用換模型（快速模型額度用完就換回預設）
     }
     throw new Error('AI 分析失敗：' + last);
@@ -577,7 +579,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 32 }; },
+    'ping': function () { return { pong: true, version: 33 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -858,9 +860,9 @@ var HUB_EXPORT = (function () {
       need_(who, 'viewer');
       var lat = Number(a.lat), lng = Number(a.lng), rad = Math.min(2000, Number(a.radius) || 700);
       if (!isFinite(lat) || !isFinite(lng)) throw new Error('沒有位置');
-      var cache = CacheService.getScriptCache(), ck = 'ar1_' + [lat.toFixed(3), lng.toFixed(3), rad].join('_'), hit = cache.get(ck);
+      var cache = CacheService.getScriptCache(), ck = 'ar2_' + [lat.toFixed(3), lng.toFixed(3), rad].join('_'), hit = cache.get(ck);
       if (hit) return JSON.parse(hit);
-      var G = { eat: ['cafe', 'coffee_shop', 'tea_house', 'bakery', 'dessert_shop', 'ice_cream_shop', 'confectionery', 'candy_store'], shop: ['gift_shop', 'market', 'shopping_mall', 'department_store', 'book_store', 'home_goods_store', 'clothing_store'] }, out = { eat: [], shop: [] };
+      var G = { eat: ['cafe', 'coffee_shop', 'tea_house', 'bakery', 'dessert_shop', 'ice_cream_shop', 'confectionery', 'candy_store'], shop: ['gift_shop', 'market', 'shopping_mall', 'department_store', 'home_goods_store', 'farmers_market'] }, out = { eat: [], shop: [] };
       Object.keys(G).forEach(function (k) {
         use_('g.nearby');
         var j = gplaces_('places:searchNearby', { includedPrimaryTypes: G[k], maxResultCount: 20, rankPreference: 'POPULARITY', languageCode: 'zh-TW',

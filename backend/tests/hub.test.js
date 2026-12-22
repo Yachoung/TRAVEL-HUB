@@ -123,6 +123,6 @@ test('附近點心和購物：歇業、評分低、評論少的不要', () => {
   const r = f.call('places.around', { lat: 34, lng: 133 }); A.deepEqual(r.eat.map((p) => p.gid), ['好']); A.equal(r.shop.length, 1); A.throws(() => f.call('places.around', {}), /沒有位置/);
 });
 test('AI 太忙（503）會換下一個模型，額度用完（429）就停', () => {
-  const run = (code) => { const seen = []; const f = withSheets(fake({ fetch: (u, o) => { if (!/generativelanguage/.test(u)) return guideFetch({}, [])(u, o); seen.push(u); return { getResponseCode: () => (seen.length === 1 ? code : 200), getContentText: () => JSON.stringify(seen.length === 1 ? { error: { message: 'busy' } } : { candidates: [{ content: { parts: [{ text: '{"places":[]}' }] } }] }) }; } })); try { f.call('places.guide', { items: [{ id: 'a', name: 'x', wd: 'Q1' }] }); } catch (e) { /* 429 */ } return seen.length; };
-  A.equal(run(503), 2); A.equal(run(429), 1);
+  const run = (code, times = 1) => { const seen = []; const f = withSheets(fake({ fetch: (u, o) => { if (!/generativelanguage/.test(u)) return guideFetch({}, [])(u, o); seen.push(u); return { getResponseCode: () => (seen.length <= times ? code : 200), getContentText: () => JSON.stringify(seen.length <= times ? { error: { message: 'busy' } } : { candidates: [{ content: { parts: [{ text: '{"places":[]}' }] } }] }) }; } })); try { f.call('places.guide', { items: [{ id: 'a', name: 'x', wd: 'Q1' }] }); } catch (e) { /* 429 */ } return seen.length; };
+  A.equal(run(503), 2); A.equal(run(429), 1); A.equal(run(503, 3), 4);
 });
