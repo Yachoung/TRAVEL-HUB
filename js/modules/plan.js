@@ -457,7 +457,9 @@
     }
     for (let j = 0; j < r.rest.length; j++) await TH.docs.save('stop', Object.assign({}, r.rest[j], { day: 0, order: j + 1 }), { trip: t.id });
     await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
-    TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個、待排 ' + r.rest.length + ' 個');
+    TH.toast('正在大景點附近找點心和購物…', 8000);
+    const more = TH.fill ? await TH.fill.auto(t.id) : 0;
+    TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個' + (more ? '，補了 ' + more + ' 家點心和小店' : '') + '、待排 ' + r.rest.length + ' 個');
   }
 
 
