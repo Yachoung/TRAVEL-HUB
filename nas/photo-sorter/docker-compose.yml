@@ -6,6 +6,7 @@ services:
     image: photo-sorter:1
     container_name: photo-sorter
     restart: "no"
+    mem_limit: 1536m          # 跟 run.sh 相同
     environment:
       - SORTER_MODE=dryrun
       - TZ=Asia/Taipei
