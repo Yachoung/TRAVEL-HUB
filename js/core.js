@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.17.0';
+  TH.VERSION = '0.18.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -218,7 +218,7 @@
   TH.render = async function () {
     const parts = (location.hash.replace(/^#\/?/, '') || 'trips').split('/').map(decodeURIComponent);
     const m = TH.modules.find((x) => x.id === parts[0]) || TH.modules[0];
-    document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('cur', a.dataset.id === m.id));
+    document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('cur', a.dataset.id === (m.parent || m.id)));
     const view = document.getElementById('view');
     TH.setTitle(m.title, null);
     try { await m.render(view, parts.slice(1)); } catch (e) { console.error(e); view.innerHTML = '<div class="empty">畫面出錯：' + TH.esc(e.message) + '</div>'; }

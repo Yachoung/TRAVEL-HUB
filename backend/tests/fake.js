@@ -8,18 +8,18 @@ module.exports = function (opt) {
     getDataRange: () => ({ getValues: () => rows }), appendRow: (x) => rows.push(x) });
   const sheets = { docs: mk([['id', 'kind', 'trip', 'json', 'updated', 'deleted']]), tokens: mk([['t'], ['ED', 'per_wife', 'editor', '', '']]) };
   const props = { OWNER_TOKEN: 'OWN', GOOGLE_MAPS_KEY: 'k', SERPAPI_KEY: 'k', GEMINI_KEY: 'k' };
-  let files = 0;
+  let files = 0, shared = 0; const store = {};
   const g = {
     SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => sheets[n] }) },
-    DriveApp: { Access: {}, Permission: {}, getFolderById: () => ({ createFile: () => ({ setSharing() {}, getId: () => 'F' + ++files }) }) },
+    DriveApp: { Access: {}, Permission: {}, getFolderById: () => ({ createFile: (b) => { const n = 'F' + ++files; store[n] = b; return { setSharing() { shared++; }, getId: () => n }; } }), getFileById: (x) => ({ getBlob: () => ({ getContentType: () => store[x].t, getBytes: () => store[x].b }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    Utilities: { formatDate: () => '2026-12', newBlob: () => ({}), base64Decode: (x) => x, getUuid: () => 'u-u' },
+    Utilities: { formatDate: () => '2026-12', newBlob: (b, t) => ({ b, t }), base64Decode: (x) => x, base64Encode: (x) => x, getUuid: () => 'u-u' },
     UrlFetchApp: { fetch: opt.fetch, fetchAll: (l) => l.map((x) => opt.fetch(x.url, x)) },
     CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) } };
   const src = fs.readFileSync(path.join(__dirname, '..', 'hub.js'), 'utf8');
   const hub = new Function(...Object.keys(g), src + '\nreturn HUB_EXPORT;')(...Object.values(g));
   const call = (api, args, token) => JSON.parse(JSON.stringify(hub.handle({ api, args: JSON.parse(JSON.stringify(args || {})), token: token || 'OWN' })));
   const docs = (kind) => sheets.docs.rows.slice(1).map((r) => JSON.parse(r[3])).filter((d) => !kind || d.kind === kind);
-  return { hub, call, docs, sheets };
+  return { hub, call, docs, sheets, shared: () => shared };
 };

@@ -8,7 +8,7 @@ var HUB_EXPORT = (function () {
   var RANK = { viewer: 1, editor: 2, owner: 3 };
   var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event',
     'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict'];
-  var SENSITIVE = ['confirmCode', 'privateNote']; // 只能看的人收不到這些欄位
+  var SENSITIVE = ['confirmCode', 'privateNote', 'files']; // 只能看的人收不到這些欄位
   var MAX_JSON = 45000; // 試算表一格最多 5 萬字
   var RADAR_SHEET = '1Yoe2-8CTtU0AMxvrW73zQKfGJktvl8UiL8H8nF-kqAE';   // 機票雷達（價格紀錄、追蹤城市）
   var PLACES_SHEET = '1yoMZhluk4hpnpFZrPqjEappdONpF1W-iJTugIIyBIgM';  // 景點庫（Wikidata，CC0）
@@ -62,6 +62,19 @@ var HUB_EXPORT = (function () {
       var f = folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], doc.id + '-' + i + '.jpg'));
       f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // 只有知道連結的人看得到（公開貼文的截圖）
       return 'drive:' + f.getId();
+    });
+    return !!folder;
+  }
+  /** 票券圖：存成私人檔案（不開連結分享），換成 priv:<編號>。只能透過 files.get 拿 */
+  function storePrivate_(doc) {
+    var d = doc.data || {};
+    if (doc.kind !== 'booking' || !Array.isArray(d.files)) return false;
+    var folder = null;
+    d.files = d.files.slice(0, 6).map(function (s, i) {
+      var m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(s || '');
+      if (!m) return s;
+      folder = folder || DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FILES_FOLDER'));
+      return 'priv:' + folder.createFile(Utilities.newBlob(Utilities.base64Decode(m[2]), m[1], doc.id + '-' + i + '.jpg')).getId();
     });
     return !!folder;
   }
@@ -237,6 +250,7 @@ var HUB_EXPORT = (function () {
     if (res.getResponseCode() !== 200) throw new Error('Google 地點服務錯誤：' + ((j.error && j.error.message) || res.getResponseCode()));
     return j;
   }
+  function hm_(t) { return t ? ('0' + (t.hour || 0)).slice(-2) + ':' + ('0' + (t.minute || 0)).slice(-2) : ''; }
   function slimPlace_(x) {
     return {
       gid: x.id, name: (x.displayName || {}).text || '', rating: x.rating || null, count: x.userRatingCount || 0,
@@ -244,6 +258,7 @@ var HUB_EXPORT = (function () {
       lat: x.location ? x.location.latitude : null, lng: x.location ? x.location.longitude : null,
       openNow: x.currentOpeningHours ? x.currentOpeningHours.openNow : null,
       hours: x.regularOpeningHours ? x.regularOpeningHours.weekdayDescriptions || [] : [],
+      periods: x.regularOpeningHours ? (x.regularOpeningHours.periods || []).map(function (p) { return { d: (p.open || {}).day, o: hm_(p.open), c: hm_(p.close) }; }) : null,
       maps: x.googleMapsUri || '', web: x.websiteUri || '',
       summary: x.editorialSummary ? x.editorialSummary.text : '',
       reviews: (x.reviews || []).slice(0, 5).map(function (r) {
@@ -516,7 +531,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 28 }; },
+    'ping': function () { return { pong: true, version: 29 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1082,6 +1097,16 @@ var HUB_EXPORT = (function () {
       return { docs: out, serverTime: Date.now() };
     },
 
+    /** 拿票券圖（只給可編輯的成員；檔案編號一定要在那張票券裡） */
+    'files.get': function (a, who) {
+      need_(who, 'editor');
+      var t = readDocs_(), i = t.index[a.id], doc = i === undefined ? null : JSON.parse(t.rows[i][3]);
+      if (!doc || doc.kind !== 'booking' || doc.deleted || !inScope_(who, doc)) throw new Error('找不到這張票券');
+      if (((doc.data || {}).files || []).indexOf(a.ref) < 0 || !/^priv:/.test(a.ref)) throw new Error('找不到這個檔案');
+      var b = DriveApp.getFileById(a.ref.slice(5)).getBlob();
+      return { url: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
+    },
+
     /** 回 saved、merged（自動合併）、conflicts（以雲端為準）、docs（手機要換成的雲端版本）。
      *  手機有送 base（改之前的版本）才能逐欄合併；沒送的舊版 App 照舊比版本號 */
     'sync.push': function (a, who) {
@@ -1109,7 +1134,7 @@ var HUB_EXPORT = (function () {
               }
             }
             delete out.base; delete out.dirty;
-            var img = storeImages_(out);
+            var img = storeImages_(out); img = storePrivate_(out) || img;
             out.updated = Date.now(); // 用後端時間，手機時間不準也不會漏同步
             out.updatedBy = by;
             if (JSON.stringify(out).length > MAX_JSON) throw new Error('資料太大');

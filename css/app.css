@@ -1,5 +1,5 @@
 :root{
-  --bg:#f6f4ef; --card:#fff; --ink:#22201c; --sub:#6d675d; --line:#e6e1d6;
+  --bg:#f8f7f4; --card:#fff; --ink:#1f2937; --sub:#6b7280; --line:#ebe8e0;
   --accent:#c2410c; --accent-soft:#fde7d9; --ok:#15803d; --warn:#b45309; --bad:#b91c1c;
   --r:16px; --tabh:64px;
   --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
@@ -9,8 +9,8 @@ html,body{margin:0;background:var(--bg);color:var(--ink);
   font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",sans-serif}
 button,input,select,textarea{font:inherit;color:inherit}
 #top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;
-  padding:calc(var(--safe-t) + 10px) 16px 10px;background:rgba(246,244,239,.92);backdrop-filter:blur(12px);
-  border-bottom:1px solid var(--line)}
+  padding:calc(var(--safe-t) + 10px) 16px 10px;background:rgba(248,247,244,.92);backdrop-filter:blur(12px);
+}
 #top h1{flex:1;margin:0;font-size:20px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .iconbtn{border:0;background:none;font-size:30px;line-height:1;padding:0 6px;cursor:pointer}
 .pill{font-size:12px;padding:3px 10px;border-radius:99px;background:#ece8df;color:var(--sub);white-space:nowrap}
@@ -21,9 +21,9 @@ main{padding:16px 16px calc(var(--tabh) + var(--safe-b) + 24px);max-width:720px;
 #tabs a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   text-decoration:none;color:var(--sub);font-size:11px}
 #tabs a .ic{font-size:22px;line-height:1}
-#tabs a.cur{color:var(--accent);font-weight:700}
+#tabs a.cur{color:var(--ink);font-weight:700}
 h2{font-size:17px;margin:22px 0 10px} h2:first-child{margin-top:4px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
+.card{background:var(--card);box-shadow:0 1px 2px rgba(31,41,55,.04),0 8px 24px rgba(31,41,55,.06);border-radius:var(--r);padding:14px 16px;margin-bottom:12px}
 .card.tap{cursor:pointer} .card.tap:active{transform:scale(.99)}
 .row{display:flex;align-items:center;gap:10px}
 .grow{flex:1;min-width:0}

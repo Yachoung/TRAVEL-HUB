@@ -9,15 +9,16 @@
   const { esc } = TH;
 
   /* ---------- 估算參數 ---------- */
-  const STAY = { '寺社': 60, '城跡・歷史': 75, '博物館・美術館': 90, '公園・庭園': 90, '溫泉': 120, '自然': 120, '市場・購物': 75, '景點・設施': 75, '住宿': 0, '其他': 60, '餐廳': 60, '咖啡甜點': 45, '購物': 75, '百貨': 90, '伴手禮': 30, '景點': 75 };
-  const INSIDE = { '寺社': 2500, '城跡・歷史': 3500, '博物館・美術館': 2500, '公園・庭園': 4000, '溫泉': 800, '自然': 5000, '市場・購物': 2500, '景點・設施': 2500, '其他': 1500, '餐廳': 300, '咖啡甜點': 200, '購物': 2500, '百貨': 3000, '伴手禮': 800, '景點': 2500 };
+  /* 停留時間、步數只讀分類總表（規則書 4-4） */
+  const X = window.TH_TAX, cat2 = (x) => X.catOf(x.cat, x.name);
+  const stayOf = (x) => X.stay(cat2(x)), insideOf = (x) => X.steps(cat2(x));
   const DAY_START = 9 * 60 + 30;          // 09:30 出門
   const FULL_DAY = 8 * 60;                // 整天可用 8 小時（含交通）
   const FIRST_DAY = 3.5 * 60, LAST_DAY = 2.5 * 60;
   const BASE_STEPS = 1500;                // 飯店、吃飯等零碎步數
 
   function km(a, b) {
-    if (a.lat == null || b.lat == null) return 2;
+    if (!a || !b || a.lat == null || b.lat == null) return Infinity;   // 沒定位不猜距離
     const R = 6371, r = Math.PI / 180;
     const dLa = (b.lat - a.lat) * r, dLo = (b.lng - a.lng) * r;
     const x = Math.sin(dLa / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLo / 2) ** 2;
@@ -51,34 +52,17 @@
     return lims.length ? Math.min(...lims) : (await TH.settings.get('stepLimit')) || 18000;
   }
 
-  /** 算每天的時間表和步數 */
-  function schedule(stops, base, limit) {
-    let t = DAY_START, prev = base, steps = BASE_STEPS;
-    const rows = stops.map((s) => {
-      const l = legOf(prev, s.data, s.data.rt);
-      t += l.min;
-      const row = { s, leg: l, arrive: t, leave: t + (Number(s.data.stay) || 0) };
-      t = row.leave;
-      steps += l.steps + (INSIDE[s.data.cat] || 1500);
-      prev = s.data;
-      return row;
-    });
-    if (stops.length && base) { const back = legOf(prev, base, stops[stops.length - 1].data.rtBack); steps += back.steps; t += back.min; }
-    const real = rows.length > 0 && rows.every((r) => r.leg.real);
-    return { rows, end: t, steps, over: steps > limit, real };
-  }
-
   /* ---------- 產生草稿 ----------
    * 1. 整天的日子：先挑「離住宿最遠」的景點當當天的中心（例如小樽一日遊），再把它附近的景點串進來，
    *    每天的數量盡量平均，時間或步數滿了就停。
    * 2. 抵達日、回程日：只放住宿附近（8 公里內）剩下的景點。
    * 3. 每天的順序：從住宿出發，每次走最近的下一站。
-   * 4. 放不下的進「備選」。 */
+   * 4. 放不下的進「待排」。 */
   function fits(dayList, c, base, cap, limit) {
     const test = dayList.concat([c]);
     const ordered = nnOrder(test, base);
     let t = 0, steps = BASE_STEPS, cur = base;
-    ordered.forEach((x) => { const l = leg(cur, x); t += l.min + x.stay; steps += l.steps + (INSIDE[x.cat] || 1500); cur = x; });
+    ordered.forEach((x) => { const l = leg(cur, x); t += l.min + x.stay; steps += l.steps + insideOf(x); cur = x; });
     const back = leg(cur, base); t += back.min; steps += back.steps;
     return t <= cap && steps <= limit;
   }
@@ -182,7 +166,7 @@
       } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
       const mine = (await TH.docs.list('place')).filter((p) => p.data.lat != null && w.areas.some((a) => [p.data.area, p.data.city].some((x) => x && (a.includes(x) || x.includes(a.split('・')[0])))));
       const all = [];
-      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, desc: p.data.note, mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [], dwell: p.data.dwell || null }));
+      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, geoLevel: p.data.geoLevel || '', desc: p.data.note, mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [], dwell: p.data.dwell || null }));
       w.areas.forEach((a) => (w.lib[a] || []).forEach((p) => {
         if (p.status === '不去' || p.cat === '住宿' || p.lat === '' || p.lat == null) return;
         if (all.some((x) => x.wd && x.wd === p.id)) return;
@@ -197,7 +181,7 @@
       const n = dayCount(d);
       const cnt = () => Object.values(w.picked).filter(Boolean).length;
       const draw = () => {
-        view.innerHTML = head + '<h2>想去哪些地方？</h2><p class="muted small">已先勾好口袋名單、你標過「想去」的，和人氣最高的景點。' + n + ' 天大約可以排 ' + Math.max(3, (n - 1) * 4) + ' 個，多勾的會放進「備選」。</p>' +
+        view.innerHTML = head + '<h2>想去哪些地方？</h2><p class="muted small">已先勾好口袋名單、你標過「想去」的，和人氣最高的景點。' + n + ' 天大約可以排 ' + Math.max(3, (n - 1) * 4) + ' 個，多勾的會放進「待排」。</p>' +
           '<div class="row small" style="margin:0 2px 8px"><span class="grow">已選 <b>' + cnt() + '</b> 個</span><button class="btn sec small" id="w_none">全部取消</button></div>' +
           all.map((x) => '<label class="card pick"><input type="checkbox" data-k="' + esc(x.key) + '"' + (w.picked[x.key] ? ' checked' : '') + '>' +
             '<span class="grow"><b>' + esc(x.name) + '</b>' + (x.mine ? ' <span class="tag ok">口袋名單</span>' : '') + (x.want ? ' <span class="tag ok">想去</span>' : '') +
@@ -459,17 +443,21 @@
 
   async function generate(t, w, sel) {
     const d = t.data, n = dayCount(d), limit = await stepLimitOf(t.id);
-    const spots = sel.map((x) => ({ name: x.name, ja: x.ja || '', cat: x.cat, lat: x.lat, lng: x.lng, stay: dwellStay(x.dwell) || STAY[x.cat] || 60, wd: x.wd || null, area: x.area, desc: x.desc || '', gid: x.gid || '', pid: x.pid || '', dwell: x.dwell || null }));
+    const old = await TH.docs.list('stop', { trip: t.id });
+    /* 自己設定過的（必去、約好時間、分開走、鎖定、綁了票券）留著，不重排 */
+    const bk = (await TH.docs.list('booking', { trip: t.id })).map((x) => x.data.ref);
+    const kept = old.filter((s) => s.data.locked || s.data.must || s.data.arrive || s.data.track || bk.includes(s.id));
+    const same = (a, b) => (a.wd && a.wd === b.wd) || (a.gid && a.gid === b.gid) || (a.pid && a.pid === b.pid) || a.name === b.name;
+    const spots = sel.filter((x) => !kept.some((k) => same(k.data, x))).map((x) => ({ name: x.name, ja: x.ja || '', cat: x.cat, lat: x.lat, lng: x.lng, stay: dwellStay(x.dwell) || stayOf(x), wd: x.wd || null, area: x.area, desc: x.desc || '', gid: x.gid || '', pid: x.pid || '', dwell: x.dwell || null, geoLevel: x.geoLevel || '' }));
     const r = draft(spots, w.base, n, limit);
     // 清掉舊的草稿站點（自己鎖定的保留）
-    const old = await TH.docs.list('stop', { trip: t.id });
-    for (const s of old) if (!s.data.locked) await TH.docs.remove(s.id);
+    for (const s of old) if (!kept.includes(s)) await TH.docs.remove(s.id);
     for (let i = 0; i < r.days.length; i++) {
-      for (let j = 0; j < r.days[i].length; j++) await TH.docs.save('stop', Object.assign({}, r.days[i][j], { day: i + 1, order: j + 1 }), { trip: t.id });
+      for (let j = 0; j < r.days[i].length; j++) await TH.docs.save('stop', Object.assign({}, r.days[i][j], { day: i + 1, order: j + 1 + kept.filter((k) => k.data.day === i + 1).length }), { trip: t.id });
     }
     for (let j = 0; j < r.rest.length; j++) await TH.docs.save('stop', Object.assign({}, r.rest[j], { day: 0, order: j + 1 }), { trip: t.id });
     await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
-    TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個、備選 ' + r.rest.length + ' 個');
+    TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個、待排 ' + r.rest.length + ' 個');
   }
 
 
@@ -502,7 +490,7 @@
   };
 
   /* ---------- 找附近的餐廳（插進某一天） ---------- */
-  async function findFood(tripId, day, anchor, list, after) {
+  async function findFood(tripId, day, anchor, list, after, track) {
     const card = TH.sheet.open('<h3>' + esc(anchor.name) + ' 附近的餐廳</h3><div class="chips" id="ff_t">' +
       [['restaurant', '餐廳'], ['ramen_restaurant', '拉麵'], ['sushi_restaurant', '壽司'], ['cafe', '咖啡'], ['bakery', '麵包甜點']].map((t, i) => '<button data-t="' + t[0] + '" class="' + (i ? '' : 'cur') + '">' + t[1] + '</button>').join('') +
       '</div><div id="ff" class="muted">查詢中…</div>');
@@ -519,7 +507,7 @@
           const p = r.places[+b.dataset.add];
           const after_ = list.findIndex((s) => s.id === after);
           const arr = list.slice();
-          const doc = await TH.docs.save('stop', { name: p.name, cat: '餐廳', lat: p.lat, lng: p.lng, stay: 60, gid: p.gid, day, order: 0, source: 'google' }, { trip: tripId });
+          const doc = await TH.docs.save('stop', { name: p.name, cat: '餐廳', lat: p.lat, lng: p.lng, stay: 60, gid: p.gid, geoLevel: '精準', track: track || '', day, order: 0, source: 'google' }, { trip: tripId });
           arr.splice(after_ + 1, 0, doc);
           for (let k = 0; k < arr.length; k++) await TH.docs.save('stop', Object.assign({}, arr[k].data, { order: k + 1 }), { id: arr[k].id, trip: tripId });
           TH.sheet.close(); TH.toast('已加入'); TH.render();
@@ -531,122 +519,9 @@
     run('restaurant');
   }
 
-  /* ---------- 行程草稿畫面 ---------- */
-  const curDay = {};
-
-  async function board(view, tripId) {
-    const t = await TH.docs.get(tripId);
-    if (!t) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
-    const d = t.data, n = dayCount(d), base = (d.plan && d.plan.base) || null;
-    TH.setTitle('行程：' + d.name, '#/trips/' + tripId);
-    const limit = await stepLimitOf(tripId);
-    const stops = await TH.docs.list('stop', { trip: tripId });
-    if (!stops.length) {
-      view.innerHTML = '<div class="empty"><div class="big">🧭</div><p>還沒有行程草稿</p><button class="btn" id="go">開始引導規劃</button></div>';
-      TH.$('#go', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard'); return;
-    }
-    const pdw = {}; (await TH.docs.list('place')).forEach((p) => { if (p.data.dwell) pdw[p.id] = p.data.dwell; });
-    const byDay = {}; stops.forEach((s) => (byDay[s.data.day] = byDay[s.data.day] || []).push(s));
-    Object.values(byDay).forEach((a) => a.sort((x, y) => x.data.order - y.data.order));
-    const day = curDay[tripId] === 0 ? 0 : Math.min(curDay[tripId] || 1, n);
-    const list = byDay[day] || [], rest = byDay[0] || [];
-    const sc = schedule(list, base, limit);
-    let h = '<div class="chips scroll">' + Array.from({ length: n }, (_, i) => {
-      const k = i + 1, ss = schedule(byDay[k] || [], base, limit);
-      return '<button data-day="' + k + '" class="' + (k === day ? 'cur' : '') + '">' + dateOf(d, k) + (ss.over ? ' ⚠️' : '') + '</button>';
-    }).join('') + '<button data-day="0" class="' + (day === 0 ? 'cur' : '') + '">備選 ' + rest.length + '</button></div>';
-    if (base) h += '<div class="small muted" style="margin:0 2px 8px">🏨 住宿：' + esc(base.name) + ' <a href="#/plan/' + tripId + '/wizard/3">' + (base.guess ? '暫定，找住宿' : '換住宿') + '</a></div>';
-    if (day === 0) {
-      h += '<p class="small muted">沒排進去的景點放這裡，可以排到任何一天。</p>';
-      h += rest.length ? rest.map((s) => '<div class="card stop"><div class="row"><div class="grow"><div class="title">' + esc(s.data.name) + '</div><div class="small muted">' + esc(s.data.cat) + '・' + esc(s.data.area || '') + '</div></div>' +
-        '<select data-mv="' + s.id + '"><option value="">排到…</option>' + Array.from({ length: n }, (_, k) => '<option value="' + (k + 1) + '">' + dateOf(d, k + 1) + '</option>').join('') + '</select></div></div>').join('')
-        : '<div class="empty"><p class="muted">沒有備選</p></div>';
-    } else {
-      const pct = Math.min(100, Math.round((sc.steps / limit) * 100));
-      h += '<div class="card"><div class="row"><b class="grow">' + dateOf(d, day) + (day === 1 ? '・抵達日' : day === n ? '・回程日' : '') + '</b>' +
-        '<span class="small ' + (sc.over ? 'bad' : 'muted') + '">約 ' + sc.steps.toLocaleString() + ' / ' + limit.toLocaleString() + ' 步</span></div>' +
-        '<div class="meter"><i style="width:' + pct + '%;background:' + (sc.over ? 'var(--bad)' : pct > 85 ? 'var(--warn)' : 'var(--ok)') + '"></i></div>' +
-        '<div class="small muted">' + (list.length ? '09:30 出門 → 約 ' + hhmm(sc.end) + ' 回到住宿' : '這天還沒有安排') + (sc.over ? '・<b style="color:var(--bad)">超過步數上限，建議移一個到別天或改搭計程車</b>' : '') + '</div></div>';
-      let prev = base;
-      sc.rows.forEach((r, i) => {
-        const s = r.s, x = s.data, dw = (x.pid && pdw[x.pid]) || x.dwell;
-        const nav = 'https://www.google.com/maps/dir/?api=1' + (prev && prev.lat != null ? '&origin=' + prev.lat + ',' + prev.lng : '') + '&destination=' + encodeURIComponent(x.lat != null ? x.lat + ',' + x.lng : x.name) + '&travelmode=' + (r.leg.mode === '走路' || r.leg.walk ? 'walking' : 'transit');
-        h += '<div class="leg small muted">↓ ' + r.leg.mode + ' 約 ' + r.leg.min + ' 分' + (r.leg.km ? '（' + r.leg.km.toFixed(1) + ' km）' : '') + ' <a href="' + esc(nav) + '" target="_blank" rel="noopener">導航</a></div>' +
-          '<div class="card stop"><div class="row"><div class="grow"><div class="small" style="color:var(--accent)">' + hhmm(r.arrive) + '–' + hhmm(r.leave) + '</div>' +
-          '<div class="title">' + esc(x.name) + '</div><div class="small muted">' + esc(x.cat) + (x.ja && x.ja !== x.name ? '・' + esc(x.ja) : '') + '</div></div>' +
-          '<div class="col"><button class="btn sec small" data-up="' + s.id + '"' + (i ? '' : ' disabled') + '>↑</button><button class="btn sec small" data-dn="' + s.id + '"' + (i < list.length - 1 ? '' : ' disabled') + '>↓</button></div></div>' +
-          crowdHTML(dw, d, day, r.arrive, r.leave) +
-          '<div class="row small" style="margin-top:6px;flex-wrap:wrap">停留 <button class="btn sec small" data-st="' + s.id + '" data-v="-15">−</button><b>' + x.stay + ' 分</b><button class="btn sec small" data-st="' + s.id + '" data-v="15">＋</button>' + (dw && dw.text && dw.max != null ? '<span class="muted">Google：大家通常停留 ' + esc(dwellZh(dw)) + '</span>' : '') +
-          '<select data-mv="' + s.id + '"><option value="">移到…</option>' + Array.from({ length: n }, (_, k) => k + 1).filter((k) => k !== day).map((k) => '<option value="' + k + '">' + dateOf(d, k) + '</option>').join('') + '<option value="0">備選</option></select></div>' +
-          '<div class="row" style="margin-top:6px;gap:6px"><button class="btn sec small" data-gr="' + s.id + '">⭐ 評分・營業時間</button>' +
-          (x.cat !== '餐廳' ? '<button class="btn sec small" data-food="' + s.id + '">🍜 附近吃什麼</button>' : '') + '</div></div>';
-        prev = x;
-      });
-      if (list.length && base) { const b = legOf(prev, base, list[list.length - 1].data.rtBack); h += '<div class="leg small muted">↓ ' + b.mode + ' 約 ' + b.min + ' 分 回到住宿</div>'; }
-    }
-    h += (day > 0 && list.length ? '<button class="btn block" id="p_rt" style="margin-top:8px">🚃 ' + (sc.real ? '重新查' : '用 Google 查') + '這天的真實交通時間</button>' : '') +
-      '<div class="wnav"><button class="btn sec" id="p_redo">重新引導</button><button class="btn sec" id="p_hotel">🏨 住宿</button><button class="btn sec" id="p_map">路線地圖</button></div>' +
-      '<p class="small muted">' + (sc.real ? '走路和計程車時間來自 Google 路線；日本的電車、巴士 Google 不提供給程式查，所以用估算，出發時按「導航」看 Google 地圖的實際班次。調整順序後要再按一次。' : '目前的交通時間是直線距離估算（1.2 公里內算走路，其他算搭車）。按上面的按鈕改用 Google 真實路線。') + '</p>';
-    view.innerHTML = h;
-
-    const save = (s, patch) => TH.docs.save('stop', Object.assign({}, s.data, patch), { id: s.id, trip: tripId });
-    const find = (id) => stops.find((s) => s.id === id);
-    const renum = async (arr) => { for (let i = 0; i < arr.length; i++) if (arr[i].data.order !== i + 1) await save(arr[i], { order: i + 1 }); };
-    view.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { curDay[tripId] = +b.dataset.day; board(view, tripId); }));
-    view.querySelectorAll('[data-up],[data-dn]').forEach((b) => (b.onclick = async () => {
-      const id = b.dataset.up || b.dataset.dn, arr = list.slice(), i = arr.findIndex((s) => s.id === id), j = b.dataset.up ? i - 1 : i + 1;
-      [arr[i], arr[j]] = [arr[j], arr[i]]; await renum(arr); board(view, tripId);
-    }));
-    view.querySelectorAll('[data-st]').forEach((b) => (b.onclick = async () => {
-      const s = find(b.dataset.st); await save(s, { stay: Math.max(15, (Number(s.data.stay) || 0) + Number(b.dataset.v)) }); board(view, tripId);
-    }));
-    view.querySelectorAll('[data-mv]').forEach((sel) => (sel.onchange = async () => {
-      if (sel.value === '') return;
-      const s = find(sel.dataset.mv), to = Number(sel.value);
-      await save(s, { day: to, order: ((byDay[to] || []).length) + 1 });
-      await renum((byDay[s.data.day] || []).filter((x) => x.id !== s.id));
-      board(view, tripId);
-    }));
-    view.querySelectorAll('[data-gr]').forEach((b) => (b.onclick = () => {
-      const s = find(b.dataset.gr);
-      TH.gplace(s.data, (gid) => save(s, { gid }));
-    }));
-    view.querySelectorAll('[data-food]').forEach((b) => (b.onclick = () => {
-      const s = find(b.dataset.food);
-      findFood(tripId, day, s.data, list, s.id);
-    }));
-    const rtb = TH.$('#p_rt', view);
-    if (rtb) rtb.onclick = async () => {
-      if (!base) return TH.toast('還沒有住宿位置，先到引導第 3 步設定');
-      const pts = [base].concat(list.map((x) => x.data)).concat([base]);
-      if (pts.some((p) => p.lat == null)) return TH.toast('有景點沒有位置，先定位');
-      rtb.disabled = true; rtb.textContent = '查詢中…';
-      try {
-        const legs = pts.slice(0, -1).map((p, i) => ({ from: { lat: +p.lat, lng: +p.lng }, to: { lat: +pts[i + 1].lat, lng: +pts[i + 1].lng } }));
-        const r = await TH.api('routes.legs', { legs });
-        for (let i = 0; i < list.length; i++) {
-          const s0 = list[i], rt = r.legs[i] ? Object.assign({ k: legKey(pts[i], pts[i + 1]), at: Date.now() }, r.legs[i]) : null;
-          const extra = { rt };
-          if (i === list.length - 1) { const b = r.legs[i + 1]; extra.rtBack = b ? Object.assign({ k: legKey(pts[i + 1], base), at: Date.now() }, b) : null; }
-          await TH.docs.save('stop', Object.assign({}, s0.data, extra), { id: s0.id, trip: tripId });
-        }
-        TH.toast('已更新交通時間'); board(view, tripId);
-      } catch (e) { TH.toast('查詢失敗：' + e.message); rtb.disabled = false; rtb.textContent = '🚃 用 Google 查這天的真實交通時間'; }
-    };
-    TH.$('#p_redo', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard/1');
-    TH.$('#p_hotel', view).onclick = () => TH.go('#/plan/' + tripId + '/wizard/3');
-    TH.$('#p_map', view).onclick = () => {
-      const pts = list.map((s) => s.data).filter((x) => x.lat != null);
-      if (!pts.length) return TH.toast('這天沒有站點');
-      const o = base ? base.lat + ',' + base.lng : pts[0].lat + ',' + pts[0].lng;
-      const way = pts.slice(0, 9).map((x) => x.lat + ',' + x.lng).join('|');
-      window.open('https://www.google.com/maps/dir/?api=1&origin=' + o + '&destination=' + o + '&waypoints=' + encodeURIComponent(way) + '&travelmode=transit', '_blank');
-    };
-  }
-
   TH.register({
-    id: 'plan', title: '行程規劃', tab: null,
-    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : board(view, args[0])),
+    id: 'plan', title: '行程規劃', tab: null, parent: 'trips',
+    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : TH.board(view, args[0], args[1])),
   });
-  TH.plan = { draft, schedule, leg, km }; // 測試用
+  TH.plan = { draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
 })();

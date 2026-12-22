@@ -77,3 +77,17 @@ test('捷徑存地點：可疑的會標出來', () => {
   const r = f.call('quick.add', { text: 'なにわ珈琲 おすすめ' });
   A.match(r.msg, /位置要再看一下：なにわ珈琲/); A.equal(f.docs('place')[0].data.geoLevel, '區域');
 });
+
+test('票券圖存成私人檔案，不開連結分享，只有可編輯的成員拿得到', () => {
+  const f = fake(), b = { id: id('bkg', 1), kind: 'booking', trip: null, v: 1, data: { name: '門票', files: ['data:image/jpeg;base64,AAAA'] } };
+  const r = f.call('sync.push', { docs: [b] }); A.deepEqual(r.docs[0].data.files, ['priv:F1']); A.equal(f.shared(), 0);
+  f.sheets.tokens.rows.push(['VW', 'per_x', 'viewer', '', '']);
+  A.match(f.call('files.get', { id: b.id, ref: 'priv:F1' }).url, /^data:image/);
+  A.throws(() => f.call('files.get', { id: b.id, ref: 'priv:OTHER' }), /找不到/); A.throws(() => f.call('files.get', { id: b.id, ref: 'priv:F1' }, 'VW'), /權限/);
+  A.equal(f.call('sync.pull', { since: 0 }, 'VW').docs.find((d) => d.kind === 'booking').data.files, undefined);
+});
+test('別趟旅程的成員拿不到票券圖', () => {
+  const f = fake(); f.call('sync.push', { docs: [{ id: id('bkg', 1), kind: 'booking', trip: id('trp', 1), v: 1, data: { files: ['data:image/jpeg;base64,AAAA'] } }] });
+  f.sheets.tokens.rows.push(['T2', 'per_y', 'editor', id('trp', 2), '']);
+  A.throws(() => f.call('files.get', { id: id('bkg', 1), ref: 'priv:F1' }, 'T2'), /找不到/);
+});

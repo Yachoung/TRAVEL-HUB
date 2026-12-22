@@ -9,11 +9,13 @@
   const T = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
   const HOLIDAY = (d) => { const s = d.slice(5); return s >= '12-29' || s <= '01-03'; };
   function run(day) {
-    const out = [], add = (level, route, stop, title, detail) => out.push({ level, route, stop, title, detail });
+    let cur = '';
+    const out = [], add = (level, route, stop, title, detail) => out.push({ level, route, stop, title, detail, id: cur || '' });
     const wd = new Date(day.date + 'T00:00:00Z').getUTCDay(), endOf = {};
     (day.routes || []).forEach((r) => {
       let prev = null, steps = r.baseSteps || 0;
       (r.stops || []).forEach((s, i) => {
+        cur = s.id;
         const l = (r.legs || [])[i] || null, at = M(s.arrive), leave = at == null ? null : at + (s.stay || 0);
         steps += (l && l.steps || 0) + (s.steps || 0);
         if (s.lat == null || s.geoLevel === '未定位') add('錯誤', r.name, s.name, '還沒定位', '交通時間和步數都沒算到這裡');
@@ -39,7 +41,9 @@
         prev = { name: s.name, leave };
         if (s.meet && at != null) endOf[r.name + '|' + s.meet] = l && i > 0 && M(r.stops[i - 1].arrive) != null ? M(r.stops[i - 1].arrive) + (r.stops[i - 1].stay || 0) + (l.min || 0) : at;
       });
-      if (day.stepLimit && steps > day.stepLimit) add('錯誤', r.name, '', '步數超過上限', '約 ' + steps.toLocaleString('en-US') + ' 步，上限 ' + day.stepLimit.toLocaleString('en-US'));
+      cur = '';
+      const lim = r.limit || day.stepLimit;
+      if (lim && steps > lim) add('錯誤', r.name, '', '步數超過上限', '約 ' + steps.toLocaleString('en-US') + ' 步，上限 ' + lim.toLocaleString('en-US'));
       const ts = (r.stops || []).filter((s) => M(s.arrive) != null);
       if (ts.length > 1) [['午餐', 690, 810], ['晚餐', 1050, 1170]].forEach(([n, a, b]) => {
         const first = M(ts[0].arrive), e = ts[ts.length - 1], last = M(e.arrive) + (e.stay || 0);

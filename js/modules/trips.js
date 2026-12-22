@@ -11,7 +11,7 @@
   function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 86400000); }
   function countdown(t) {
     if (!t.start) return '';
-    const today = new Date().toISOString().slice(0, 10);
+    const today = TH.dd.today();
     const d = daysBetween(today, t.start);
     if (d > 0) return '還有 ' + d + ' 天出發';
     if (t.end && daysBetween(today, t.end) >= 0) return '旅行第 ' + (1 - d) + ' 天';
@@ -25,7 +25,7 @@
       view.innerHTML = jc + '<div class="empty"><div class="big">🧳</div><p>還沒有旅程</p><p class="muted">先建立一趟，之後機票、住宿、行程、照片都會放在這裡。</p></div>';
     } else {
       trips.sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
-      const today = new Date().toISOString().slice(0, 10);
+      const today = TH.dd.today();
       const past = (t) => t.data.stage === 'review' || (t.data.end && t.data.end < today);
       const cardOf = (t) => {
         const d = t.data;
@@ -92,11 +92,12 @@
     const guide = go('🧭 引導規劃', '選區域 → 挑景點 → 住宿 → 自動產生每天的草稿行程（含時間、步數）。', '#/plan/' + id + '/wizard', true);
     const gift = go('🎁 伴手禮清單', '要買的伴手禮、在哪裡買；買了打勾，全家同步。', '#/explore/gift');
     const money = go('💰 預算・記帳', '預估門票、機票、住宿的花費；買了按「已下單・記帳」，自動分帳。', '#/budget/' + id);
-    const board = go('📅 行程草稿', '每天的站點、時間、步數，可以調順序、停留時間、換天。', '#/plan/' + id);
+    const today = go('今天', '下一站、當天的票券、怎麼走。沒網路也打得開。', '#/today/' + id, s === 'travel');
+    const board = today + go('排行程', '每天的站點、時間、步數，還有檢查小幫手。', '#/plan/' + id);
     if (s === 'idea') return guide + money + go('✈️ 便宜機票', '看機票雷達找到的特價，決定出發日期。', '#/watch') + go('📌 探索目的地', '城市景點庫和你的口袋名單。', '#/explore');
     if (s === 'plan') return board + money + gift + guide + soon('伴手禮清單', '順路可以買的店會自動列出。');
-    if (s === 'book') return board + money + gift + soon('票券檢查表', '機票、住宿、交通、門票、eSIM、入境資料，哪些已完成。') + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
-    if (s === 'travel') return board + money + gift + soon('今天', '今天的行程、下一段交通、票券離線開啟。');
+    if (s === 'book') return board + money + gift + soon('票券檢查表', '機票、住宿、eSIM、入境資料，哪些已完成。') + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
+    if (s === 'travel') return board + money + gift;
     return board + money + soon('回顧', '封存、照片整理、計畫和實際比對。');
   }
 

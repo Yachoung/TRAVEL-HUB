@@ -1,0 +1,163 @@
+/* 今天頁、排行程共用：讀一天的資料、畫時間軸、票券、回報 */
+(function () {
+  'use strict';
+  const { esc, icon } = TH, D = window.TH_DAY, X = window.TH_TAX;
+  const DD = (TH.dd = {});
+  const STAYS = [[30, '30 分'], [45, '45 分'], [60, '1 小時'], [90, '90 分'], [120, '2 小時'], [150, '150 分'], [180, '3 小時'], [240, '4 小時'], [300, '半天'], [420, '整天']];
+  DD.STAYS = STAYS;
+  DD.stayTxt = (m) => { m = Number(m) || 0; const f = STAYS.find((s) => s[0] === m); return f ? f[1] : m >= 60 ? (m % 60 ? Math.floor(m / 60) + ' 小時 ' + (m % 60) + ' 分' : m / 60 + ' 小時') : m + ' 分'; };
+  const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  DD.today = () => iso(new Date());
+  DD.dateIso = (t, i) => { if (!t.start) return ''; const d = new Date(t.start + 'T00:00:00'); d.setDate(d.getDate() + i - 1); return iso(d); };
+  DD.dayOfDate = (t, s) => (t.start && s ? Math.round((new Date(s) - new Date(t.start)) / 864e5) + 1 : 0);
+  DD.canEdit = async () => (await TH.settings.get('role')) !== 'viewer';
+
+  /** 讀整趟資料 */
+  DD.load = async function (tripId) {
+    const t = await TH.docs.get(tripId); if (!t || t.deleted) return null;
+    const get = (k) => TH.docs.list(k, { trip: tripId, asc: true });
+    const [stops, tracks, members, bookings, reports, places] = await Promise.all([get('stop'), get('track'), get('member'), get('booking'), get('report'), TH.docs.list('place')]);
+    tracks.sort((a, b) => (a.data.order || 0) - (b.data.order || 0));
+    const st = await TH.settings.all(), p = st.role ? null : await TH.people.me(), pid = st.personId || (p ? p.id : '');
+    const me = members.find((m) => pid && m.data.personId === pid) || null;
+    const base = (t.data.plan && t.data.plan.base) || null, dw = {}; places.forEach((x) => { if (x.data.dwell) dw[x.id] = x.data.dwell; });
+    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, places, me, base, dw, stepLimit: st.stepLimit || 18000, edit: st.role !== 'viewer' };
+  };
+  const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
+  DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), o.base, fn);
+  DD.limitOf = (o, r) => { const ms = r.members.length ? o.members.filter((m) => r.members.includes(m.id)) : o.members; const l = ms.map((m) => Number(m.data.stepLimit) || 0).filter(Boolean); return l.length ? Math.min(...l) : o.stepLimit; };
+  /** 預設看自己那條路線 */
+  DD.myRoute = (o, dy, want) => dy.routes.find((r) => r.id === want) || dy.routes.find((r) => o.me && r.members.includes(o.me.id)) || dy.routes[0];
+
+  /* ---------- 票券：綁行程卡的跟著卡片換天；沒綁的看使用日期 ---------- */
+  DD.ticketDay = (o, b) => { const s = b.data.ref && o.stops.find((x) => x.id === b.data.ref); return s ? s.data.day : DD.dayOfDate(o.d, b.data.useDate); };
+  DD.ticketsOf = (o, day, route) => o.bookings.filter((b) => { if (DD.ticketDay(o, b) !== day) return false; const s = b.data.ref && o.stops.find((x) => x.id === b.data.ref); return !route || !s || !s.data.track || s.data.track === route.id; })
+    .sort((a, b) => (a.data.useTime || '99').localeCompare(b.data.useTime || '99'));
+  DD.booked = (o, id) => o.bookings.some((b) => b.data.ref === id);
+  const ENTRY = { qr: ['掃 QR', ['打開票面，螢幕亮度調到最亮', 'QR 對準掃描的地方', '一個人掃一張']], paper: ['插紙本票', ['票插進閘門', '過去後記得拿回票', '出站還要再用一次']], ic: ['IC 卡加特急券', ['先拿 IC 卡感應閘門', '進站後，手機打開特急券', '找到車廂和座位']], swap: ['現場換票', ['帶護照和訂單編號', '到指定櫃台換票', '換好再進場']], show: ['出示畫面', ['打開票面給工作人員看']], other: ['其他', []] };
+  const TYPES = ['門票', '餐廳訂位', '車票', '機票', '住宿', '其他'];
+
+  /* 票面圖：上傳後變成 priv:<編號>，看過或預先下載過就存在手機，沒網路也打得開 */
+  DD.file = async function (b, ref) {
+    if (/^data:/.test(ref)) return ref;
+    const hit = await TH.meta.get('pf:' + ref); if (hit) return hit;
+    const r = await TH.api('files.get', { id: b.id, ref }); await TH.meta.set('pf:' + ref, r.url); return r.url;
+  };
+  DD.prefetch = async function (o) {
+    let miss = 0;
+    if (!o.edit) return 0;
+    for (const b of o.bookings) for (const ref of b.data.files || []) { try { await DD.file(b, ref); } catch (e) { miss++; } }
+    return miss;
+  };
+
+  DD.ticketView = async function (o, b) {
+    const x = b.data, e = ENTRY[x.entry], s = x.ref && o.stops.find((q) => q.id === x.ref), day = DD.ticketDay(o, b), steps = String(x.entryNote || '').split('\n').map((q) => q.trim()).filter(Boolean);
+    const moved = x.useDate && s && s.data.day > 0 && DD.dateIso(o.d, s.data.day) !== x.useDate, who = o.members.filter((m) => (x.members || []).includes(m.id)).map((m) => m.data.name);
+    const card = TH.sheet.open('<div class="v2"><span class="cap">' + esc([x.type, day > 0 ? TH.plan.dateOf(o.d, day) : x.useDate, x.useTime].filter(Boolean).join('　')) + '</span><h1 class="serif">' + esc(x.name) + '</h1>' +
+      (moved ? '<div class="note amber">' + icon('triangle-alert', 22) + '<span><b>日期對不上</b><br>票券是 ' + esc(x.useDate.slice(5).replace('-', '/')) + '，行程已改到 ' + TH.plan.dateOf(o.d, s.data.day) + '。</span></div>' : '') +
+      '<div id="tk_f" class="tkf">' + ((x.files || []).length ? '<p class="cap">讀取票面…</p>' : '') + '</div>' +
+      '<section class="entry"><span>進站方式</span><h2>' + (e ? esc(e[0]) : '待確認') + '</h2>' + (steps.length ? steps : e ? e[1] : ['還沒填，看購票確認信或官網再填']).map((q, i) => '<div><b>' + (i + 1) + '</b><span>' + esc(q) + '</span></div>').join('') + (e && !steps.length ? '<small>這是一般步驟，實際以票券說明為準</small>' : '') + '</section>' +
+      '<div class="vcard rows">' + (who.length ? '<div class="kv"><span class="cap">誰要用</span><b>' + who.map(esc).join('、') + '</b></div>' : '') + (x.confirmCode ? '<div class="kv"><span class="cap">訂位代號</span><b>' + esc(x.confirmCode) + '</b></div>' : '') + (s ? '<div class="kv"><span class="cap">對應行程</span><b>' + esc(s.data.name) + '</b></div>' : '') + '</div>' +
+      (o.edit ? '<button class="vbtn soft" id="tk_e">' + icon('pencil', 20) + '修改</button>' : '') + '</div>');
+    const ed = TH.$('#tk_e', card); if (ed) ed.onclick = () => DD.ticketEdit(o, b);
+    const box = TH.$('#tk_f', card); let h = '';
+    for (const ref of x.files || []) { try { h += '<img src="' + esc(await DD.file(b, ref)) + '" alt="票面">'; } catch (err) { h += '<div class="note amber">' + icon('wifi-off', 22) + '<span>這張票面還沒存到手機，要有網路才看得到。</span></div>'; } }
+    box.innerHTML = h;
+  };
+
+  DD.ticketEdit = function (o, b, preset) {
+    const x = Object.assign({ type: '門票', entry: '', files: [] }, preset, b && b.data), files = (x.files || []).slice();
+    const opt = (list, cur) => list.map((q) => '<option value="' + esc(q[0]) + '"' + (String(q[0]) === String(cur || '') ? ' selected' : '') + '>' + esc(q[1]) + '</option>').join('');
+    const card = TH.sheet.open('<div class="v2"><h1 class="serif">' + (b ? '修改票券' : '加票券') + '</h1>' +
+      '<label class="f"><span>名稱</span><input type="text" id="k_n" value="' + esc(x.name || '') + '" placeholder="例如 環球影城門票"></label>' +
+      '<div class="grid2"><label class="f"><span>種類</span><select id="k_t">' + opt(TYPES.map((q) => [q, q]), x.type) + '</select></label><label class="f"><span>對應行程卡</span><select id="k_r"><option value="">沒有</option>' + opt(o.stops.slice().sort((p, q) => (p.data.day || 99) - (q.data.day || 99) || p.data.order - q.data.order).map((s) => [s.id, (s.data.day ? 'Day ' + s.data.day + ' ' : '待排 ') + s.data.name]), x.ref) + '</select></label></div>' +
+      '<div class="grid2"><label class="f"><span>使用日期</span><input type="date" id="k_d" value="' + esc(x.useDate || '') + '"></label><label class="f"><span>時間</span><input type="time" id="k_h" value="' + esc(x.useTime || '') + '"></label></div>' +
+      '<label class="f"><span>進站方式（看確認信填，不確定就選待確認）</span><select id="k_e">' + opt([['', '待確認']].concat(Object.keys(ENTRY).map((k) => [k, ENTRY[k][0]])), x.entry) + '</select></label>' +
+      '<label class="f"><span>步驟（一行一步，可空白）</span><textarea id="k_s">' + esc(x.entryNote || '') + '</textarea></label>' +
+      '<label class="f"><span>訂位代號（只能看的人看不到）</span><input type="text" id="k_c" value="' + esc(x.confirmCode || '') + '"></label>' +
+      '<div class="f"><span class="cap">誰要用</span><div class="vchips" id="k_m">' + o.members.map((m) => '<button type="button" data-m="' + m.id + '" aria-pressed="' + (!x.members || !x.members.length || x.members.includes(m.id)) + '">' + esc(m.data.name) + '</button>').join('') + '</div></div>' +
+      '<div id="k_f" class="thumbs"></div><label class="vbtn soft filebtn">' + icon('camera', 20) + '加票面截圖<input type="file" id="k_u" accept="image/*" multiple hidden></label>' +
+      '<button class="vbtn main" id="k_ok">儲存</button>' + (b ? '<button class="vbtn ghost bad" id="k_x">刪除票券</button>' : '') + '</div>');
+    const $ = (q) => TH.$('#' + q, card);
+    const draw = async () => { const h = []; for (let i = 0; i < files.length; i++) { let u = ''; try { u = b ? await DD.file(b, files[i]) : files[i]; } catch (e) { /* 沒網路 */ } h.push('<button type="button" class="thumb" data-i="' + i + '" aria-label="移除這張">' + (u ? '<img src="' + esc(u) + '" alt="">' : '圖') + '<i>✕</i></button>'); } $('k_f').innerHTML = h.join(''); };
+    draw();
+    $('k_f').onclick = (e) => { const q = e.target.closest('[data-i]'); if (q) { files.splice(+q.dataset.i, 1); draw(); } };
+    $('k_m').onclick = (e) => { const q = e.target.closest('button'); if (q) q.setAttribute('aria-pressed', q.getAttribute('aria-pressed') !== 'true'); };
+    $('k_u').onchange = async (e) => { for (const f of [...e.target.files]) { if (files.length >= 6) { TH.toast('一張票券最多 6 張圖'); break; } files.push(await TH.shrinkImage(f, 1600)); } e.target.value = ''; draw(); };
+    $('k_ok').onclick = async () => {
+      const name = $('k_n').value.trim(); if (!name) return TH.toast('請輸入名稱');
+      const on = [...$('k_m').querySelectorAll('[aria-pressed=true]')].map((q) => q.dataset.m);
+      await TH.docs.save('booking', Object.assign({}, b && b.data, { name, type: $('k_t').value, ref: $('k_r').value, useDate: $('k_d').value, useTime: $('k_h').value, entry: $('k_e').value, entryNote: $('k_s').value.trim(), confirmCode: $('k_c').value.trim(), members: on.length === o.members.length ? [] : on, files }), { id: b && b.id, trip: o.id });
+      TH.sheet.close(); TH.toast('已儲存'); TH.render();
+    };
+    if (b) $('k_x').onclick = async () => { if (!confirm('刪除「' + x.name + '」？')) return; await TH.docs.remove(b.id); TH.sheet.close(); TH.render(); };
+  };
+
+  /* ---------- 現場回報 ---------- */
+  DD.report = function (o, s) {
+    const K = ['已經歇業', '時間變了', '要排很久', '位置不對', '有電梯', '其他'], on = {};
+    const card = TH.sheet.open('<div class="v2"><h1 class="serif">' + esc(s.data.name) + '</h1><p class="cap">同行的人會馬上看到。</p><div class="pick2" id="r_k">' + K.map((k) => '<button type="button" aria-pressed="false">' + k + '</button>').join('') + '</div><label class="f"><span>想補充什麼</span><textarea id="r_n" placeholder="例如 南側出口有電梯"></textarea></label><button class="vbtn main" id="r_ok">告訴大家</button><p class="cap mid">沒網路也能送，有訊號會自動傳</p></div>');
+    TH.$('#r_k', card).onclick = (e) => { const b = e.target.closest('button'); if (!b) return; on[b.textContent] = !on[b.textContent]; b.setAttribute('aria-pressed', !!on[b.textContent]); };
+    TH.$('#r_ok', card).onclick = async () => {
+      const kinds = K.filter((k) => on[k]), note = TH.$('#r_n', card).value.trim(); if (!kinds.length && !note) return TH.toast('選一項或寫一句');
+      await TH.docs.save('report', { target: s.id, place: s.data.pid || '', name: s.data.name, kinds, note, by: (o.me && o.me.data.name) || (await TH.settings.get('myName')) || '', at: TH.now(), handled: false }, { trip: o.id });
+      TH.sheet.close(); TH.toast('已告訴大家'); TH.render();
+    };
+  };
+  DD.reportHTML = (o, s) => o.reports.filter((r) => r.data.target === s.id).slice(-2).map((r) => { const d = new Date(r.data.at); return '<div class="note amber sm">' + icon('flag', 18) + '<span><b>' + esc(r.data.kinds.concat(r.data.note || []).join('、')) + '</b><br><small>' + esc(r.data.by || '同行的人') + ' 回報，' + (d.getMonth() + 1) + '/' + d.getDate() + '</small></span></div>'; }).join('');
+
+  DD.nav = (x, from, walk) => 'https://www.google.com/maps/dir/?api=1' + (D.located(from) ? '&origin=' + from.lat + ',' + from.lng : '') + '&destination=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&destination_place_id=' + encodeURIComponent(x.gid) : '') + '&travelmode=' + (walk ? 'walking' : 'transit');
+  DD.isWalk = (l) => !!l && (l.walk || l.mode === '走路');
+  DD.legTxt = (l) => l.mode + '，約 ' + l.min + ' 分';
+
+  DD.unsure = (x) => !D.located(x) || ['待確認', '區域', '未定位'].includes(x.geoLevel);
+  DD.tags = function (o, dy, r) {
+    const x = r.s.data, out = [];
+    if (DD.unsure(x)) out.push(['amber', D.located(x) ? '位置待確認' : '還沒定位']);
+    if (r.late) out.push(['amber', '趕不上']);
+    if (x.must) out.push(['must', '必去']);
+    if (Number(x.stay)) out.push(['', DD.stayTxt(x.stay)]);
+    if (DD.booked(o, r.s.id)) out.push(['', '有票券']); else if (x.needBook) out.push(['amber', '還沒訂']);
+    if (dy.meets.includes(r.s.id)) out.push(['', '在這裡會合']);
+    return out.slice(0, 4).map((g) => '<span class="vt ' + g[0] + '">' + g[1] + '</span>').join('');
+  };
+  /** 時間軸。more(row) 回傳展開後的內容 */
+  DD.timeline = function (o, dy, route, open, more) {
+    let h = '<div class="vtl">';
+    route.rows.forEach((r) => {
+      if (r.leg) h += '<div class="lg"><span>' + icon(DD.isWalk(r.leg) ? 'footprints' : 'train-front', 16) + esc(DD.legTxt(r.leg)) + '</span></div>';
+      else if (r.unknown) h += '<div class="lg"><span>' + icon('circle-help', 16) + '交通時間算不出來</span></div>';
+      const on = open === r.s.id;
+      h += '<div class="st' + (on ? ' on' : '') + '" id="c_' + r.s.id + '"><div class="vcard"><button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '"><span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '</span><b>' + esc(r.s.data.name) + '</b><span class="tgs">' + DD.tags(o, dy, r) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + more(r) + '</div>' : '') + '</div></div>';
+    });
+    if (route.back) h += '<div class="lg"><span>' + icon(DD.isWalk(route.back) ? 'footprints' : 'train-front', 16) + esc(DD.legTxt(route.back)) + '，回到住宿</span></div>';
+    return h + '</div>';
+  };
+  DD.routeSeg = (o, dy, cur) => (dy.routes.length < 2 ? '' : '<div class="vseg" style="grid-template-columns:repeat(' + dy.routes.length + ',minmax(0,1fr))">' + dy.routes.map((r) => '<button data-route="' + r.id + '" aria-pressed="' + (r.id === cur.id) + '"><b>' + esc(r.name) + '</b><small>' + (r.members.length + ' 人' + (o.me && r.members.includes(o.me.id) ? '，你在這條' : '')) + '</small></button>').join('') + '</div>');
+  DD.bindTimeline = (view, st, redraw) => {
+    view.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { st.open = st.open === b.dataset.open ? '' : b.dataset.open; redraw(); }));
+    view.querySelectorAll('[data-route]').forEach((b) => (b.onclick = () => { st.route = b.dataset.route; st.open = ''; redraw(); }));
+  };
+
+  /* ---------- 營業時間：即時查、只放記憶體；行程卡只記「哪天查的、有沒有問題」（規則書 R-A5、S6） ---------- */
+  const HOURS = {};
+  const toOpen = (p, wd) => { if (!p) return null; if (p.length === 1 && !p[0].c) return { closed: [], from: '00:00', to: '24:00' }; const q = p.filter((v) => v.d === wd); if (!q.length) return { closed: [wd] };
+    const cl = q.map((v) => v.c).sort(); const night = q.find((v) => v.c <= v.o); return { closed: [], from: q.map((v) => v.o).sort()[0], to: night ? night.c : cl[cl.length - 1], gap: q.length > 1 }; };
+  DD.openOf = (o, s, date) => { const h = s.data.gid && HOURS[s.data.gid]; if (h) return toOpen(h.periods, new Date(date + 'T00:00:00Z').getUTCDay()); const c = s.data.hoursChk; return c && c.date === date && TH.now() - c.at < 7 * 864e5 && !c.bad ? false : null; };
+  DD.checkHours = async function (o, rows, date) {
+    let ok = 0, miss = 0;
+    for (const r of rows) {
+      const s = r.s; if (!s.data.gid) { miss++; continue; }
+      try { HOURS[s.data.gid] = await TH.api('places.google', { gid: s.data.gid }); ok++; } catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
+      const op = toOpen(HOURS[s.data.gid].periods, new Date(date + 'T00:00:00Z').getUTCDay()), end = op && D.M(op.to) <= D.M(op.from) ? 9999 : op && D.M(op.to);
+      const bad = !op ? '沒有資料' : op.closed.length ? '公休' : r.arrive < D.M(op.from) || r.arrive >= end ? '沒開' : '';
+      if (o.edit) await TH.docs.save('stop', Object.assign({}, (await TH.docs.get(s.id)).data, { hoursChk: { at: TH.now(), date, bad } }), { id: s.id, trip: o.id });
+    }
+    return { ok, miss };
+  };
+  DD.hoursLine = (s, date) => { const h = s.data.gid && HOURS[s.data.gid], op = h && date && toOpen(h.periods, new Date(date + 'T00:00:00Z').getUTCDay()), c = s.data.hoursChk;
+    if (op) return op.closed.length ? '這天公休' : '這天 ' + op.from + '–' + op.to + (op.gap ? '（中間有休息）' : ''); if (!c || c.date !== date) return '這天的營業時間還沒查'; const n = Math.floor((TH.now() - c.at) / 864e5);
+    return (c.bad && c.bad !== '沒有資料' ? '查過：這天' + c.bad : c.bad ? 'Google 沒有營業時間資料' : '查過，這天有開') + '（' + (n ? n + ' 天前' : '今天') + (n >= 7 ? '，該重查了' : '') + '）'; };
+
+  DD.scene = (d, city) => { const s = [city, d.city, d.name].join(' '); return 'img/scenes/' + (/京都/.test(city || '') ? 'kyoto' : /大阪/.test(city || '') ? 'osaka' : /大阪/.test(s) ? 'osaka' : /京都/.test(s) ? 'kyoto' : /北海道|札幌|小樽|函館|旭川|富良野|青森|長野/.test(s) ? 'snow' : /奈良|金澤|鎌倉/.test(s) ? 'temple' : 'fuji') + '.svg'; };
+})();
