@@ -2,10 +2,10 @@
  * 每次改版要把 CACHE 的版本號加 1。 */
 const CACHE = 'travelhub-v32';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'css/v2.css', 'manifest.webmanifest',
+  './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'manifest.webmanifest',
   'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/dayplan.js', 'js/lib/checks.js', 'js/lib/prep.js', 'js/lib/countries.js',
-  'js/modules/daydata.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/before.js',
-  'img/scenes/osaka.svg', 'img/scenes/kyoto.svg', 'img/scenes/temple.svg', 'img/scenes/fuji.svg', 'img/scenes/snow.svg',
+  'js/modules/daydata.js', 'js/modules/look.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/before.js',
+  'img/scenes/osaka.svg', 'img/scenes/kyoto.svg', 'img/scenes/temple.svg', 'img/scenes/fuji.svg', 'img/scenes/snow.svg', 'img/scenes/castle.svg', 'img/scenes/onsen.svg', 'img/scenes/sea.svg', 'img/scenes/garden.svg', 'img/scenes/town.svg', 'img/scenes/museum.svg', 'img/scenes/sakura.svg', 'img/scenes/flight.svg', 'img/scenes/alps.svg',
   'js/modules/trips.js', 'js/modules/explore.js', 'js/modules/watch.js', 'js/modules/album.js', 'js/modules/me.js', 'js/modules/plan.js', 'js/modules/video.js', 'js/modules/budget.js', 'js/modules/join.js', 'js/modules/souvenir.js', 'js/modules/people.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

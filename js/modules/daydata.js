@@ -117,12 +117,12 @@
   DD.legTxt = (l) => l.mode + (l.note ? '，' + l.note : '，約 ' + (l.min >= 60 ? Math.floor(l.min / 60) + ' 小時' + (l.min % 60 ? ' ' + (l.min % 60) + ' 分' : '') : l.min + ' 分'));
 
   DD.unsure = (x) => !D.located(x) || ['待確認', '區域', '未定位'].includes(x.geoLevel);
-  DD.tags = function (o, dy, r) {
+  DD.tags = function (o, dy, r, noMust) {
     const x = r.s.data, out = [];
     if (DD.unsure(x)) out.push(['amber', D.located(x) ? '位置待確認' : '還沒定位']);
     if (r.late) out.push(['amber', '趕不上']);
-    if (x.must) out.push(['must', '必去']);
-    if (Number(x.stay)) out.push(['', DD.stayTxt(x.stay)]);
+    if (x.must && !noMust) out.push(['must', '必去']);
+    if (Number(x.stay)) out.push(['', '停留 ' + DD.stayTxt(x.stay)]);
     if (DD.booked(o, r.s.id)) out.push(['', '有票券']); else if (x.needBook) out.push(['amber', '還沒訂']);
     if (dy.meets.includes(r.s.id)) out.push(['', '在這裡會合']);
     return out.slice(0, 4).map((g) => '<span class="vt ' + g[0] + '">' + g[1] + '</span>').join('');
@@ -131,12 +131,15 @@
   DD.timeline = function (o, dy, route, open, more) {
     let h = '<div class="vtl">';
     route.rows.forEach((r) => {
-      if (r.leg) h += '<div class="lg"><span>' + icon(DD.isWalk(r.leg) ? 'footprints' : 'train-front', 16) + esc(DD.legTxt(r.leg)) + '</span></div>';
-      else if (r.unknown) h += '<div class="lg"><span>' + icon('circle-help', 16) + '交通時間算不出來</span></div>';
+      if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span></div>';
+      else if (r.unknown) h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
-      h += '<div class="st' + (on ? ' on' : '') + '" id="c_' + r.s.id + '"><div class="vcard"><button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '"><span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '</span><b>' + esc(r.s.data.name) + '</b><span class="tgs">' + DD.tags(o, dy, r) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + more(r) + '</div>' : '') + '</div></div>';
+      const x = r.s.data, k = TH.look.kind(x), img = k === 'sight' ? TH.look.sceneOf(x, o.d) : '', big = !!(img && x.must), n = route.rows.indexOf(r) + 1;
+      h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic"><img src="' + img + '" alt=""><span class="vt must">必去</span></div>' : '') +
+        '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : '<span class="th ic">' + icon(TH.look.icon(x), 22) + '</span>') +
+        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + TH.look.todo(x, true) + TH.look.more(x) + more(r) + '</div>' : '') + '</div></div>';
     });
-    if (route.back) h += '<div class="lg"><span>' + icon(DD.isWalk(route.back) ? 'footprints' : 'train-front', 16) + esc(DD.legTxt(route.back)) + '，回到住宿</span></div>';
+    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '，回到住宿</span></div>';
     return h + '</div>';
   };
   DD.routeSeg = (o, dy, cur) => (dy.routes.length < 2 ? '' : '<div class="vseg" style="grid-template-columns:repeat(' + dy.routes.length + ',minmax(0,1fr))">' + dy.routes.map((r) => '<button data-route="' + r.id + '" aria-pressed="' + (r.id === cur.id) + '"><b>' + esc(r.name) + '</b><small>' + (r.members.length + ' 人' + (o.me && r.members.includes(o.me.id) ? '，你在這條' : '')) + '</small></button>').join('') + '</div>');

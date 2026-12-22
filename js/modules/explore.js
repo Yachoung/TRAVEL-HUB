@@ -149,7 +149,7 @@
       '<div class="searchbar"><input type="text" id="q" placeholder="搜尋名稱、地區、標籤" value="' + esc(filter.q) + '"></div>' +
       (areas.length ? '<div class="chips"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' +
         areas.map((a) => '<button data-a="' + esc(a) + '" class="' + (filter.area === a ? 'cur' : '') + '">' + esc(a) + '</button>').join('') + '</div>' : '') +
-      (shown.length ? shown.map(card).join('') :
+      (shown.length ? '<div class="v2 plist">' + shown.map(card).join('') + '</div>' :
         '<div class="empty"><div class="big">📌</div><p>口袋名單是空的</p><p class="muted">在 IG、脆、FB 看到想去的店或景點，按「＋ 收藏」把網址和截圖存進來。</p></div>') +
       '<button class="btn fab" id="add">＋ 收藏</button>';
     dwellSweep(view);
@@ -158,7 +158,7 @@
     view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { filter.area = b.dataset.a; list(view); }));
     view.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = async () => edit(await TH.docs.get(b.dataset.edit))));
     view.querySelectorAll('[data-loc]').forEach((b) => (b.onclick = async () => locate(await TH.docs.get(b.dataset.loc))));
-    view.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async () => sharePlace(await TH.docs.get(b.dataset.share))));
+    view.querySelectorAll('[data-share]').forEach((b) => (b.onclick = async (e) => { e.preventDefault(); sharePlace(await TH.docs.get(b.dataset.share)); }));
     view.querySelectorAll('[data-ok]').forEach((b) => (b.onclick = async () => { const x = await TH.docs.get(b.dataset.ok); await TH.docs.save('place', Object.assign({}, x.data, { status: '已確認' }), { id: x.id, trip: null }); list(view); }));
     view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (!confirm('刪除這筆收藏？')) return; await TH.docs.remove(b.dataset.del); list(view); }));
     TH.$('#add', view).onclick = () => edit();
@@ -166,21 +166,15 @@
   }
 
   function card(p) {
-    const d = p.data;
-    const fresh = d.status === '待確認' && d.source === 'shortcut';
-    return '<div class="card' + (fresh ? ' fresh' : '') + '">' + (fresh ? '<div class="row small" style="margin-bottom:6px;gap:6px"><span class="grow">📲 捷徑自動加入，請確認地點對不對</span><button class="btn small" data-ok="' + esc(p.id) + '">✓ 沒問題</button><button class="btn sec small" data-del="' + esc(p.id) + '">刪除</button></div>' : '') +
-      '<div class="row"><div class="grow"><div class="title">' + esc(d.name) + '</div>' +
-      '<div class="muted small">' + esc([d.type, [d.country, d.city, d.area].filter(Boolean).join('・')].filter(Boolean).join('｜')) + '</div>' +
-      '<div class="small" style="margin-top:2px">' + (d.gid ? '<span class="loc ok">📍 已定位</span>' : '<button class="loc no" data-loc="' + esc(p.id) + '">⚠️ 未定位・點這裡定位</button>') +
-      (d.dwell && d.dwell.text && d.dwell.max != null && TH.dwellZh ? ' <span class="loc">⏱️ 大家通常停留 ' + esc(TH.dwellZh(d.dwell)) + '</span>' : '') +
-      (d.costs || (d.cost ? [d.cost] : [])).map((x) => ' <span class="loc">🎫 ' + esc((x.label ? x.label + ' ' : '') + TH.costText(x)) + '</span>').join('') + '</div></div>' +
-      '<button class="btn sec small" data-share="' + esc(p.id) + '">分享</button><button class="btn sec small" data-edit="' + esc(p.id) + '">修改</button></div>' +
-      (d.note ? '<div class="small" style="margin-top:6px;white-space:pre-wrap">' + esc(d.note) + '</div>' : '') +
-      ((d.tags || []).length ? '<div>' + d.tags.map((t) => '<span class="tag">' + esc(t) + '</span>').join('') + '</div>' : '') +
-      ((d.shots || []).length || d.img ? '<div class="thumbs">' + (d.img ? '<img src="' + esc(d.img) + '" referrerpolicy="no-referrer" alt="文章圖片" onerror="this.remove()">' : '') + (d.shots || []).map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
-      '<div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
-      (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">📍 Google 地圖</a>' : '') +
-      TH.quickSearch(d.name, d.city).filter((x) => !(d.gid && /地圖/.test(x[0]))).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '</div></div>';
+    const d = p.data, ic = TH.icon, img = d.img || ((d.shots || [])[0] ? TH.fileUrl(d.shots[0]) : ''), sc = TH.look.sceneOf(d);
+    const fresh = d.status === '待確認' && d.source === 'shortcut', costs = d.costs || (d.cost ? [d.cost] : []);
+    const facts = [d.dwell && d.dwell.text && d.dwell.max != null && TH.dwellZh ? '停留 ' + TH.dwellZh(d.dwell) : '', ...costs.map((x) => (x.label ? x.label + ' ' : '') + TH.costText(x)), ...(d.tags || []).filter((t) => t !== '捷徑')].filter(Boolean);
+    return '<div class="vcard pcd">' + (fresh ? '<div class="note amber sm">' + ic('sparkles', 18) + '<span>捷徑自動加入，地點對嗎？</span><button data-ok="' + esc(p.id) + '">對</button><button data-del="' + esc(p.id) + '">刪除</button></div>' : '') +
+      '<div class="pt">' + (img || sc ? '<img class="th" src="' + esc(img || sc) + '" alt="" referrerpolicy="no-referrer">' : '<span class="th ic">' + ic(TH.look.icon(d), 24) + '</span>') + '<div class="grow"><small>' + esc([d.type, d.city, d.area].filter(Boolean).join('，')) + '</small><b>' + esc(d.name) + '</b></div></div>' +
+      (d.note ? '<p class="nt">' + esc(d.note) + '</p>' : '') + (facts.length ? '<div class="tgs">' + facts.map((x) => '<span class="vt">' + esc(x) + '</span>').join('') + '</div>' : '') +
+      ((d.shots || []).length > 1 ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
+      '<div class="pa">' + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<button data-edit="' + esc(p.id) + '">' + ic('pencil', 18) + '修改</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
+      TH.quickSearch(d.name, d.city).filter((x) => !(d.gid && /地圖/.test(x[0]))).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '<a href="#" data-share="' + esc(p.id) + '">分享</a></div></details></div></div>';
   }
 
   function mapsLink(d) {
