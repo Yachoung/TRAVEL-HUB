@@ -93,11 +93,12 @@
     const gift = go('🎁 伴手禮清單', '要買的伴手禮、在哪裡買；買了打勾，全家同步。', '#/explore/gift');
     const money = go('💰 預算・記帳', '預估門票、機票、住宿的花費；買了按「已下單・記帳」，自動分帳。', '#/budget/' + id);
     const today = go('今天', '下一站、當天的票券、怎麼走。沒網路也打得開。', '#/today/' + id, s === 'travel');
+    const prep = go('行前準備', '還沒訂的票、取消期限、待辦、離線準備。', '#/before/' + id, s === 'book');
     const board = (s === 'review' ? '' : today) + go('排行程', '每天的站點、時間、步數，還有檢查小幫手。', '#/plan/' + id);
     if (s === 'idea') return guide + money + go('✈️ 便宜機票', '看機票雷達找到的特價，決定出發日期。', '#/watch') + go('📌 探索目的地', '城市景點庫和你的口袋名單。', '#/explore');
-    if (s === 'plan') return board + money + gift + guide + soon('伴手禮清單', '順路可以買的店會自動列出。');
-    if (s === 'book') return board + money + gift + soon('票券檢查表', '機票、住宿、eSIM、入境資料，哪些已完成。') + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
-    if (s === 'travel') return board + money + gift;
+    if (s === 'plan') return board + prep + money + gift + guide + soon('伴手禮清單', '順路可以買的店會自動列出。');
+    if (s === 'book') return prep + board + money + gift + soon('住宿追蹤', '機票訂好後自動切換成住宿價格追蹤。');
+    if (s === 'travel') return board + (t.data.start && t.data.start > TH.dd.today() ? prep : '') + money + gift;
     return board + money + soon('回顧', '封存、照片整理、計畫和實際比對。');
   }
 

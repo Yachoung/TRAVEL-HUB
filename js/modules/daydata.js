@@ -16,12 +16,12 @@
   DD.load = async function (tripId) {
     const t = await TH.docs.get(tripId); if (!t || t.deleted) return null;
     const get = (k) => TH.docs.list(k, { trip: tripId, asc: true });
-    const [stops, tracks, members, bookings, reports, places] = await Promise.all([get('stop'), get('track'), get('member'), get('booking'), get('report'), TH.docs.list('place')]);
+    const [stops, tracks, members, bookings, reports, todos, places] = await Promise.all([get('stop'), get('track'), get('member'), get('booking'), get('report'), get('todo'), TH.docs.list('place')]);
     tracks.sort((a, b) => (a.data.order || 0) - (b.data.order || 0));
     const st = await TH.settings.all(), p = st.role ? null : await TH.people.me(), pid = st.personId || (p ? p.id : '');
     const me = members.find((m) => pid && m.data.personId === pid) || null;
     const base = (t.data.plan && t.data.plan.base) || null, dw = {}; places.forEach((x) => { if (x.data.dwell) dw[x.id] = x.data.dwell; });
-    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, places, me, base, dw, stepLimit: st.stepLimit || 18000, edit: st.role !== 'viewer' };
+    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, me, base, dw, stepLimit: st.stepLimit || 18000, edit: st.role !== 'viewer' };
   };
   const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
   /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
@@ -60,7 +60,7 @@
       (moved ? '<div class="note amber">' + icon('triangle-alert', 22) + '<span><b>日期對不上</b><br>票券是 ' + esc(x.useDate.slice(5).replace('-', '/')) + '，行程已改到 ' + TH.plan.dateOf(o.d, s.data.day) + '。</span></div>' : '') +
       '<div id="tk_f" class="tkf">' + ((x.files || []).length ? '<p class="cap">讀取票面…</p>' : '') + '</div>' +
       '<section class="entry"><span>進站方式</span><h2>' + (e ? esc(e[0]) : '待確認') + '</h2>' + (steps.length ? steps : e ? e[1] : ['還沒填，看購票確認信或官網再填']).map((q, i) => '<div><b>' + (i + 1) + '</b><span>' + esc(q) + '</span></div>').join('') + (e && !steps.length ? '<small>這是一般步驟，實際以票券說明為準</small>' : '') + '</section>' +
-      '<div class="vcard rows">' + (who.length ? '<div class="kv"><span class="cap">誰要用</span><b>' + who.map(esc).join('、') + '</b></div>' : '') + (x.confirmCode ? '<div class="kv"><span class="cap">訂位代號</span><b>' + esc(x.confirmCode) + '</b></div>' : '') + (s ? '<div class="kv"><span class="cap">對應行程</span><b>' + esc(s.data.name) + '</b></div>' : '') + '</div>' +
+      '<div class="vcard rows">' + (who.length ? '<div class="kv"><span class="cap">誰要用</span><b>' + who.map(esc).join('、') + '</b></div>' : '') + (x.cancelBy ? '<div class="kv"><span class="cap">免費取消到</span><b>' + esc(x.cancelBy.slice(5).replace('-', '/')) + (x.cancelKeep ? '，已決定保留' : '') + '</b></div>' : '') + (x.confirmCode ? '<div class="kv"><span class="cap">訂位代號</span><b>' + esc(x.confirmCode) + '</b></div>' : '') + (s ? '<div class="kv"><span class="cap">對應行程</span><b>' + esc(s.data.name) + '</b></div>' : '') + '</div>' +
       (o.edit ? '<button class="vbtn soft" id="tk_e">' + icon('pencil', 20) + '修改</button>' : '') + '</div>');
     const ed = TH.$('#tk_e', card); if (ed) ed.onclick = () => DD.ticketEdit(o, b);
     const box = TH.$('#tk_f', card); let h = '';
@@ -75,6 +75,7 @@
       '<label class="f"><span>名稱</span><input type="text" id="k_n" value="' + esc(x.name || '') + '" placeholder="例如 環球影城門票"></label>' +
       '<div class="grid2"><label class="f"><span>種類</span><select id="k_t">' + opt(TYPES.map((q) => [q, q]), x.type) + '</select></label><label class="f"><span>對應行程卡</span><select id="k_r"><option value="">沒有</option>' + opt(o.stops.slice().sort((p, q) => (p.data.day || 99) - (q.data.day || 99) || p.data.order - q.data.order).map((s) => [s.id, (s.data.day ? 'Day ' + s.data.day + ' ' : '待排 ') + s.data.name]), x.ref) + '</select></label></div>' +
       '<div class="grid2"><label class="f"><span>使用日期</span><input type="date" id="k_d" value="' + esc(x.useDate || '') + '"></label><label class="f"><span>時間</span><input type="time" id="k_h" value="' + esc(x.useTime || '') + '"></label></div>' +
+      '<label class="f"><span>免費取消到哪天（沒有就空白，看訂單填）</span><input type="date" id="k_x2" value="' + esc(x.cancelBy || '') + '"></label>' +
       '<label class="f"><span>進站方式（看確認信填，不確定就選待確認）</span><select id="k_e">' + opt([['', '待確認']].concat(Object.keys(ENTRY).map((k) => [k, ENTRY[k][0]])), x.entry) + '</select></label>' +
       '<label class="f"><span>步驟（一行一步，可空白）</span><textarea id="k_s">' + esc(x.entryNote || '') + '</textarea></label>' +
       '<label class="f"><span>訂位代號（只能看的人看不到）</span><input type="text" id="k_c" value="' + esc(x.confirmCode || '') + '"></label>' +
@@ -90,7 +91,7 @@
     $('k_ok').onclick = async () => {
       const name = $('k_n').value.trim(); if (!name) return TH.toast('請輸入名稱');
       const on = [...$('k_m').querySelectorAll('[aria-pressed=true]')].map((q) => q.dataset.m);
-      await TH.docs.save('booking', Object.assign({}, b && b.data, { name, type: $('k_t').value, ref: $('k_r').value, useDate: $('k_d').value, useTime: $('k_h').value, entry: $('k_e').value, entryNote: $('k_s').value.trim(), confirmCode: $('k_c').value.trim(), members: on.length === o.members.length ? [] : on, files }), { id: b && b.id, trip: o.id });
+      await TH.docs.save('booking', Object.assign({}, b && b.data, { name, type: $('k_t').value, ref: $('k_r').value, useDate: $('k_d').value, useTime: $('k_h').value, cancelBy: $('k_x2').value, cancelKeep: !!x.cancelKeep && $('k_x2').value === (x.cancelBy || ''), entry: $('k_e').value, entryNote: $('k_s').value.trim(), confirmCode: $('k_c').value.trim(), members: on.length === o.members.length ? [] : on, files }), { id: b && b.id, trip: o.id });
       TH.sheet.close(); TH.toast('已儲存'); TH.render();
     };
     if (b) $('k_x').onclick = async () => { if (!confirm('刪除「' + x.name + '」？')) return; await TH.docs.remove(b.id); TH.sheet.close(); TH.render(); };

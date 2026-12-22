@@ -4,7 +4,7 @@
   const { esc, icon } = TH, D = window.TH_DAY, DD = TH.dd, S = {};
   const WX = [[0, '晴'], [2, '晴時多雲'], [3, '陰'], [48, '霧'], [57, '毛毛雨'], [67, '雨'], [77, '雪'], [82, '陣雨'], [86, '陣雪'], [99, '雷雨']];
   /** 天氣（Open-Meteo，不用金鑰；只送住宿附近的座標，取到小數 1 位）。太遠的日期沒有預報就不顯示 */
-  async function weather(o, date) {
+  DD.wx = async function (o, date) {
     const p = DD.nights(o, DD.dayOfDate(o.d, date)) || (o.stops.find((s) => D.located(s.data)) || {}).data, n = Math.round((new Date(date) - new Date(DD.today())) / 864e5);
     if (!D.located(p) || !(n >= 0 && n <= 14)) return null;
     const k = 'wx:' + (+p.lat).toFixed(1) + ',' + (+p.lng).toFixed(1), c = await TH.meta.get(k); let w = c;
@@ -13,8 +13,9 @@
       w = { at: TH.now(), d: j.daily }; await TH.meta.set(k, w);
     } catch (e) { /* 沒網路就用上次的 */ }
     const i = w && w.d ? w.d.time.indexOf(date) : -1; if (i < 0) return null;
-    return (WX.find((x) => w.d.weather_code[i] <= x[0]) || ['', ''])[1] + ' ' + Math.round(w.d.temperature_2m_min[i]) + '–' + Math.round(w.d.temperature_2m_max[i]) + '°';
-  }
+    const lo = Math.round(w.d.temperature_2m_min[i]), hi = Math.round(w.d.temperature_2m_max[i]), code = w.d.weather_code[i], sky = (WX.find((x) => code <= x[0]) || ['', ''])[1];
+    return { lo, hi, wet: code >= 51, sky, txt: sky + ' ' + lo + '–' + hi + '°' };
+  };
 
   async function render(view, args) {
     const o = await DD.load(args[0]); if (!o) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
@@ -49,9 +50,9 @@
     const taxi = (x) => TH.sheet.open('<div class="v2 taxi"><p class="cap">給司機看</p>' + (/日本/.test(o.d.country || '') ? '<p class="say">ここまでお願いします</p>' : '') + '<h1>' + esc(x.ja || x.name) + '</h1>' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.name) + '</p>' : '') + '<a class="vbtn main" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&query_place_id=' + encodeURIComponent(x.gid) : '') + '">' + icon('map-pin', 20) + '打開地圖和地址</a></div>');
     on('[data-taxi]', (b) => taxi(stop(b.dataset.taxi).data)); on('[data-hotel]', () => { const b = DD.nights(o, day) || DD.startBase(o, day); if (b) taxi(b); else TH.toast('還沒設定住宿'); });
     const cur = view.querySelector('.days [aria-pressed=true]'); if (cur) cur.parentNode.scrollLeft = cur.offsetLeft - 150;
-    if (date) weather(o, date).then((w) => { const e = view.querySelector('#wx'); if (w && e) { e.hidden = false; e.innerHTML = icon('cloud-sun', 18) + esc(w); } }).catch(() => {});
+    if (date) DD.wx(o, date).then((w) => { const e = view.querySelector('#wx'); if (w && e) { e.hidden = false; e.innerHTML = icon('cloud-sun', 18) + esc(w.txt); } }).catch(() => {});
     if (o.bookings.some((b) => (b.data.files || []).length)) DD.prefetch(o).then((m) => { const e = view.querySelector('#off'); if (e) e.innerHTML = m ? '還有 ' + m + ' 張票面沒存到手機，連上網路再打開這頁' : icon('check', 15) + '票面都存在手機了，沒網路也打得開'; });
   }
   TH.register({ id: 'today', title: '今天', tab: null, parent: 'trips', render });
-  TH.events.on('sync.pulled', () => { if (/^#\/?(today|plan\/[^/]+(\/\d+)?$)/.test(location.hash) && document.getElementById('sheet').hidden) TH.render(); });
+  TH.events.on('sync.pulled', () => { if (/^#\/?(today|before|plan\/[^/]+(\/\d+)?$)/.test(location.hash) && document.getElementById('sheet').hidden) TH.render(); });
 })();
