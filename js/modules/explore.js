@@ -427,7 +427,7 @@
       const todo = (await TH.docs.list('place')).filter((p) => p.data.gid && !(p.data.dwell && p.data.dwell.v === 2) && !(p.data.dwellTry2 && TH.now() - p.data.dwellTry2 < 30 * 864e5)).slice(0, 3);
       for (const p of todo) {
         let r;
-        try { r = await TH.api('places.dwell', { gid: p.data.gid, name: [p.data.ja || p.data.gname || p.data.name, p.data.city].filter(Boolean).join(' '), gl: GL[p.data.country] || '' }); }
+        try { r = await TH.api('places.dwell', { gid: p.data.gid, name: [p.data.ja || p.data.gname || p.data.name, p.data.city].filter(Boolean).join(' '), gl: GL[p.data.country] || '', lat: p.data.lat, lng: p.data.lng }); }
         catch (e) { if (/上限|額度/.test(e.message)) break; r = null; }
         const cur = await TH.docs.get(p.id); if (!cur) continue;
         await TH.docs.save('place', Object.assign({}, cur.data, { dwell: r && (r.text || r.busy) ? { text: r.text || '', min: r.min, max: r.max, busy: r.busy || null, v: 2 } : (cur.data.dwell || null), dwellTry2: TH.now() }), { id: p.id, trip: null });

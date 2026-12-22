@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.16.0';
+  TH.VERSION = '0.17.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -29,7 +29,8 @@
     return ts + rnd;
   }
   TH.PREFIX = { trip: 'trp', member: 'mem', place: 'plc', source: 'src', souvenir: 'svn', stop: 'stp',
-    booking: 'bkg', watch: 'wch', expense: 'exp', photo: 'pho', event: 'evt', person: 'per' };
+    booking: 'bkg', watch: 'wch', expense: 'exp', photo: 'pho', event: 'evt', person: 'per',
+    track: 'trk', meet: 'met', leg: 'leg', todo: 'tdo', fest: 'fst', vote: 'vot', change: 'chg', check: 'chk', visit: 'vst', rating: 'rat', phrase: 'phr', pack: 'pck', art: 'art', report: 'rpt', conflict: 'cfl' };
   TH.newId = (kind) => (TH.PREFIX[kind] || kind.slice(0, 3)) + '_' + ulid();
 
   /* ---------- 手機本機資料庫（IndexedDB） ---------- */
@@ -77,6 +78,8 @@
       return all.filter((d) => !d.deleted && (opt.trip === undefined || d.trip === opt.trip))
         .sort((a, b) => (opt.asc ? a.id.localeCompare(b.id) : b.id.localeCompare(a.id)));
     },
+    /* 改之前的版本：同步時後端用它逐欄合併（兩個人改不同欄位不會互相蓋掉） */
+    baseOf: (old) => (!old ? undefined : old.dirty ? old.base : { v: old.v, data: old.data }),
     /** 新增或修改。data 會整份取代；回傳存好的文件 */
     async save(kind, data, opt) {
       opt = opt || {};
@@ -89,6 +92,7 @@
         v: old ? old.v + 1 : 1, updated: TH.now(), deleted: false, schema: 1,
         data, dirty: 1,
       };
+      const base = this.baseOf(old); if (base) doc.base = base;
       await tx('docs', 'readwrite', (s) => s.put(doc));
       TH.events.local(kind + (old ? '.changed' : '.added'), doc);
       TH.sync.soon();
@@ -96,13 +100,15 @@
     },
     async remove(id) {
       const old = await this.get(id); if (!old) return;
+      const base = this.baseOf(old); if (base) old.base = base;
       old.deleted = true; old.v += 1; old.updated = TH.now(); old.dirty = 1;
       await tx('docs', 'readwrite', (s) => s.put(old));
       TH.events.local(old.kind + '.removed', old);
       TH.sync.soon();
     },
     /** 從後端收到的文件（不標記 dirty） */
-    putRemote: (doc) => tx('docs', 'readwrite', (s) => s.put(Object.assign({}, doc, { dirty: 0 }))),
+    putRemote: (doc) => tx('docs', 'readwrite', (s) => { const c = Object.assign({}, doc, { dirty: 0 }); delete c.base; return s.put(c); }),
+    putLocal: (doc) => tx('docs', 'readwrite', (s) => s.put(doc)),
     dirty: () => tx('docs', 'readonly', (s) => s.index('dirty').getAll(1)),
     all: () => tx('docs', 'readonly', (s) => s.getAll()),
   };
@@ -149,11 +155,13 @@
         if (dirty.length) {
           const send = dirty.map((d) => { const c = Object.assign({}, d); delete c.dirty; return c; });
           const r = await TH.api('sync.push', { docs: send });
+          const cloud = Object.fromEntries((r.docs || []).map((x) => [x.id, x]));   // 合併後（或衝突時）的雲端版本
           for (const d of dirty) {
-            if ((r.conflicts || []).includes(d.id)) continue;
+            if (cloud[d.id]) { const cur = await TH.docs.get(d.id); if (cur && cur.v === d.v) { await TH.docs.putRemote(cloud[d.id]); continue; } }
+            if ((r.conflicts || []).includes(d.id) || (r.merged || []).includes(d.id)) continue;
             /* 送出期間本機又改過（例如背景補停留時間）：保留新的、下次再送，不要用舊的蓋掉 */
             const cur = await TH.docs.get(d.id);
-            if (cur && cur.v !== d.v) continue;
+            if (cur && cur.v !== d.v) { cur.base = { v: d.v, data: d.data }; await TH.docs.putLocal(cur); continue; }
             await TH.docs.putRemote(d);
           }
           conflicts = r.conflicts || [];

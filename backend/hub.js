@@ -6,7 +6,8 @@
 var HUB_EXPORT = (function () {
   'use strict';
   var RANK = { viewer: 1, editor: 2, owner: 3 };
-  var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event'];
+  var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event',
+    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict'];
   var SENSITIVE = ['confirmCode', 'privateNote']; // 只能看的人收不到這些欄位
   var MAX_JSON = 45000; // 試算表一格最多 5 萬字
   var RADAR_SHEET = '1Yoe2-8CTtU0AMxvrW73zQKfGJktvl8UiL8H8nF-kqAE';   // 機票雷達（價格紀錄、追蹤城市）
@@ -52,7 +53,7 @@ var HUB_EXPORT = (function () {
   /* ---------- 檔案：把截圖（data URL）存到 Drive，換成 drive:<編號> ---------- */
   function storeImages_(doc) {
     var d = doc.data || {};
-    if (!Array.isArray(d.shots)) return;
+    if (!Array.isArray(d.shots)) return false;
     var folder = null;
     d.shots = d.shots.map(function (s, i) {
       var m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(s || '');
@@ -62,6 +63,48 @@ var HUB_EXPORT = (function () {
       f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); // 只有知道連結的人看得到（公開貼文的截圖）
       return 'drive:' + f.getId();
     });
+    return !!folder;
+  }
+
+  /* ---------- 離線修改合併：base＝手機改之前看到的版本 ----------
+   * 兩邊改不同欄位 → 自動合併；改同一欄位成不同值 → 先留雲端版，另存一筆 conflict 讓使用者選。 */
+  var AUTO_FIELDS = ['dwell', 'dwellTry', 'dwellTry2'];   // 背景自動補的欄位，不算衝突
+  function same_(a, b) { return stable_(a) === stable_(b); }
+  function stable_(x) {
+    if (x === undefined || x === null) return 'null';
+    if (Array.isArray(x)) return '[' + x.map(stable_).join(',') + ']';
+    if (typeof x === 'object') return '{' + Object.keys(x).filter(function (k) { return x[k] !== undefined && x[k] !== null; }).sort().map(function (k) { return JSON.stringify(k) + ':' + stable_(x[k]); }).join(',') + '}';
+    return JSON.stringify(x);
+  }
+  function merge3_(base, mine, theirs) {
+    var out = {}, clash = [], keys = {};
+    [base, mine, theirs].forEach(function (o) { Object.keys(o || {}).forEach(function (k) { keys[k] = 1; }); });
+    Object.keys(keys).forEach(function (k) {
+      var b = (base || {})[k], m = (mine || {})[k], t = (theirs || {})[k], v = t;
+      if (!same_(m, b) && !same_(m, t)) {
+        if (same_(t, b)) v = m;
+        else if (AUTO_FIELDS.indexOf(k) >= 0) v = t == null ? m : t;
+        else clash.push({ field: k, mine: m === undefined ? null : m, theirs: t === undefined ? null : t });
+      }
+      if (v !== undefined) out[k] = v;
+    });
+    return { data: out, clash: clash };
+  }
+  function mergeDoc_(old, doc) {
+    var r = merge3_(doc.base.data, doc.data, old.data), out = JSON.parse(JSON.stringify(old));
+    if (!!doc.deleted !== !!old.deleted) {
+      var real = function (d) { var c = {}; Object.keys(d || {}).forEach(function (k) { if (AUTO_FIELDS.indexOf(k) < 0) c[k] = d[k]; }); return c; };
+      var editedOther = !same_(real(doc.deleted ? old.data : doc.data), real(doc.base.data));
+      if (editedOther) return { doc: out, clash: [{ field: '_deleted', mine: !!doc.deleted, theirs: !!old.deleted }].concat(r.clash) };
+      out.deleted = true; return { doc: out, clash: [] };      // 只有一邊刪除、另一邊沒改 → 照刪
+    }
+    out.data = r.data;
+    return { doc: out, clash: r.clash };
+  }
+  function conflictDoc_(old, doc, clash, by) {
+    return { id: newId_('cfl'), kind: 'conflict', trip: old.trip || null, owner: by, v: 1, updated: Date.now(), updatedBy: by, deleted: false, schema: 1,
+      data: { target: old.id, targetKind: old.kind, name: (old.data || {}).name || '', status: 'open', mineBy: by, theirsBy: old.updatedBy || old.owner || '', theirsAt: old.updated,
+        fields: clash.map(function (c) { return JSON.stringify(c).length > 6000 ? { field: c.field, mine: '（內容太長）', theirs: '（內容太長）' } : c; }) } };
   }
 
   function clean_(doc, who) {
@@ -282,7 +325,7 @@ var HUB_EXPORT = (function () {
     var key = key_('GOOGLE_MAPS_KEY');
     var reqs = list.map(function (pl) {
       return { url: 'https://places.googleapis.com/v1/places:searchText', method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.addressComponents,places.location,places.primaryType,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
+        headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'places.id,places.displayName,places.formattedAddress,places.shortFormattedAddress,places.addressComponents,places.location,places.types,places.primaryType,places.primaryTypeDisplayName,places.businessStatus,places.googleMapsUri' },
         payload: JSON.stringify({ textQuery: [pl.local || pl.name, pl.addr || pl.city || hint || ''].join(' ').trim(), languageCode: 'zh-TW', maxResultCount: 3 }) };
     });
     var out = UrlFetchApp.fetchAll(reqs).map(function (r) {
@@ -290,15 +333,58 @@ var HUB_EXPORT = (function () {
       return (j.places || []).map(function (x) {
         var ad = addr_(x.addressComponents || []);
         return { gid: x.id, gname: (x.displayName || {}).text || '', addr: x.shortFormattedAddress || x.formattedAddress || '', lat: x.location ? x.location.latitude : null,
-          lng: x.location ? x.location.longitude : null, gtype: (x.primaryTypeDisplayName || {}).text || '', kind: kind_(x.primaryType || ''),
+          lng: x.location ? x.location.longitude : null, gtype: (x.primaryTypeDisplayName || {}).text || '', kind: kind_(x.primaryType || ''), types: x.types || [],
           country: ad.country, city: ad.city, area: ad.area, status: x.businessStatus || '', maps: x.googleMapsUri || '' };
       });
     });
     return localizeJa_(out, key);
   }
+
+  /* ---------- 地點正確性（規則書 R-A1、R-A2） ---------- */
+  var REGION_TYPES = ['locality', 'sublocality', 'neighborhood', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'country', 'postal_code', 'route', 'political', 'colloquial_area', 'intersection'];
+  var VARIANT = { '與': 'と', '和': 'と', '寶': '宝', '國': '国', '圓': '円', '澤': '沢', '滿': '満', '灣': '湾', '壽': '寿', '鹽': '塩', '廣': '広', '關': '関', '驛': '駅', '櫻': '桜', '藏': '蔵', '龍': '竜', '瀧': '滝', '館': '舘', '緣': '縁', '佛': '仏', '傳': '伝', '樂': '楽', '點': '店', '當': '当', '學': '学', '會': '会', '縣': '県', '區': '区', '條': '条', '齋': '斎', '濱': '浜', '邊': '辺', '嶽': '岳', '德': '徳', '黑': '黒', '靜': '静', '鐵': '鉄', '燒': '焼', '壹': '一', '榮': '栄', '豐': '豊', '巖': '巌', '號': '号', '芳': '芳' };
+  var CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+  function norm_(x) {
+    var t = String(x || '').normalize('NFKC').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC');
+    t = t.replace(/[（(\[【〈「『].*?[)）\]】〉」』]/g, ' ').replace(/株式会社|有限会社|\(株\)/g, '');
+    return t.split('').map(function (c) { return VARIANT[c] || c; }).join('').replace(/[^0-9a-z\u00c0-\u024f\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g, '');
+  }
+  /** 名稱像不像：0～1。一個包含另一個算 0.9 以上 */
+  function sim_(a, b) {
+    a = norm_(a); b = norm_(b); if (!a || !b) return 0; if (a === b) return 1;
+    var s = a.length < b.length ? a : b, l = s === a ? b : a;
+    if (s.length >= 2 && l.indexOf(s) >= 0) return 0.9 + 0.09 * s.length / l.length;
+    if (s.length < 2) return 0;
+    var m = {}, hit = 0; for (var i = 0; i < a.length - 1; i++) { var g = a.substr(i, 2); m[g] = (m[g] || 0) + 1; }
+    for (var j = 0; j < b.length - 1; j++) { var h = b.substr(j, 2); if (m[h] > 0) { m[h]--; hit++; } }
+    return 2 * hit / (a.length + b.length - 2);
+  }
+  function simBest_(pl, c) { return Math.max(sim_(pl.local, c.gname), sim_(pl.name, c.gname)); }
+  function dist_(a, b) {
+    var r = Math.PI / 180, x = Math.sin((b.lat - a.lat) * r / 2), y = Math.sin((b.lng - a.lng) * r / 2);
+    return 2 * 6371 * Math.asin(Math.sqrt(x * x + Math.cos(a.lat * r) * Math.cos(b.lat * r) * y * y));
+  }
+  /** pl＝AI 或使用者說的地點；cands＝Google 候選。回 {c, level, why}；level：精準｜待確認｜區域｜未定位 */
+  function geoCheck_(pl, cands) {
+    cands = (cands || []).filter(function (c) { return c && c.lat != null; });
+    if (!cands.length) return { c: null, level: '未定位', why: ['Google 地圖找不到'] };
+    var score = cands.map(function (c) { return simBest_(pl, c); }), k = 0;
+    score.forEach(function (x, i) { if (x > score[k] + 0.2) k = i; });          // 後面的明顯更像才換
+    var c = cands[k], why = [], t = c.types || [];
+    var region = t.length > 0 && t.some(function (x) { return REGION_TYPES.indexOf(x) >= 0; }) && !t.some(function (x) { return x === 'establishment' || x === 'point_of_interest' || x === 'premise'; });
+    if (region) return { c: c, level: '區域', why: ['只找到「' + c.gname + '」這個區域，不是店或景點'] };
+    var comparable = CJK.test(c.gname || '') === (CJK.test(pl.local || '') || CJK.test(pl.name || '')) || !CJK.test((pl.local || '') + (pl.name || ''));
+    if (score[k] < 0.35) why.push(comparable ? '名稱對不上：Google 上叫「' + c.gname + '」' : '名稱沒辦法比對：Google 上叫「' + c.gname + '」');
+    var city = norm_(pl.city).replace(/^(.{2,})(市|府|県|都|区|町|村)$/, '$1');
+    if (city.length >= 2 && CJK.test(city) && CJK.test((c.city || '') + (c.addr || '')) && norm_([c.addr, c.city, c.area].join('')).indexOf(city) < 0) why.push('城市不一樣：貼文說' + pl.city + '，Google 在' + (c.city || c.addr));
+    var twin = cands.filter(function (o, i) { return i !== k && o.gid !== c.gid && score[k] < 0.98 && score[i] >= 0.6 && Math.abs(score[i] - score[k]) <= 0.05 && dist_(o, c) > 0.2; })[0];
+    if (twin) why.push('可能是別家分店：還有「' + twin.gname + '」');
+    if (c.status === 'CLOSED_PERMANENTLY') why.push('Google 顯示已經歇業');
+    return { c: c, level: why.length ? '待確認' : '精準', why: why };
+  }
   /** 日本的地點常沒有中文資料、回英文（Osaka、Chuo Ward）→ 改抓日文（大阪市、中央区），台灣人看得懂 */
   function localizeJa_(out, key) {
-    var ascii = /^[\x00-\x7F\s]*[A-Za-z][\x00-\x7F\s]*$/, todo = [];
+    var ascii = { test: function (x) { return /[A-Za-z]/.test(x) && !CJK.test(x); } }, todo = [];   // Sankō 這種帶長音符號的也算英文
     out.forEach(function (list) { list.forEach(function (c) { if ((c.country === '日本' || c.country === 'Japan') && (ascii.test(c.city || '') || ascii.test(c.gname || ''))) todo.push(c); }); });
     if (!todo.length) return out;
     try {
@@ -430,7 +516,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 27 }; },
+    'ping': function () { return { pong: true, version: 28 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -654,6 +740,11 @@ var HUB_EXPORT = (function () {
       else if (mode === 'mapsq') j = serp_({ engine: 'google_maps', type: 'search', q: a.name || '', hl: 'en', ll: a.lat ? '@' + a.lat + ',' + a.lng + ',15z' : undefined });
       else j = serp_({ engine: 'google', q: a.name || '', hl: 'en', gl: a.gl || undefined });
       var txt = JSON.stringify(j), m = txt.match(/[Pp]eople (?:typically )?spend ([^"\\]{2,40}?) here/) || txt.match(/"typical_time_spent"\s*:\s*"([^"]+)"/) || txt.match(/"time_spent"\s*:\s*"([^"]+)"/);
+      /* 用名稱搜尋可能抓到同名的別的地方：知識面板有座標、而且離收藏超過 1 公里 → 不採用（R-A3） */
+      var kg = j.knowledge_graph || {}, gps = (kg.local_map && kg.local_map.gps_coordinates) || kg.gps_coordinates || null, glat = gps && Number(gps.latitude), glng = gps && Number(gps.longitude);
+      if (a.lat != null && a.lat !== '' && glat && glng && dist_({ lat: Number(a.lat), lng: Number(a.lng) }, { lat: glat, lng: glng }) > 1) {
+        var no = { text: '', min: null, max: null, mismatch: true, v: 2 }; cache.put(ck, JSON.stringify(no), 21600); return no;
+      }
       if (a.debug) { var at = txt.search(/spend|time_spent|popular_times/i); out0 = at >= 0 ? txt.slice(Math.max(0, at - 100), at + 300) : ''; }
       var out = { text: '', min: null, max: null, raw: a.debug ? out0 : undefined };
       if (m) {
@@ -770,6 +861,20 @@ var HUB_EXPORT = (function () {
         places: places, souvenirs: d.souvenirs || [], transport: d.transport || [], matchError: d.matchError || '', usage: usage_() };
     },
     /** 自己換關鍵字重新找 Google 地點 */
+    /** 擁有者：把所有收藏重新跟 Google 對一次，只列可疑的，不改資料 */
+    'places.audit': function (a, who) {
+      need_(who, 'owner');
+      var ps = []; readDocs_().rows.forEach(function (r) { if (r[1] === 'place' && !r[5]) ps.push(JSON.parse(r[3])); });
+      ps = ps.slice(Number(a.from) || 0, (Number(a.from) || 0) + 40);
+      var cands = matchMany_(ps.map(function (p) { return { name: p.data.name, local: p.data.local, city: p.data.city }; }), ''), out = [];
+      ps.forEach(function (p, i) {
+        var d = p.data, chk = geoCheck_({ name: d.name, local: d.local, city: d.city }, cands[i]), why = chk.why.slice();
+        if (d.lat == null) why.unshift('還沒定位');
+        else if (chk.c && d.gid && chk.c.gid !== d.gid && dist_(d, chk.c) > 0.2) why.push('重新找到的是另一個地方：「' + chk.c.gname + '」，距離 ' + dist_(d, chk.c).toFixed(1) + ' 公里');
+        if (why.length) out.push({ id: p.id, name: d.name, city: d.city, saved: d.gname || '', found: chk.c ? chk.c.gname : '', level: chk.level, why: why });
+      });
+      return { checked: ps.length, suspicious: out };
+    },
     'places.search': function (a, who) {
       need_(who, 'viewer');
       return { cands: matchMany_([{ name: a.q, city: a.city || '' }], '')[0] || [] };
@@ -883,21 +988,22 @@ var HUB_EXPORT = (function () {
         if (!places.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
         var cands = matchMany_(places, hint || d.city);
         var lock = LockService.getScriptLock(); lock.waitLock(20000);
-        var added = [], dup = [], miss = [], goodsN = 0;
+        var added = [], dup = [], miss = [], doubt = [], goodsN = 0;
         try {
           var t = readDocs_(), have = {};
           t.rows.forEach(function (r) { if (r[1] === 'place' && !r[5]) { try { var g = JSON.parse(r[3]).data.gid; if (g) have[g] = 1; } catch (e) {} } });
           places.forEach(function (pl, i) {
-            var c = (cands[i] || [])[0];
+            var chk = geoCheck_({ name: pl.name, local: pl.local, city: pl.city || hint || d.city }, cands[i]), c = chk.c;
             if (!c) { miss.push(pl.name); return; }
             if (have[c.gid]) { dup.push(pl.name); return; }
+            if (chk.level !== '精準') doubt.push(pl.name + '（' + chk.why[0] + '）');
             have[c.gid] = 1;
             var type = ['餐廳', '咖啡甜點', '景點', '購物', '百貨', '伴手禮', '住宿', '其他'].indexOf(pl.type) >= 0 ? pl.type : (c.kind || '其他');
             var note = [pl.items ? '推薦：' + pl.items : '', pl.tips ? '注意：' + pl.tips : '', pl.hours ? '營業：' + pl.hours : ''].filter(String).join('\n');
             var doc = { id: newId_('plc'), kind: 'place', trip: null, owner: who.name || '捷徑', v: 1, updated: Date.now(), deleted: false, schema: 1,
               data: { name: pl.name || c.gname, local: pl.local || '', type: type, country: c.country || d.country || '', city: c.city || pl.city || '', area: c.area || '',
                 note: note, tags: ['捷徑'], shots: [], url: url, platform: /threads/i.test(url) ? 'Threads' : /instagram/i.test(url) ? 'Instagram' : /youtu/i.test(url) ? 'YouTube' : url ? 'Web' : '',
-                costs: priceToCost_(pl.price, c.country || d.country, type), gid: c.gid, gname: c.gname, lat: c.lat, lng: c.lng, geoAt: Date.now(), geoSrc: 'google',
+                costs: priceToCost_(pl.price, c.country || d.country, type), gid: c.gid, gname: c.gname, lat: c.lat, lng: c.lng, geoAt: Date.now(), geoSrc: 'google', geoLevel: chk.level, geoWhy: chk.why,
                 status: '待確認', source: 'shortcut', srcText: text.slice(0, 1500) } };
             if (!a.dryRun) writeDoc_(t, doc);
             (pl.goods || []).slice(0, 8).forEach(function (g) {
@@ -911,8 +1017,8 @@ var HUB_EXPORT = (function () {
             added.push(pl.name + (c.gname && c.gname !== pl.name ? '（' + c.gname + '）' : ''));
           });
         } finally { lock.releaseLock(); }
-        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
-        return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss, ms: Date.now() - t0, model: ai.model };
+        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (doubt.length ? '。位置要再看一下：' + doubt.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
+        return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss, doubt: doubt, ms: Date.now() - t0, model: ai.model };
       } catch (e) {
         return { msg: '失敗：' + (e.message || e), added: [] };
       }
@@ -976,9 +1082,11 @@ var HUB_EXPORT = (function () {
       return { docs: out, serverTime: Date.now() };
     },
 
+    /** 回 saved、merged（自動合併）、conflicts（以雲端為準）、docs（手機要換成的雲端版本）。
+     *  手機有送 base（改之前的版本）才能逐欄合併；沒送的舊版 App 照舊比版本號 */
     'sync.push': function (a, who) {
       need_(who, 'editor');
-      var docs = a.docs || [], conflicts = [], saved = [], errors = [];
+      var docs = a.docs || [], conflicts = [], saved = [], errors = [], merged = [], back = [], by = who.member || who.role;
       var lock = LockService.getScriptLock(); lock.waitLock(20000);
       try {
         var t = readDocs_();
@@ -986,19 +1094,32 @@ var HUB_EXPORT = (function () {
           try {
             if (!doc || !/^[a-z]{3}_[0-9A-Z]{26}$/.test(doc.id) || KINDS.indexOf(doc.kind) < 0) throw new Error('格式不對');
             if (!inScope_(who, doc)) throw new Error('不在可編輯的旅程內');
-            var i = t.index[doc.id];
+            var i = t.index[doc.id], base = doc.base && doc.base.data ? doc.base : null, out = doc, clash = [], isMerge = false;
             if (i !== undefined) {
               var old = JSON.parse(t.rows[i][3]);
-              if (Number(doc.v) <= Number(old.v)) { conflicts.push(doc.id); return; } // 別人先改過
+              if (!inScope_(who, old)) throw new Error('不在可編輯的旅程內');
+              if (!base && Number(doc.v) <= Number(old.v)) { conflicts.push(doc.id); back.push(old); return; } // 別人先改過
+              if (base && Number(base.v) !== Number(old.v)) {
+                var r = mergeDoc_(old, doc); clash = r.clash; isMerge = true; out = r.doc;
+                if (same_(out.data, old.data) && !!out.deleted === !!old.deleted) {   // 沒有新東西要寫（例如重送、或全部衝突）
+                  if (clash.length) writeDoc_(t, conflictDoc_(old, doc, clash, by));
+                  (clash.length ? conflicts : merged).push(doc.id); back.push(old); return;
+                }
+                out.v = Math.max(Number(old.v), Number(doc.v)) + 1;
+              }
             }
-            storeImages_(doc);
-            doc.updated = Date.now(); // 用後端時間，手機時間不準也不會漏同步
-            if (JSON.stringify(doc).length > MAX_JSON) throw new Error('資料太大');
-            writeDoc_(t, doc); saved.push(doc.id);
+            delete out.base; delete out.dirty;
+            var img = storeImages_(out);
+            out.updated = Date.now(); // 用後端時間，手機時間不準也不會漏同步
+            out.updatedBy = by;
+            if (JSON.stringify(out).length > MAX_JSON) throw new Error('資料太大');
+            writeDoc_(t, out);
+            if (clash.length) { writeDoc_(t, conflictDoc_(old, doc, clash, by)); conflicts.push(doc.id); } else if (isMerge) merged.push(doc.id); else saved.push(doc.id);
+            if (isMerge || img) back.push(out);
           } catch (e) { errors.push({ id: doc && doc.id, error: String(e.message || e) }); conflicts.push(doc && doc.id); }
         });
       } finally { lock.releaseLock(); }
-      return { saved: saved, conflicts: conflicts, errors: errors };
+      return { saved: saved, merged: merged, conflicts: conflicts, errors: errors, docs: back };
     },
 
     /** 擁有者發權杖給成員：role = editor / viewer；trip 空白＝全部旅程 */
@@ -1035,7 +1156,7 @@ var HUB_EXPORT = (function () {
           if (Number(r[8]) >= 5) throw new Error('這個邀請碼用太多次了，請跟邀請你的人拿新的');
           sh.getRange(i + 2, 9).setValue(Number(r[8]) + 1);
           var trip = r[3] ? (readDocs_().rows.filter(function (x) { return x[0] === r[3]; })[0] || null) : null;
-          var tname = ''; try { tname = trip ? JSON.parse(trip[3]).name || '' : ''; } catch (e) {}
+          var tname = ''; try { tname = trip ? JSON.parse(trip[3]).data.name || '' : ''; } catch (e) {}
           return { token: r[0], role: r[2], trip: r[3] || '', tripName: tname, member: r[1] || '', name: r[5] || '' };
         }
       }
@@ -1157,6 +1278,6 @@ var HUB_EXPORT = (function () {
       if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
       return fn(req.args || {}, auth_(req.token));
     },
-    _api: API, // 測試用
+    _api: API, _t: { merge3: merge3_, mergeDoc: mergeDoc_, geoCheck: geoCheck_, sim: sim_, norm: norm_, dist: dist_ }, // 測試用
   };
 })();
