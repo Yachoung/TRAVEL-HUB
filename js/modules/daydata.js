@@ -147,11 +147,15 @@
   DD.checkHours = async function (o, rows, date) {
     let ok = 0, miss = 0;
     for (const r of rows) {
-      const s = r.s; if (!s.data.gid) { miss++; continue; }
-      try { HOURS[s.data.gid] = await TH.api('places.google', { gid: s.data.gid }); ok++; } catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
+      const s = r.s, had = s.data; let g;
+      if (!s.data.gid) {   // 景點庫來的沒有 Google 編號，先用名稱和位置比對
+        try { const x = s.data, m = await TH.api('places.matchGoogle', { q: [x.ja || x.name, x.area || ''].join(' ').trim(), lat: x.lat, lng: x.lng, wd: x.wd || '' }); if (!m.gid) { miss++; continue; } s.data = Object.assign({}, x, { gid: m.gid }); }
+        catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
+      }
+      try { g = await TH.api('places.google', { gid: s.data.gid }); if (!had.gid && D.located(g) && TH.plan.km(had, g) > 1.5) { s.data = had; miss++; continue; } HOURS[s.data.gid] = g; ok++; } catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
       const op = toOpen(HOURS[s.data.gid].periods, new Date(date + 'T00:00:00Z').getUTCDay()), end = op && D.M(op.to) <= D.M(op.from) ? 9999 : op && D.M(op.to);
       const bad = !op ? '沒有資料' : op.closed.length ? '公休' : r.arrive < D.M(op.from) || r.arrive >= end ? '沒開' : '';
-      if (o.edit) await TH.docs.save('stop', Object.assign({}, (await TH.docs.get(s.id)).data, { hoursChk: { at: TH.now(), date, bad } }), { id: s.id, trip: o.id });
+      if (o.edit) await TH.docs.save('stop', Object.assign({}, (await TH.docs.get(s.id)).data, { gid: s.data.gid, hoursChk: { at: TH.now(), date, bad } }), { id: s.id, trip: o.id });
     }
     return { ok, miss };
   };
