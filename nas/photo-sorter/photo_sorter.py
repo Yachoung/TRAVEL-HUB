@@ -23,6 +23,7 @@
 """
 from __future__ import annotations
 
+import time
 import argparse
 import csv
 import datetime as dt
@@ -53,7 +54,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.7.1"
+VERSION = "2.7.2"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -690,6 +691,7 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
                         known.setdefault(t.id, {})[core_name(Path(fn).stem)] = pt
     count = 0
     outside: dict[str, int] = {}
+    fresh: dict[str, int] = {}
     for t in held:
         rows.append(Row("等確認", "、".join(t.sources) or t.folder, trip=t.name, note="這趟設定成只能試跑，照片沒有動。看過試跑報告、確認後才會執行"))
 
@@ -775,6 +777,9 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
         count += 1
         try:
             st = path.stat()
+            if only and time.time() - st.st_ctime < int(cfg.get("min_age_sec", 600)):   # 可能還在上傳，下次再收
+                fresh[only.id] = fresh.get(only.id, 0) + 1
+                continue
             info = read_media_info(path)
             if not (info.aware or info.naive) and ext in IMAGE_EXT and not PREFIX_RE.match(path.stem) and not only:
                 deferred.append((path, rel, st, info, root, only))
@@ -812,6 +817,8 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
             fpi.save()
 
     for t in trips:
+        if fresh.get(t.id):
+            rows.append(Row("剛上傳", "、".join(t.sources), trip=t.name, note=f"{fresh[t.id]} 個檔案才剛傳上來，可能還沒傳完，下次再整理"))
         if outside.get(t.id):
             rows.append(Row("不在這趟日期內", "、".join(t.sources), trip=t.name, note=f"{outside[t.id]} 個檔案不是 {t.start:%m/%d}～{t.end:%m/%d} 拍的，留在原地沒有動"))
     if execute:
@@ -842,7 +849,7 @@ def write_reports(rows: list[Row], log_dir: Path, stamp: str, execute: bool, cul
         lines += ["※ 這是試跑，檔案都沒有動。確認沒問題後，用「執行」模式再跑一次。", ""]
     lines.append("統計：" + "、".join(f"{k} {v}" for k, v in sorted(c.items())) if c else "收件夾是空的。")
     for r in rows:
-        if r.status in ("等確認", "不在這趟日期內"):
+        if r.status in ("等確認", "不在這趟日期內", "剛上傳"):
             lines.append(f"・{r.trip}（{r.src}）：{r.note}")
     per: dict[str, list] = {}
     for r in rows:

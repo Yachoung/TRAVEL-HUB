@@ -22,7 +22,7 @@ def setup(tmp, hold):
          "xt5": jpg(L / "02/DSCF1.jpg", "2026:02:22 18:00:00", "+08:00", "X-T5", "FUJIFILM", c=5), "noexif": jpg(L / "02/IMG_5.jpg", None, c=6),
          "other": jpg(L / "04/IMG_6.jpg", "2026:02:21 11:00:00", c=7), "inbox": jpg(root / "收件夾/IMG_7.jpg", "2026:12:06 10:00:00", "+09:00", c=8)}
     (L / "02/note.txt").write_text("x")
-    return root, base, {"inbox": str(root / "收件夾"), "output_root": str(root), "state_dir": str(base / "state")}, f
+    return root, base, {"inbox": str(root / "收件夾"), "output_root": str(root), "state_dir": str(base / "state"), "min_age_sec": 0}, f
 
 with tempfile.TemporaryDirectory() as tmp:       # 試跑：列得出來、檔案都沒動
     root, base, cfg, f = setup(tmp, True); rows, plan, _ = ps.run(cfg, base, False)
@@ -48,4 +48,7 @@ with tempfile.TemporaryDirectory() as tmp:       # RICOH 時鐘是台灣時間�
     import datetime as dt; ts = dt.datetime(2026, 2, 25, 10, 0, 46, tzinfo=dt.timezone.utc).timestamp(); os.utime(p, (ts, ts))
     r = {Path(x.src).name: x for x in ps.run(cfg, base, False)[0]}
     assert r["IMG_0468.JPG"].local == "2026-02-24 16:35:51", r["IMG_0468.JPG"]; assert r["IMG_3504.JPG"].dest_name == "2-25_110046_iPhone_IMG_3504.jpg", r["IMG_3504.JPG"]
+with tempfile.TemporaryDirectory() as tmp:       # 剛傳上來的（可能還沒傳完）先不動；收件夾照舊
+    root, base, cfg, f = setup(tmp, False); cfg.pop("min_age_sec"); rows, _, _ = ps.run(cfg, base, True)
+    assert f["in"].exists() and not f["inbox"].exists() and any(r.status == "剛上傳" for r in rows)
 print("來源資料夾 全部通過")

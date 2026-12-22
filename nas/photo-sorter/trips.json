@@ -52,7 +52,6 @@
       "start": "2026-02-16",
       "end": "2026-03-02",
       "timezone": "Europe/Vienna",
-      "hold": true,
       "default_source": "iPhone",
       "camera_clock": {"RICOH": "Asia/Taipei"},
       "sources": [
