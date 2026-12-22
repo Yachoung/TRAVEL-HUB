@@ -78,6 +78,14 @@ class T(unittest.TestCase):
             return R(b"ok")
         self.assertEqual(t.fetch("https://x.test", opener=op, sleep=waits.append), b"ok"); self.assertEqual(waits, [7])
 
+    def test_wikidata_busy_waits_longer(self):
+        waits = []
+        def op(req, timeout): raise urllib.error.HTTPError(req.full_url, 502, "Bad Gateway", {}, None)
+        get = lambda *a, **k: t.fetch(*a, opener=op, sleep=waits.append, **k)
+        with self.assertRaisesRegex(RuntimeError, "查地區.*502"):
+            t.find_region("JP-26", "京都府", get=get)
+        self.assertEqual(waits, [30, 60, 90, 120])
+
     def test_size_limit(self):
         class R(io.BytesIO):
             def __enter__(s): return s
