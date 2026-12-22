@@ -23,7 +23,7 @@ def fake(label="京都府", fail_wiki=False):
         if "sparql" in url and 'P300 "JP-26"' in params["query"]:
             return json.dumps({"results": {"bindings": [{"r": {"value": "http://www.wikidata.org/entity/Q77"}, "n": {"value": label}}]}}).encode()
         if "sparql" in url:
-            assert "wd:Q77 " in params["query"]
+            assert "wd:Q77 " in params["query"] or "VALUES ?item { wd:Q77 wd:Q1 }" in params["query"]
             row = {"item": "http://www.wikidata.org/entity/Q1", "ja": "清水寺", "coord": "Point(135.785 34.995)", "links": "50",
                    "page": "https://ja.wikipedia.org/wiki/%E6%B8%85%E6%B0%B4%E5%AF%BA"}
             b = {k: {"value": v} for k, v in row.items()}
@@ -125,8 +125,20 @@ class Admin(unittest.TestCase):
         self.assertEqual(len(w), 1); self.assertEqual(w[0]["types"], ["寺院", "観光地"])
 
     def test_query_skips_region_itself(self):
-        q = t.wikidata_query("Q120730", 30)
+        q = t.list_query("Q120730", 30)
         self.assertIn("?item != wd:Q120730", q); self.assertIn("LIMIT 30", q); self.assertEqual(q.count("{"), q.count("}"))
+        self.assertNotIn("rdfs:label", q)                                 # 合在一起查會逾時（12/22 北海道、岩手）
+        q = t.detail_query(["Q1", "Q2"]); self.assertIn("VALUES ?item { wd:Q1 wd:Q2 }", q); self.assertNotIn("P131", q); self.assertEqual(q.count("{"), q.count("}"))
+
+    def test_two_steps_batched_and_ordered(self):
+        ids = [f"Q{i}" for i in range(1, 121)]; asked = []
+        def get(url, params, **k):
+            q = params["query"]; asked.append(q)
+            if "VALUES" not in q: return json.dumps({"results": {"bindings": [{"item": {"value": "http://www.wikidata.org/entity/" + i}} for i in ids]}}).encode()
+            b = [r for i in reversed(t.re.findall(r"wd:(Q\d+)", q)) for r in row(i, i)]
+            return json.dumps({"results": {"bindings": b}}).encode()
+        raw = t.find_items("Q99", 400, 5, "x", get, sleep=lambda s: None)
+        self.assertEqual(len(asked), 4); self.assertEqual([w["qid"] for w in t.parse_wikidata(raw)], ids); self.assertEqual(json.loads(raw)["listed"], 120)
 
     def test_47_regions(self):
         self.assertEqual(len(t.REGIONS), 47)
@@ -146,6 +158,11 @@ class Full(unittest.TestCase):
         ok = lambda b: json.dumps({"results": {"bindings": b}}).encode()
         if "P300 ?iso" in q:
             return ok([{"iso": {"value": i}, "n": {"value": n}, "r": {"value": "http://www.wikidata.org/entity/Q9" + i[3:]}} for i, n in t.REGIONS])
+        if "VALUES" in q:
+            want = set(t.re.findall(r"wd:(Q\d+)", q)); seen = {}
+            for b in self.data.values():
+                for r in b: seen[json.dumps(r, sort_keys=True)] = r
+            return ok([r for r in seen.values() if r["item"]["value"].rsplit("/", 1)[-1] in want])
         if q:
             iso = "JP-" + t.re.search(r"wd:Q9(\d\d) ", q)[1]; self.calls.append(iso)
             if iso in self.down: raise RuntimeError("502")

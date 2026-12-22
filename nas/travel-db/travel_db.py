@@ -10,7 +10,7 @@
 """
 import argparse, datetime, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 UA = f"TravelHubBot/{VERSION} (https://github.com/Yachoung/TRAVEL-HUB; personal family use) python-urllib"
 MAX_BYTES = 500 * 1024 * 1024          # 單次最多 500 MB
 TW_URL = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip"
@@ -187,18 +187,42 @@ def drop_admin(items, region_qid, say):
     return [w for w, _ in keep]
 
 
-def wikidata_query(qid, limit, min_links=5):
+def list_query(qid, limit, min_links=5):
+    """第 1 步：只找出有哪些景點（編號、幾種語言）。"""
+    return f"""SELECT DISTINCT ?item ?links WHERE {{
+  ?item wdt:P131* wd:{qid} ; wdt:P1435 [] ; wdt:P625 [] ; wikibase:sitelinks ?links .
+  FILTER(?links >= {int(min_links)} && ?item != wd:{qid})
+}} ORDER BY DESC(?links) LIMIT {int(limit)}"""
+
+
+def detail_query(qids):
+    """第 2 步：用編號查名稱、座標、日文頁面、類型。分開查才不會逾時（12/22 合在一起查，北海道、岩手一直回 500）。"""
     return f"""SELECT ?item ?ja ?zh ?coord ?links ?page ?type ?code WHERE {{
-  {{ SELECT DISTINCT ?item ?links WHERE {{
-      ?item wdt:P131* wd:{qid} ; wdt:P1435 [] ; wdt:P625 [] ; wikibase:sitelinks ?links .
-      FILTER(?links >= {int(min_links)} && ?item != wd:{qid}) }} ORDER BY DESC(?links) LIMIT {int(limit)} }}
-  ?item wdt:P625 ?coord .
+  VALUES ?item {{ {' '.join('wd:' + q for q in qids)} }}
+  ?item wdt:P625 ?coord ; wikibase:sitelinks ?links .
   ?page schema:about ?item ; schema:isPartOf <https://ja.wikipedia.org/> .
   OPTIONAL {{ ?item rdfs:label ?ja . FILTER(LANG(?ja) = "ja") }}
   OPTIONAL {{ ?item rdfs:label ?zh . FILTER(LANG(?zh) = "zh-tw") }}
-  OPTIONAL {{ ?item wdt:P31/rdfs:label ?type . FILTER(LANG(?type) = "ja") }}
+  OPTIONAL {{ ?item wdt:P31 ?t . ?t rdfs:label ?type . FILTER(LANG(?type) = "ja") }}
   OPTIONAL {{ ?item wdt:P300|wdt:P429 ?code }}
 }}"""
+
+
+BATCH = 50                             # 第 2 步一次查幾個
+
+
+def find_items(qid, limit, min_links, step, get=fetch, sleep=time.sleep):
+    """兩步查完，回傳跟單次查詢一樣格式的 JSON（bytes），依語言數由多到少。"""
+    b = json.loads(ask_wikidata(list_query(qid, limit, min_links), step, get))["results"]["bindings"]
+    ids = list(dict.fromkeys(x["item"]["value"].rsplit("/", 1)[-1] for x in b))
+    rows = []
+    for i in range(0, len(ids), BATCH):
+        sleep(2)
+        d = ask_wikidata(detail_query(ids[i:i + BATCH]), f"{step}的名稱 {i + 1}～{min(i + BATCH, len(ids))}", get)
+        rows += json.loads(d)["results"]["bindings"]
+    order = {q: n for n, q in enumerate(ids)}
+    rows.sort(key=lambda r: order.get(r["item"]["value"].rsplit("/", 1)[-1], 9999))
+    return json.dumps({"listed": len(ids), "results": {"bindings": rows}}, ensure_ascii=False).encode("utf-8")
 
 
 def parse_wikidata(data):
@@ -310,7 +334,7 @@ def run_jp(base, say, limit, get=fetch, sleep=time.sleep):
     t = time.time()
     qid = find_region(*REGION, get=get)
     say(f"  地區確認：{REGION[1]}（{qid}），{time.time() - t:.0f} 秒")
-    raw = ask_wikidata(wikidata_query(qid, limit), "找景點", get)
+    raw = find_items(qid, limit, 5, "找景點", get, sleep)
     save(f"{base}/raw/wikidata/{REGION[0]}.json", raw)
     items = drop_admin(parse_wikidata(raw), qid, say)
     say(f"  {REGION[1]}找到 {len(items)} 個景點，{time.time() - t:.0f} 秒")
@@ -381,7 +405,7 @@ def do_region(base, say, iso, name, qid, a, get, sleep, late):
     if fresh(raw_path, 30):
         raw = load(raw_path)
     else:
-        raw = ask_wikidata(wikidata_query(qid, a.max, a.min_links), f"找{name}的景點", get)
+        raw = find_items(qid, a.max, a.min_links, f"找{name}的景點", get, sleep)
         parse_wikidata(raw); save(raw_path, raw); sleep(5)
     found = parse_wikidata(raw)
     items = drop_admin(found, qid, say)
@@ -408,7 +432,7 @@ def do_region(base, say, iso, name, qid, a, get, sleep, late):
         say(f"  {name}：{len(rows)} 個，另外 {len(miss)} 個抓不到（{'、'.join(miss[:3])}），下次再補")
         return "bad" if len(miss) > len(rows) else "part"
     say(f"  {name}：{len(rows)} 個" + (f"，{sum(1 for x in probs if x)} 個有問題" if any(probs) else "")
-        + (f"　⚠ 到達上限 {a.max}，後面的沒收" if len(found) >= a.max else ""))
+        + (f"　⚠ 到達上限 {a.max}，後面的沒收" if json.loads(raw).get("listed", len(found)) >= a.max else ""))
     return "done"
 
 
