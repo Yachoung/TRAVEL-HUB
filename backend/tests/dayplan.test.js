@@ -15,3 +15,8 @@ test('接到檢查小幫手：會合遲到抓得到，步數不重複算', () =>
   const r = K.run(P.forChecks(d, { date: '2026-12-10', limits: { A: 3000, B: 99999 }, booked: () => false, open: () => false }));
   A.ok(r.some((x) => x.title === '會合會遲到' && x.route === 'A')); A.ok(!r.some((x) => x.title === '會合會遲到' && x.route === 'B')); A.ok(r.some((x) => x.title === '步數超過上限' && /5,000/.test(x.detail) && x.route === 'A')); A.equal(r.find((x) => x.title === '趕不上').id, 'm');
 });
+test('換飯店：早上從舊的出發、晚上回新的', () => {
+  const g = { leg: (a, b) => ({ min: b.lng === 9 ? 50 : 20, steps: 0 }), steps: () => 0 }, r = P.day([S('a', 1)], [], base, g, { lat: 9, lng: 9 }).routes[0]; A.equal(r.back.min, 50);
+  A.equal(P.day([S('a', 1)], [], base, g, null).routes[0].back, null); A.equal(P.day([S('a', 1)], [], null, g, base).routes[0].rows[0].leg, null);
+});
+test('自己填的移動時間優先', () => { const r = P.day([S('a', 1), S('b', 2, { lat: null, move: { mode: '特急', min: 154 } })], [], base, fn).routes[0].rows[1]; A.equal(r.leg.min, 154); A.ok(!r.unknown); A.equal(P.T(r.arrive), '13:24'); });

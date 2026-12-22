@@ -33,3 +33,7 @@ test('送給免費 AI 的文字沒有日期和住宿名稱', () => {
   const t = K.anonymize({ date: '2026-12-10', routes: [{ name: '勇媽', stops: [S('某某大飯店', '08:00', 0, { lodging: true }), S('環球影城', '08:30', 540)], legs: [null, { min: 25, mode: '電車' }] }] }, 6);
   A.ok(!/2026|12-10|某某|勇媽/.test(t), t); A.match(t, /第 6 天，星期四/); A.match(t, /環球影城/);
 });
+test('暫停營業、中午休息都抓得到', () => {
+  A.ok(has(day([S('a', '12:00', 60, { open: { gone: '暫停營業' } })], []), '暫停營業或歇業'));
+  A.ok(has(day([S('a', '15:30', 60, { open: { closed: [], from: '17:00', to: '22:00', rest: true } })], []), '中間休息'));
+});

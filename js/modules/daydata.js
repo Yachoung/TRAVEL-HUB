@@ -24,7 +24,10 @@
     return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, places, me, base, dw, stepLimit: st.stepLimit || 18000, edit: st.role !== 'viewer' };
   };
   const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
-  DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), o.base, fn);
+  /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
+  DD.nights = (o, d) => { const L = (o.d.plan && o.d.plan.bases) || []; return L.length ? L.find((b) => d >= b.from && d <= b.to) || null : o.base; };
+  DD.startBase = (o, d) => DD.nights(o, ((o.d.plan && o.d.plan.bases) || []).length ? d - 1 : d);
+  DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.startBase(o, day), fn, DD.nights(o, day));
   DD.limitOf = (o, r) => { const ms = r.members.length ? o.members.filter((m) => r.members.includes(m.id)) : o.members; const l = ms.map((m) => Number(m.data.stepLimit) || 0).filter(Boolean); return l.length ? Math.min(...l) : o.stepLimit; };
   /** 預設看自己那條路線 */
   DD.myRoute = (o, dy, want) => dy.routes.find((r) => r.id === want) || dy.routes.find((r) => o.me && r.members.includes(o.me.id)) || dy.routes[0];
@@ -108,7 +111,7 @@
 
   DD.nav = (x, from, walk) => 'https://www.google.com/maps/dir/?api=1' + (D.located(from) ? '&origin=' + from.lat + ',' + from.lng : '') + '&destination=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&destination_place_id=' + encodeURIComponent(x.gid) : '') + '&travelmode=' + (walk ? 'walking' : 'transit');
   DD.isWalk = (l) => !!l && (l.walk || l.mode === '走路');
-  DD.legTxt = (l) => l.mode + '，約 ' + l.min + ' 分';
+  DD.legTxt = (l) => l.mode + (l.note ? '，' + l.note : '，約 ' + (l.min >= 60 ? Math.floor(l.min / 60) + ' 小時' + (l.min % 60 ? ' ' + (l.min % 60) + ' 分' : '') : l.min + ' 分'));
 
   DD.unsure = (x) => !D.located(x) || ['待確認', '區域', '未定位'].includes(x.geoLevel);
   DD.tags = function (o, dy, r) {
@@ -141,9 +144,12 @@
 
   /* ---------- 營業時間：即時查、只放記憶體；行程卡只記「哪天查的、有沒有問題」（規則書 R-A5、S6） ---------- */
   const HOURS = {};
-  const toOpen = (p, wd) => { if (!p) return null; if (p.length === 1 && !p[0].c) return { closed: [], from: '00:00', to: '24:00' }; const q = p.filter((v) => v.d === wd); if (!q.length) return { closed: [wd] };
+  /** at＝幾點到（分鐘）：中午有休息的店，看那個時段；落在休息時間就算還沒開 */
+  const toOpen = (g, wd, at) => { const p = g.periods; if (/^CLOSED/.test(g.status || '')) return { closed: [], gone: g.status === 'CLOSED_PERMANENTLY' ? '已歇業' : '暫停營業' }; if (!p) return null; if (p.length === 1 && !p[0].c) return { closed: [], from: '00:00', to: '24:00' }; const q = p.filter((v) => v.d === wd); if (!q.length) return { closed: [wd] };
+    q.sort((a, b) => a.o.localeCompare(b.o)); const end = (v) => (v.c <= v.o ? 9999 : D.M(v.c));
+    if (at != null && q.length > 1) { const v = q.find((x) => at >= D.M(x.o) && at < end(x)); if (v) return { closed: [], from: v.o, to: v.c, gap: true }; const n = q.find((x) => at < D.M(x.o)); if (n && n !== q[0]) return { closed: [], from: n.o, to: n.c, gap: true, rest: true }; }
     const cl = q.map((v) => v.c).sort(); const night = q.find((v) => v.c <= v.o); return { closed: [], from: q.map((v) => v.o).sort()[0], to: night ? night.c : cl[cl.length - 1], gap: q.length > 1 }; };
-  DD.openOf = (o, s, date) => { const h = s.data.gid && HOURS[s.data.gid]; if (h) return toOpen(h.periods, new Date(date + 'T00:00:00Z').getUTCDay()); const c = s.data.hoursChk; return c && c.date === date && TH.now() - c.at < 7 * 864e5 && !c.bad ? false : null; };
+  DD.openOf = (o, s, date, at) => { const h = s.data.gid && HOURS[s.data.gid]; if (h) return toOpen(h, new Date(date + 'T00:00:00Z').getUTCDay(), at); const c = s.data.hoursChk; return c && c.date === date && TH.now() - c.at < 7 * 864e5 && !c.bad ? false : null; };
   DD.checkHours = async function (o, rows, date) {
     let ok = 0, miss = 0;
     for (const r of rows) {
@@ -153,14 +159,14 @@
         catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
       }
       try { g = await TH.api('places.google', { gid: s.data.gid }); if (!had.gid && D.located(g) && TH.plan.km(had, g) > 1.5) { s.data = had; miss++; continue; } HOURS[s.data.gid] = g; ok++; } catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
-      const op = toOpen(HOURS[s.data.gid].periods, new Date(date + 'T00:00:00Z').getUTCDay()), end = op && D.M(op.to) <= D.M(op.from) ? 9999 : op && D.M(op.to);
-      const bad = !op ? '沒有資料' : op.closed.length ? '公休' : r.arrive < D.M(op.from) || r.arrive >= end ? '沒開' : '';
+      const op = toOpen(HOURS[s.data.gid], new Date(date + 'T00:00:00Z').getUTCDay(), r.arrive), end = op && D.M(op.to) <= D.M(op.from) ? 9999 : op && D.M(op.to);
+      const bad = !op ? '沒有資料' : op.gone ? op.gone : op.closed.length ? '公休' : r.arrive < D.M(op.from) || r.arrive >= end ? '沒開' : '';
       if (o.edit) await TH.docs.save('stop', Object.assign({}, (await TH.docs.get(s.id)).data, { gid: s.data.gid, hoursChk: { at: TH.now(), date, bad } }), { id: s.id, trip: o.id });
     }
     return { ok, miss };
   };
-  DD.hoursLine = (s, date) => { const h = s.data.gid && HOURS[s.data.gid], op = h && date && toOpen(h.periods, new Date(date + 'T00:00:00Z').getUTCDay()), c = s.data.hoursChk;
-    if (op) return op.closed.length ? '這天公休' : '這天 ' + op.from + '–' + op.to + (op.gap ? '（中間有休息）' : ''); if (!c || c.date !== date) return '這天的營業時間還沒查'; const n = Math.floor((TH.now() - c.at) / 864e5);
+  DD.hoursLine = (s, date) => { const h = s.data.gid && HOURS[s.data.gid], op = h && date && toOpen(h, new Date(date + 'T00:00:00Z').getUTCDay()), c = s.data.hoursChk;
+    if (op && op.gone) return 'Google 顯示' + op.gone; if (op) return op.closed.length ? '這天公休' : '這天 ' + op.from + '–' + op.to + (op.gap ? '（中間有休息）' : ''); if (!c || c.date !== date) return '這天的營業時間還沒查'; const n = Math.floor((TH.now() - c.at) / 864e5);
     return (c.bad && c.bad !== '沒有資料' ? '查過：這天' + c.bad : c.bad ? 'Google 沒有營業時間資料' : '查過，這天有開') + '（' + (n ? n + ' 天前' : '今天') + (n >= 7 ? '，該重查了' : '') + '）'; };
 
   DD.scene = (d, city) => { const s = [city, d.city, d.name].join(' '); return 'img/scenes/' + (/京都/.test(city || '') ? 'kyoto' : /大阪/.test(city || '') ? 'osaka' : /大阪/.test(s) ? 'osaka' : /京都/.test(s) ? 'kyoto' : /北海道|札幌|小樽|函館|旭川|富良野|青森|長野/.test(s) ? 'snow' : /奈良|金澤|鎌倉/.test(s) ? 'temple' : 'fuji') + '.svg'; };

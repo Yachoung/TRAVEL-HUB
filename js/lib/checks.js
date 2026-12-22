@@ -26,11 +26,12 @@
           if (prev && l && prev.leave != null && at - prev.leave - (l.min || 0) >= 120) add('提醒', r.name, s.name, '前面空了很久', T(prev.leave + (l.min || 0)) + ' 到 ' + s.arrive + ' 沒有安排');
           if (prev && l && l.last && M(l.last) != null && prev.leave != null && prev.leave > M(l.last)) add('錯誤', r.name, s.name, '末班車已經開走', '末班 ' + l.last + '，' + T(prev.leave) + ' 才離開' + prev.name);
           const o = s.open;
-          if (o) {
+          if (o && o.gone) add('錯誤', r.name, s.name, '暫停營業或歇業', 'Google 上顯示' + o.gone);
+          else if (o) {
             if ((o.closed || []).indexOf(wd) >= 0) add('錯誤', r.name, s.name, '這天公休', '星期' + '日一二三四五六'[wd] + '公休');
             else {
               let to = M(o.to); const from = M(o.from); if (to != null && from != null && to <= from) to += 1440;   // 開到半夜
-              if (from != null && at < from) add('錯誤', r.name, s.name, '還沒開門', o.from + ' 才開');
+              if (from != null && at < from) add('錯誤', r.name, s.name, o.rest ? '中間休息' : '還沒開門', o.from + ' 才開');
               if (to != null && at >= to) add('錯誤', r.name, s.name, '已經關門', o.to + ' 關門');
               else if (to != null && leave > to) add('提醒', r.name, s.name, '待不到預計的時間', o.to + ' 關門，只剩 ' + (to - at) + ' 分');
             }

@@ -24,7 +24,7 @@
       h += '<div class="btw"><h2 class="sec">' + (dt ? (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日' : '第 ' + day + ' 天') + (tracks.length ? '，分開走' : '') + '</h2>' + (o.edit ? '<button class="icb s" id="split" aria-label="分開走">' + icon('git-branch', 20) + '</button>' : '') + '</div>' + DD.routeSeg(o, dy, rt);
       if (rt.rows.length) h += '<p class="sum"><span>' + D.T(rt.start) + ' 出門</span><span>約 ' + D.T(rt.end) + ' 結束</span><span class="' + (rt.steps > lim ? 'bad' : '') + '">約 ' + rt.steps.toLocaleString() + ' 步</span></p>';
       h += DD.timeline(o, dy, rt, st.open, (r) => {
-        const s = r.s, x = s.data, i = rt.rows.indexOf(r), pv = i ? rt.rows[i - 1].s.data : o.base, tk = o.bookings.filter((b) => b.data.ref === s.id), dw = (x.pid && o.dw[x.pid]) || x.dwell;
+        const s = r.s, x = s.data, i = rt.rows.indexOf(r), pv = i ? rt.rows[i - 1].s.data : DD.startBase(o, day), tk = o.bookings.filter((b) => b.data.ref === s.id), dw = (x.pid && o.dw[x.pid]) || x.dwell;
         const stays = DD.STAYS.some((q) => q[0] === +x.stay) ? DD.STAYS : DD.STAYS.concat([[+x.stay || 0, DD.stayTxt(x.stay)]]);
         return DD.reportHTML(o, s) + (DD.unsure(x) ? '<div class="note amber sm">' + icon('map-pin', 18) + '<span><b>' + (D.located(x) ? '可能不是正確的地點' : '還沒定位，算不出交通時間') + '</b>' + (x.geoWhy ? '<br><small>' + esc([].concat(x.geoWhy).join('；')) + '</small>' : '') + '</span>' + (o.edit ? '<button data-fix="' + s.id + '">確認位置</button>' : '') + '</div>' : '') +
           '<p class="ln">' + icon('clock', 18) + esc(DD.hoursLine(s, date)) + '</p>' + TH.plan.crowdHTML(dw, o.d, day, r.arrive, r.leave) +
@@ -42,7 +42,7 @@
 
     if (day > 0 && rt.rows.length) {
       const limits = {}; dy.routes.forEach((r) => (limits[r.id] = DD.limitOf(o, r)));
-      const mine = date ? window.TH_CHECKS.run(D.forChecks(dy, { date, limits, booked: (id) => DD.booked(o, id), open: (s) => (!D.located(s.data) || window.TH_TAX.isFest(s.data.name) ? false : DD.openOf(o, s, date)) })).filter((c) => c.route === rt.name) : [];
+      const mine = date ? window.TH_CHECKS.run(D.forChecks(dy, { date, limits, booked: (id) => DD.booked(o, id), open: (s, at) => (!D.located(s.data) || window.TH_TAX.isFest(s.data.name) ? false : DD.openOf(o, s, date, at)) })).filter((c) => c.route === rt.name) : [];
       rt.rows.forEach((r) => { if (window.TH_TAX.isFest(r.s.data.name)) mine.unshift({ level: '提醒', title: '這是活動，要確認日期', stop: r.s.data.name, detail: '不是這幾天就不會有', id: r.s.id }); });
       const late = mine.filter((c) => c.title === '會合會遲到').map((c) => c.stop), g = {};
       mine.forEach((c) => { if (c.title === '趕不上' && late.includes(c.stop)) return; if (c.title === '會合會遲到') c.id = (rt.rows.find((r) => r.s.data.name === c.stop) || { s: {} }).s.id; (g[c.title] = g[c.title] || { level: c.level, title: c.title, list: [] }).list.push(c); });
@@ -50,7 +50,7 @@
       h += '<section class="vcard pad ck"><div class="ckh"><span class="bx">' + icon('shield-check', 22) + '</span><span class="grow"><h2>檢查小幫手</h2><small>' + (!date ? '旅程填了日期才能檢查' : !rows.length ? '沒有發現問題' : [bad && bad + ' 個問題', tip && tip + ' 個提醒', nh && nh.list.length + ' 個地方還沒查營業時間'].filter(Boolean).join('、')) + '</small></span></div>' +
         rows.map((x, i) => '<div class="ckr"><span class="grow"><b>' + (x.level === '錯誤' ? icon('triangle-alert', 17) : '') + esc(x.title === '沒有營業時間資料' ? '營業時間還沒查' : x.title) + '</b><small>' + esc(x.list.length > 1 || x.title === '沒有營業時間資料' ? x.list.map((c) => c.stop).filter(Boolean).join('、') : [x.list[0].stop, x.list[0].detail + (x.title === '步數超過上限' ? '，移一個到別天，或改搭車' : '')].filter(Boolean).join('：')) + '</small></span>' + (x.title === '步數超過上限' ? '' : '<button data-ck="' + i + '">' + (x.title === '沒有營業時間資料' ? '現在查' : /沒排/.test(x.title) ? '找餐廳' : x.title === '還沒預約或買票' ? '加票券' : x.title === '前面空了很久' ? '加景點' : '看這站') + '</button>') + '</div>').join('') + '</section>';
     }
-    h += '<div class="foot">' + (o.edit ? '<button id="redo">重新引導</button><button id="hotel">' + (o.base ? '換住宿' : '設定住宿') + '</button>' : '') + (day > 0 && rt.rows.length && o.base && o.edit ? '<button id="rt">查真實交通時間</button>' : '') + '</div><p class="cap">' + (rt.real && day ? '走路時間來自 Google 路線。' : '交通時間是用距離估的。') + '日本的電車班次請按「導航」看。</p></div>';
+    h += '<div class="foot">' + (o.edit ? '<button id="redo">重新引導</button><button id="hotel">' + (o.base ? '換住宿' : '設定住宿') + '</button>' : '') + (day > 0 && rt.rows.length && DD.startBase(o, day) && DD.nights(o, day) && o.edit ? '<button id="rt">查真實交通時間</button>' : '') + '</div><p class="cap">' + (rt.real && day ? '走路時間來自 Google 路線。' : '交通時間是用距離估的。') + '日本的電車班次請按「導航」看。</p></div>';
     view.innerHTML = h;
 
     /* ---------- 操作 ---------- */
@@ -92,7 +92,7 @@
     click('add', () => addStop(o, day, tracks.length ? rt.id : '', again)); click('split', () => splitSheet(o, day, tracks, again));
     click('redo', () => confirm('重新引導會重排整趟。必去、約好時間、分開走和有票券的站會留著，其他會清掉重排。要繼續嗎？') && TH.go('#/plan/' + tripId + '/wizard/1')); click('hotel', () => TH.go('#/plan/' + tripId + '/wizard/3'));
     click('rt', async (b) => {
-      const L = rt.rows.map((r) => r.s), pts = [o.base].concat(L.map((s) => s.data), [o.base]); if (pts.some((p) => !D.located(p))) return TH.toast('有景點還沒定位');
+      const L = rt.rows.map((r) => r.s), sb = DD.startBase(o, day), eb = DD.nights(o, day), pts = [sb].concat(L.map((s) => s.data), [eb]); if (pts.some((p) => !D.located(p))) return TH.toast('有景點還沒定位');
       b.disabled = true; b.textContent = '查詢中';
       try {
         const ll = (p) => ({ lat: +p.lat, lng: +p.lng }), r = await TH.api('routes.legs', { legs: pts.slice(0, -1).map((p, i) => ({ from: ll(p), to: ll(pts[i + 1]) })) }), mk = (i) => (r.legs[i] ? Object.assign({ k: TH.plan.legKey(pts[i], pts[i + 1]), at: TH.now() }, r.legs[i]) : null);
