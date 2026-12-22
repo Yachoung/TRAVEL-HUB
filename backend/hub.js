@@ -1197,9 +1197,9 @@ var HUB_EXPORT = (function () {
       need_(who, 'owner');
       var it = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('HUB_FOLDER')).getFilesByName(String(a.name || ''));
       if (!it.hasNext()) throw new Error('私人資料夾裡找不到這個檔案');
-      var t = readDocs_(), docs = JSON.parse(it.next().getBlob().getDataAsString()).filter(function (d) { return t.index[d.id] === undefined; });
+      var t = readDocs_(), docs = JSON.parse(it.next().getBlob().getDataAsString()).filter(function (d) { return a.update || t.index[d.id] === undefined; });   // update：檔案裡有帶 base 的既有資料也送，走一般的合併規則
       var r = API['sync.push']({ docs: docs }, who);
-      return { saved: r.saved.length, errors: r.errors };
+      return { saved: r.saved.length, merged: r.merged.length, conflicts: r.conflicts, errors: r.errors };
     },
 
     /** 拿票券圖（只給可編輯的成員；檔案編號一定要在那張票券裡） */
