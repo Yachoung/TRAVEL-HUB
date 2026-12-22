@@ -120,6 +120,12 @@ class Admin(unittest.TestCase):
                           ("京都府庁旧本館", ["庁舎"]), ("祇園新橋", ["重要伝統的建造物群保存地区"]), ("首里城", ["城", "日本の城"]), ("無題", [])):
             self.assertEqual(t.admin_reason(item(ja, types)), "", ja)
 
+    def test_landform_that_is_also_an_oaza(self):
+        for ja, k in (("高野山", "大字"), ("吉野山", "大字"), ("稲村ヶ崎", "町丁")):
+            self.assertEqual(t.admin_reason(item(ja, [k, "山"])), "", ja)
+        self.assertTrue(t.admin_reason(item("祇園町", ["町丁"])))
+        self.assertTrue(t.admin_reason(item("福山", ["市"])))
+
     def test_many_types_one_place(self):
         w = t.parse_wikidata(json.dumps({"results": {"bindings": row("Q1", "清水寺", ["寺院", "観光地"]) * 2}}))
         self.assertEqual(len(w), 1); self.assertEqual(w[0]["types"], ["寺院", "観光地"])

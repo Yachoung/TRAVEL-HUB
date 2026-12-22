@@ -16,7 +16,18 @@
     const hadCtrl = !!navigator.serviceWorker.controller;
     let reloaded = false;
     /* 新版離線程式裝好後自動重新整理一次，不用使用者手動關掉再開 */
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtrl && !reloaded) { reloaded = true; location.reload(); } });
-    navigator.serviceWorker.register('sw.js').then((r) => r.update()).catch((e) => console.warn('離線功能註冊失敗', e));
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadCtrl || reloaded) return;
+      reloaded = true;
+      /* 正在填表單就等關掉再換新版，填到一半的內容才不會不見 */
+      const go = () => { if (document.getElementById('sheet').hidden) location.reload(); else setTimeout(go, 1500); };
+      go();
+    });
+    navigator.serviceWorker.register('sw.js').then((r) => {
+      /* 手機上的 App 常常只是從背景叫回來，不會重新載入：回來時也檢查新版（最多 10 分鐘一次） */
+      let last = Date.now();
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - last > 6e5) { last = Date.now(); r.update().catch(() => {}); } });
+      return r.update();
+    }).catch((e) => console.warn('離線功能註冊失敗', e));
   }
 })();

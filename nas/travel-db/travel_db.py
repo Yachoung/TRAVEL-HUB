@@ -10,7 +10,7 @@
 """
 import argparse, datetime, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 UA = f"TravelHubBot/{VERSION} (https://github.com/Yachoung/TRAVEL-HUB; personal family use) python-urllib"
 MAX_BYTES = 500 * 1024 * 1024          # 單次最多 500 MB
 TW_URL = "https://media.taiwan.net.tw/XMLReleaseAll_public/v2.0/Zh_tw/Attraction-json.zip"
@@ -24,6 +24,7 @@ REGIONS = [(f"JP-{i:02d}", n) for i, n in enumerate(PREFS, 1)]     # ISO 3166-2:
 # 類型「整個名稱」是這些才算行政區；「村落」「博物館」「重要伝統的建造物群保存地区」不算
 ADMIN_TYPE = re.compile(r"(日本の)?(都道府県|都|道|府|県|市|町|村|郡|区|特別区|行政区|市町村|市区町村|基礎自治体|地方公共団体|普通地方公共団体"
                         r"|政令指定都市|中核市|施行時特例市|特例市|都道府県庁所在地|支庁|振興局|総合振興局|廃止市町村|かつての市町村|町丁|大字|字|行政区画)")
+LANDFORM = re.compile(r"(山|岳|峰|峠|崎|岬|島|浜|海岸|滝|湖|沼|渓|峡|谷|高原|温泉)$")
 ADMIN_NAME = re.compile(r".{1,5}[都道府県市区町村郡]")            # 只用來提醒，不自動排除（例：博物館明治村）
 TW_BOX = (20.5, 118.0, 26.6, 122.3)    # 南、西、北、東（含金門、馬祖、澎湖、蘭嶼）
 JP_BOX = (20.0, 122.5, 46.0, 154.5)
@@ -171,6 +172,8 @@ def admin_reason(w, region_qid=""):
     if w.get("code"):
         return "有行政區代碼"
     t = [x for x in w.get("types", []) if ADMIN_TYPE.fullmatch(x)]
+    if LANDFORM.search(w["ja"]):          # 高野山、吉野山、稲村ヶ崎：同時是地名和景點，只有「大字／町丁」不排除
+        t = [x for x in t if x not in ("町丁", "大字", "字")]
     return f"類型是「{t[0]}」" if t else ""
 
 
