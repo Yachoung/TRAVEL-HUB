@@ -1,5 +1,5 @@
 #!/bin/bash
-# 景點資料庫試跑：bash /volume1/docker/travel-db/run.sh
+# 試跑：bash /volume1/docker/travel-db/run.sh　　全日本：後面加 --full
 # 只讀寫自己的資料夾，碰不到照片。共用 photo-sorter 的 Python 環境，不另外佔空間。
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
