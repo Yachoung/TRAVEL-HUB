@@ -363,7 +363,9 @@ var HUB_EXPORT = (function () {
     '規則：1. 每個景點 2～5 條，挑最有特色、現在到現場還看得到或做得到的。已經拆除、搬走、停辦、只有特定日期才有的不要。',
     '2. 只用原文寫到的內容，不要用自己知道的補充。原文不夠就少寫，寧可空白。',
     '3. q 一定要跟原文一模一樣，會用程式比對，對不上就會被丟掉。',
-    '4. 不要寫票價、營業時間、交通、電話、建築結構數字。x 要具體，例如「看天守三重櫓和石垣」，不要寫「感受歷史氣氛」這種空話。'].join('\n');
+    '4. 不要寫票價、營業時間、交通、電話、建築結構數字。x 要具體，例如「看天守三重櫓和石垣」，不要寫「感受歷史氣氛」這種空話。',
+    '5. one 和 x 一律用繁體中文，不可以用簡體字。日文的一般名詞要翻成中文（例如「透かし彫り」寫「鏤空雕刻」），只有店名、房間名這種專有名稱可以留日文。',
+    '6. 看得到的代表景色、代表小吃優先，冷門細節排後面；景點有名的石階、展望、櫻花、庭園、門前老街，原文有寫就要列。'].join('\n');
   /** 維基百科擋太快（429）或忙線（5xx）：等一下再試；還是不行就記下來，不可以當成「查無資料」存起來 */
   var netFail = false;
   function getJson_(url) {
@@ -398,7 +400,7 @@ var HUB_EXPORT = (function () {
         var p = (((getJson_(api + 'prop=extracts&explaintext=1&redirects=1&titles=' + encodeURIComponent(title)).query || {}).pages) || [])[0];
         if (!p || !p.extract) return;
         var tx = p.extract.replace(/\n==+ *(脚注|注釈|出典|参考文献|関連項目|外部リンク|關聯條目|參考文獻|參考資料|外部連結|参见|參見|注释)[\s\S]*$/, '');
-        t.push(tx.slice(0, lg === 'ja' ? 6000 : 2500));
+        t.push(tx.slice(0, lg === 'ja' ? 10000 : 3500));
         (x.src = x.src || []).push({ name: '維基百科' + (lg === 'ja' ? '（日文）' : ''), url: 'https://' + lg + '.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')) });
       });
       x.text = t.join('\n'); x.busy = netFail || (idFail && !!x.wd);
@@ -406,16 +408,19 @@ var HUB_EXPORT = (function () {
   }
   function km2_(a, b, c, d) { var r = Math.PI / 180, y = Math.pow(Math.sin((c - a) * r / 2), 2) + Math.cos(a * r) * Math.cos(c * r) * Math.pow(Math.sin((d - b) * r / 2), 2); return 12742 * Math.asin(Math.sqrt(y)); }
   var sq_ = function (x) { return String(x || '').replace(/[\s\u3000「」『』、。，,.()（）]/g, ''); };
+  /** AI 偶爾會回簡體 → 轉成繁體（只收一對一、不會轉錯的常用字） */
+  var S2T = ['连结构费体验铠门见参观览乐内国纪馆边东车长书园风兰亚产业丽农从众优传会伤伦伟华单卖卢卫历厅压县双变号叶听员响团围图圆圣场坏块坚坛坟壮声处备复头夹奖妇娱学宁宝实审宽宾对寻导寿将尔层岁岛岭岗币师带帮广庄庆库应庙废开异张弹强归录彻忆态怀战户护报拥择挂换据损摄摆摇数断无旧时显晓术机杂权条来杨极枪树样桥梦检楼欢残毁气汇沟泽洁浅测济浓涛润涨渐渔湾湿温满滨滩灯灵点炼热烟焕爱牵状独狮猪环现电画畅疗盐监盖盘矿码础确礼祸离种积称稳窝竞笔签简类紧红约级线组细织终绍经绘给络绝统继绩绿续维综缘缩网罗罚习职联脑脸舰艺节苏荐荣药莲获萤营萧蓝虾虽补装规视觉触计订认让训议记讲许论设访证评识诉词译试诗诚话询该详语误说请诸读课谁调谈谢谱贝贡财责败货质购贯贴贵贺资赏赐赖赛赞赵跃践踪轨转轮软轻载较辅辆辉输辞达迁过运还这进远违迟适选递逻遗邮邻郑酱释针钟钢钱铁铜银铺链销锁锅锋锦键镇镜闭问闲间闻阁阅队阳阴阵阶际陆陈险随隐难雾静韩页顶项顺须顾预领频颗题颜额飞饭饮饰饱饼驾驶骑鱼鲜鲤鲷鸟鸡鸣鸭鸽鹤鹰麦黄齐齿龙龟', '連結構費體驗鎧門見參觀覽樂內國紀館邊東車長書園風蘭亞產業麗農從眾優傳會傷倫偉華單賣盧衛歷廳壓縣雙變號葉聽員響團圍圖圓聖場壞塊堅壇墳壯聲處備復頭夾獎婦娛學寧寶實審寬賓對尋導壽將爾層歲島嶺崗幣師帶幫廣莊慶庫應廟廢開異張彈強歸錄徹憶態懷戰戶護報擁擇掛換據損攝擺搖數斷無舊時顯曉術機雜權條來楊極槍樹樣橋夢檢樓歡殘毀氣匯溝澤潔淺測濟濃濤潤漲漸漁灣濕溫滿濱灘燈靈點煉熱煙煥愛牽狀獨獅豬環現電畫暢療鹽監蓋盤礦碼礎確禮禍離種積稱穩窩競筆簽簡類緊紅約級線組細織終紹經繪給絡絕統繼績綠續維綜緣縮網羅罰習職聯腦臉艦藝節蘇薦榮藥蓮獲螢營蕭藍蝦雖補裝規視覺觸計訂認讓訓議記講許論設訪證評識訴詞譯試詩誠話詢該詳語誤說請諸讀課誰調談謝譜貝貢財責敗貨質購貫貼貴賀資賞賜賴賽贊趙躍踐蹤軌轉輪軟輕載較輔輛輝輸辭達遷過運還這進遠違遲適選遞邏遺郵鄰鄭醬釋針鐘鋼錢鐵銅銀鋪鏈銷鎖鍋鋒錦鍵鎮鏡閉問閒間聞閣閱隊陽陰陣階際陸陳險隨隱難霧靜韓頁頂項順須顧預領頻顆題顏額飛飯飲飾飽餅駕駛騎魚鮮鯉鯛鳥雞鳴鴨鴿鶴鷹麥黃齊齒龍龜'];
+  function trad_(x) { return String(x || '').split('').map(function (c) { var i = S2T[0].indexOf(c); return i < 0 ? c : S2T[1].charAt(i); }).join(''); }
   /** AI 的答案逐條檢查：原文要真的有、不能有會變的資料、不重複 */
   function guideOf_(x) {
     var body = sq_(x.text), p = x.ans || {}, seen = {};
     var list = (p.do || []).filter(function (d) {
-      var q = sq_(d.q), t = String(d.x || '').trim();
+      var q = sq_(d.q), t = d.x = trad_(d.x).trim();
       if (q.length < 6 || body.indexOf(q) < 0 || t.length < 4 || t.length > 40 || seen[t]) return false;
       if (/[0-9０-９,]+ *(日圓|円|元)|\d{1,2}:\d{2}|營業|票價|門票|公休|免費/.test(t)) return false;
       return (seen[t] = true);
     }).slice(0, 5).map(function (d) { var m = Math.round(Number(d.min) / 5) * 5; return { t: ['看', '玩', '走', '買', '吃'].indexOf(d.t) >= 0 ? d.t : '看', x: String(d.x).trim(), min: m >= 5 && m <= 120 ? m : 15 }; });
-    return { do: list, one: list.length ? String(p.one || '').slice(0, 30) : '', src: list.length ? x.src || [] : [], at: Date.now(), v: 2 };
+    return { do: list, one: list.length ? trad_(p.one).slice(0, 30) : '', src: list.length ? x.src || [] : [], at: Date.now(), v: 2 };
   }
 
   /* ---------- 地點正確性（規則書 R-A1、R-A2） ---------- */
@@ -594,7 +599,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 34 }; },
+    'ping': function () { return { pong: true, version: 35 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');

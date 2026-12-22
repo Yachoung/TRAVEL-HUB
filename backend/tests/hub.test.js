@@ -134,3 +134,9 @@ test('維基百科擋太快：不可以存成沒資料，下次要再試', () =>
   A.equal(g.retry, true); A.equal(f.sheets.guides.rows.length, 1); bad = false;
   A.ok(!f.call('places.guide', { items: [{ id: 'a', name: '城', lat: 34, lng: 133 }] }).guides.a.retry); A.equal(f.sheets.guides.rows.length, 2);
 });
+
+test('景點特色：AI 回簡體會轉成繁體，簡體的「免费」也擋得到', () => {
+  const f = withSheets(fake({ fetch: guideFetch({ places: [{ i: 0, one: '四国最大城郭', do: [{ t: '走', x: '看连立式天守和城门', min: 30, q: '参道の石段は本宮まで785段あり' }, { t: '玩', x: '免费体验试穿铠甲', min: 20, q: '桜馬場は春に桜のトンネル' }] }] }, []) }));
+  const g = f.call('places.guide', { items: [{ id: 'a', name: '城', wd: 'Q1' }] }).guides.a;
+  A.deepEqual(g.do.map((d) => d.x), ['看連立式天守和城門']); A.equal(g.one, '四國最大城郭');
+});
