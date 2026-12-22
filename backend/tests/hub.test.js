@@ -122,3 +122,7 @@ test('附近點心和購物：歇業、評分低、評論少的不要', () => {
   const f = fake({ fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ places: [P('好', 4.3, 200, 'OPERATIONAL'), P('歇', 4.8, 900, 'CLOSED_PERMANENTLY'), P('低', 3.1, 900, 'OPERATIONAL'), P('少', 5, 3, 'OPERATIONAL')] }) }) });
   const r = f.call('places.around', { lat: 34, lng: 133 }); A.deepEqual(r.eat.map((p) => p.gid), ['好']); A.equal(r.shop.length, 1); A.throws(() => f.call('places.around', {}), /沒有位置/);
 });
+test('AI 太忙（503）會換下一個模型，額度用完（429）就停', () => {
+  const run = (code) => { const seen = []; const f = withSheets(fake({ fetch: (u, o) => { if (!/generativelanguage/.test(u)) return guideFetch({}, [])(u, o); seen.push(u); return { getResponseCode: () => (seen.length === 1 ? code : 200), getContentText: () => JSON.stringify(seen.length === 1 ? { error: { message: 'busy' } } : { candidates: [{ content: { parts: [{ text: '{"places":[]}' }] } }] }) }; } })); try { f.call('places.guide', { items: [{ id: 'a', name: 'x', wd: 'Q1' }] }); } catch (e) { /* 429 */ } return seen.length; };
+  A.equal(run(503), 2); A.equal(run(429), 1);
+});

@@ -325,7 +325,7 @@ var HUB_EXPORT = (function () {
         catch (e) { last = 'AI 回傳的格式不對'; continue; }
       }
       last = (j.error && j.error.message) || ('HTTP ' + code);
-      if (code !== 404 && code !== 400 && !(fast && code === 429)) break;   // 額度、權限問題不用換模型（快速模型額度用完就換回預設）
+      if (code !== 404 && code !== 400 && code < 500 && !(fast && code === 429)) break;   // 額度、權限問題不用換模型（快速模型額度用完就換回預設）
     }
     throw new Error('AI 分析失敗：' + last);
   }
@@ -577,7 +577,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 31 }; },
+    'ping': function () { return { pong: true, version: 32 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
