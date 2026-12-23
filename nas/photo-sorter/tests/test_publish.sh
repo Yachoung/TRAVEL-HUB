@@ -18,7 +18,8 @@ ino=$(stat -c %i "$D1/a.jpg")
 echo : > act.sh; bash run.sh > /dev/null; [ ! -e display_work ]; if grep -q display_work calls.txt; then exit 1; fi            # 試跑
 echo 'mkdir -p "display_work/新旅程/Day1"; echo b > "display_work/新旅程/Day1/b.jpg"; echo 22 > display_work/index.json' > act.sh
 bash run.sh --execute > /dev/null; [ "$(cat display/index.json)" = 22 ]; [ -f "display/新旅程/Day1/b.jpg" ]
-[ "$(stat -c %i "$D1/a.jpg")" = "$ino" ]                                                                       # 沒變的不重傳
+[ "$(stat -c %i "$D1/a.jpg")" != "$ino" ]                                                                      # 第一次：舊的也重新複製，讓 Cloud Sync 知道
+ino=$(stat -c %i "$D1/a.jpg"); bash run.sh --execute > /dev/null; [ "$(stat -c %i "$D1/a.jpg")" = "$ino" ]     # 之後：沒變的不重傳
 echo 'rm -r "display_work/新旅程"; CODE=1' > act.sh; if bash run.sh --execute > /dev/null; then exit 1; fi; [ ! -e "display/新旅程" ]   # 刪除跟著刪、錯誤碼保留
 echo 'rm -rf display_work/*' > act.sh; bash run.sh --execute > /dev/null; [ -f "$D1/a.jpg" ]                  # 沒做出來就不清空
 echo "展示版複製 全部通過"

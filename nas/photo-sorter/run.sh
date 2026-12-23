@@ -67,8 +67,10 @@ RC=$?
 # 有總表才複製：萬一展示版沒做出來，不會把已經上傳的清掉
 publish() {
   [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ] || return 0
-  rsync -a --delete --delete-after --exclude '@eaDir' --exclude '.*' display_work/ display/ \
-    && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張圖、$(find display -name '*.mp4' ! -path '*/@eaDir/*' | wc -l) 部影片）" || echo "展示版複製失敗，下次再試"
+  # 第一次全部重新複製一遍：之前由容器寫進 display 的檔案，Cloud Sync 不知道有這些（12/23 歐洲 627 張）
+  local all=(); [ -f state/published_all ] || all=(--ignore-times)
+  rsync -a "${all[@]}" --delete --delete-after --exclude '@eaDir' --exclude '.*' display_work/ display/ \
+    && touch state/published_all && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張圖、$(find display -name '*.mp4' ! -path '*/@eaDir/*' | wc -l) 部影片）" || echo "展示版複製失敗，下次再試"
 }
 publish
 # 照片先上傳，影片再慢慢轉（每晚最多 4 小時，沒做完隔天接著做）
