@@ -1,5 +1,5 @@
 {
-  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。 sources＝收件夾以外、也要收照片的資料夾（只收這趟日期內的）。hold: true＝只能試跑，等使用者看過報告才拿掉。",
+  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。 sources＝收件夾以外、也要收照片的資料夾（只收這趟日期內的）。hold: true＝只能試跑，等使用者看過報告才拿掉。 phone: true＝從自己的手機備份帶照片和影片進來（只複製，不動備份）。exclude＝不要放進 App 的原名（不刪檔案）。",
   "cameras": [
     {
       "match": {
@@ -23,6 +23,7 @@
       "id": "2026-kyoto-osaka",
       "name": "京阪紅葉旅",
       "folder": "2026京都大阪",
+      "portrait": true,
       "start": "2026-12-05",
       "end": "2026-12-13",
       "timezone": "Asia/Tokyo",
@@ -43,7 +44,8 @@
         {"date": "2026-12-11", "folder": "Day7 12-11 大阪 勝尾寺・心齋橋・道頓堀"},
         {"date": "2026-12-12", "folder": "Day8 12-12 大阪 藥妝・梅田"},
         {"date": "2026-12-13", "folder": "Day9 12-13 大阪→高雄"}
-      ]
+      ],
+      "phone": true
     },
     {
       "id": "2026-austria-czech",
@@ -53,7 +55,9 @@
       "end": "2026-03-02",
       "timezone": "Europe/Vienna",
       "default_source": "iPhone",
-      "camera_clock": {"RICOH": "Asia/Taipei"},
+      "camera_clock": {
+        "RICOH": "Asia/Taipei"
+      },
       "sources": [
         "PhotoLibrary/2026/02",
         "PhotoLibrary/2026/03"
@@ -74,6 +78,64 @@
         {"date": "2026-02-28", "folder": "Day13 02-28 布拉格 城堡區"},
         {"date": "2026-03-01", "folder": "Day14 03-01 布拉格→維也納"},
         {"date": "2026-03-02", "folder": "Day15 03-02 曼谷→高雄"}
+      ],
+      "phone": true
+    },
+    {
+      "id": "2025-vietnam",
+      "name": "2025 越南 峴港・會安・順化",
+      "folder": "2025越南中部",
+      "start": "2025-03-27",
+      "end": "2025-04-03",
+      "timezone": "Asia/Ho_Chi_Minh",
+      "default_source": "iPhone",
+      "phone": true,
+      "days": [
+        {"date": "2025-03-27", "folder": "Day1 03-27 高雄→峴港"},
+        {"date": "2025-03-28", "folder": "Day2 03-28 峴港市區"},
+        {"date": "2025-03-29", "folder": "Day3 03-29 巴拿山"},
+        {"date": "2025-03-30", "folder": "Day4 03-30 五行山・山茶半島"},
+        {"date": "2025-03-31", "folder": "Day5 03-31 順化"},
+        {"date": "2025-04-01", "folder": "Day6 04-01 峴港→會安"},
+        {"date": "2025-04-02", "folder": "Day7 04-02 美山聖地・會安印象"},
+        {"date": "2025-04-03", "folder": "Day8 04-03 會安→高雄"}
+      ]
+    },
+    {
+      "id": "2024-seoul",
+      "name": "2024 韓國首爾",
+      "folder": "2024首爾",
+      "start": "2024-11-10",
+      "end": "2024-11-17",
+      "timezone": "Asia/Seoul",
+      "default_source": "iPhone",
+      "phone": true,
+      "days": [
+        {"date": "2024-11-10", "folder": "Day1 11-10 高雄→首爾"},
+        {"date": "2024-11-11", "folder": "Day2 11-11 青瓦台・北村・明洞"},
+        {"date": "2024-11-12", "folder": "Day3 11-12 小法國村・南怡島・晨靜樹木園"},
+        {"date": "2024-11-13", "folder": "Day4 11-13 景福宮・望遠・天空公園"},
+        {"date": "2024-11-14", "folder": "Day5 11-14 內藏山"},
+        {"date": "2024-11-15", "folder": "Day6 11-15 昌德宮・德壽宮・東大門"},
+        {"date": "2024-11-16", "folder": "Day7 11-16 聖水・江南・南山"},
+        {"date": "2024-11-17", "folder": "Day8 11-17 首爾→高雄"}
+      ]
+    },
+    {
+      "id": "2024-tokyo",
+      "name": "2024 東京",
+      "folder": "2024東京",
+      "start": "2024-06-19",
+      "end": "2024-06-23",
+      "timezone": "Asia/Tokyo",
+      "default_source": "iPhone",
+      "phone": true,
+      "days": [
+        {"date": "2024-06-19", "folder": "Day1 06-19 高雄→東京 淺草"},
+        {"date": "2024-06-20", "folder": "Day2 06-20 teamLab・深大寺・吉祥寺"},
+        {"date": "2024-06-21", "folder": "Day3 06-21 鎌倉・江之島"},
+        {"date": "2024-06-22", "folder": "Day4 06-22 秋葉原・池袋・銀座"},
+        {"date": "2024-06-23", "folder": "Day5 06-23 上野→高雄"}
       ]
     }
   ]

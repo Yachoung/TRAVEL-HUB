@@ -6,13 +6,14 @@ mkdir "$T/bin" "$T/web" "$T/nas"
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
 [ "$1" = image ] && exit 0
+[[ "$*" == *display_video.py* || "$*" == *phone_import.py* ]] && exit 0
 if [[ "$*" == *":/new:ro"* ]]; then
   d=${4%:/new:ro}; exec python3 -c "$(printf '%s' "${@: -1}" | sed "s#/new#$d#g")"
 fi
 echo "RUN $(grep -m1 '^VERSION' photo_sorter.py) ${*: -1}" >> ran.txt
 D
 chmod +x "$T/bin/docker"
-cp "$SRC"/{*.py,*.json,*.txt,*.sh,*.yml,*.md,Dockerfile} "$T/web/"; cp "$T"/web/* "$T/nas/"
+cp "$SRC"/{*.py,*.gz,*.json,*.txt,*.sh,*.yml,*.md,Dockerfile} "$T/web/"; cp "$T"/web/* "$T/nas/"
 sed "s#^export PATH=.*#export PATH=$T/bin:\$PATH#" -i "$T"/{web,nas}/{run,update}.sh
 export SORTER_BASE="file://$T/web"; cd "$T/nas"
 ver() { sed -i "s/^VERSION = .*/VERSION = \"$2\"/" "$1/photo_sorter.py"; }

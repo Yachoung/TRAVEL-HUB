@@ -23,7 +23,8 @@ photo/收件夾/粗勇/IMG_5547.jpg
 | `photo_sorter.py` | 主程式 |
 | `cull.py` | 連拍篩選（人臉、閉眼、清晰度、相似度） |
 | `clock_check.py` | 相機時鐘檢查（用同場景的手機照片校正單眼時間）＋刪除同一張照片的重複副本 |
-| `enhance.py` | 自動輕量修圖（先量再修，成品 `_edit.jpg`，原檔不動） |
+| `enhance.py` | 自動修圖（成品 `_edit.jpg`，原檔不動） |
+| `retouch_standard.json` | 修圖標準（環境、臉部的數值） |
 | `display.py` | 展示版（長邊 2560、品質 88）＋清單檔 `manifest.json`，給 TRAVEL-HUB 讀 |
 | `trips.json` | 旅程設定：資料夾名稱、起訖日期、時區、每天資料夾名稱、相機時鐘 |
 | `config.json` | NAS 路徑（只在第一次安裝時下載，之後更新不會覆蓋） |
@@ -167,14 +168,16 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 5. **證據矛盾**：同 4，逐張看；沒有就列「需確認」。
 6. **沒有證據的一批**：整趟同類 ≥80% 同一結論才套用，標「推估」。
 
-## 自動修圖（v2.5，每晚整理後自動跑）
+## 自動修圖（v3，每晚整理後自動跑）
 
-每天資料夾裡還沒有 `_edit` 的照片：先量（臉部亮度與膚色、過曝、死黑、逆光、整體彩度、色偏），超出範圍才修，
-修完再量一次變差就放棄。成品 `<原名>_edit.jpg`（品質 92、保留 EXIF 和色彩描述檔、方向設 1），原檔不動。
-- 修什麼：臉太暗提亮、整張偏暗提亮、高光壓回、逆光局部亮暗、膚色去黃／去紅、氣色（補紅潤）、鮮豔度、色偏。
-- 不修：夜景、teamLab 等彩色燈光不調色；不做 AI 修臉、不改內容。
-- 每晚最多 400 張（第一次大量時分幾晚做）；4000 萬像素一張約 3～10 秒、記憶體約 1 GB。
-- 不用修／放棄的記在 `state/enhance_cache.json`，不會每晚重算。報告：`logs/修圖_最新.txt`。
+標準寫在 `retouch_standard.json`（使用者 2026-12-23 同意）。改數字就改修法；要讓舊照片照新標準重修，把 `style` 改成新名字。
+
+- 每張都從原檔修，成品 `<原名>_edit.jpg`，原檔不動。先分 11 種環境調背景，再看臉。
+- 臉：太暗補一點、太亮收一點、淡化投在臉上的黑影（只在眼睛以下）、減黃。唇、眼下、眉毛的輕微調整只在 `trips.json` 有 `"portrait": true` 的旅程做（同行都是大人才開），夜景不做。
+- 不做：AI 重畫臉、瘦臉、改五官、去痘（小痣會被誤刪，整批跑沒人檢查）。teamLab 等彩色燈光完全不動。
+- 換標準時，已存在的 `_edit` 會重修；換下來的先放 `state/old_edits/<日期>/`，30 天後刪。之後家人放進來的 `_edit` 不會動。
+- 日夜用拍攝時間＋日落判斷（照片有 GPS 用 GPS，沒有用旅程時區）。
+- 每晚最多 400 張。紀錄在 `state/retouch_state.json`，報告 `logs/修圖_最新.txt`。
 - 關掉：`config.json` 加 `"enhance": {"enabled": false}`；單次不修：`run.sh --execute --no-enhance`。
 
 ## 展示版＋清單檔（v2.6，每晚修圖後自動跑）
@@ -184,6 +187,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 - 清單檔每張：`id`（來源＋原名的雜湊，時鐘修正改時間也不變）、`day`、`t`（當地時間）、`src`（誰拍的）、`orig`（NAS 原檔路徑）、`file`、`edited`、`w`、`h`、`gps`。影片先列 `kind: video`、`file: null`。
 - 原檔改名、刪除後，下次執行會刪掉舊展示版、重做清單。報告：`logs/展示版_最新.txt`。
 - **上傳到 Drive**：Cloud Sync 另建一個任務，本地 `docker/photo-sorter/display` → Google Drive「TRAVEL-HUB 展示區」，方向「僅上傳本地變更」，**不要勾**「來源刪除時不刪除目的地檔案」（舊展示版要跟著刪）。跟下載收件夾的那個任務分開，互不監看。
+- **為什麼有 display_work**：容器直接寫進 `display` 的檔案，Cloud Sync 收不到通知、不會上傳。`run.sh --execute` 讓程式寫在 `display_work`，再由 NAS 本機 rsync 到 `display`。Cloud Sync 仍然只看 `display`。
 - **展示區的共用**：資料夾在 `yachoung7340`，App 後端用 `yachoung0621`。要把「TRAVEL-HUB 展示區」共用給 `yachoung0621@gmail.com`（檢視者），並把一般存取權設成「知道連結的任何人：檢視者」，否則 App 讀不到照片。
 - 只同步部分旅程：`config.json` 加 `"display": {"trip_ids": ["2026-kyoto-osaka"]}`。
 
@@ -227,3 +231,16 @@ python3 tests/make_sandbox.py <照片資料夾> <沙盒>     # 建一個模擬 N
 ```
 
 v1 已用京阪紅葉旅的真實照片（iPhone 16 Pro Max ×3、X-T5 ×3，含一張 EXIF 被清掉的）加上 HEIC、MOV、重複檔、旅程外照片測試過。v2 用勝尾寺的 X-T5 連拍（IMG_5565–5568）和模糊版本測過連拍篩選；人臉偵測結果跟 insightface 官方程式一致。
+
+## 從手機備份找旅程（scan.sh，只讀）
+- `scan.sh NAS帳號 住家縣市英文`：讀指定帳號的 Synology Photos 個人空間和共用區 PhotoLibrary，找出外出旅遊的日期。照片資料夾掛成唯讀、容器不連網路，不影響每晚的整理。
+- 結果在 `scan/`：`旅程清單.txt`、`旅程明細.txt`、`歐洲照片檢查.txt`（diag.sh）、`scan_log.txt`（進度）。中斷後再執行會接著跑。
+- 測試：`python3 tests/test_trip_scan.py`。地名資料 `places.json.gz`：GeoNames（CC BY 4.0）、taiwan-atlas（MIT）。
+
+## 從手機備份匯入旅程（v3.1，每晚自動）
+- `trips.json` 有 `"phone": true` 的旅程：`run.sh --execute` 先跑 `phone_import.py`（備份掛唯讀、不連網路）決定要複製哪些，再由 NAS 本機複製到旅程資料夾（`cp --reflink=auto`）。備份的原檔不搬、不刪、不改。帳號和住家縣市讀 `scan/account.txt`（執行 `scan.sh` 時寫入，不進儲存庫）。
+- 不收：螢幕截圖、LINE／下載的圖、原況照片短片、在住家縣市拍的、旅程已經有的。複製過的記在 `scan/imported.list`，之後被連拍篩選刪掉也不會再回來。
+- `"exclude": ["IMG_1234"]`：不放進 App，檔案留著。
+- 影片：照片上傳後跑 `display_video.py`，轉 1080p H.264＋封面，每晚最多 4 小時，沒做完隔天接著做。第一次會用 pip 把 ffmpeg 裝到 `state/pylib`。報告 `logs/影片_最新.txt`、`logs/手機匯入.txt`、`scan/匯入報告.txt`。
+- 修圖每晚最多 2 小時或 2000 張，沒修到的先展示原圖。
+- 測試：`bash tests/test_phone.sh`（python 要有 Pillow、numpy、opencv、imageio-ffmpeg）。

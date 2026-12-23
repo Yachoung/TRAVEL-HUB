@@ -1,0 +1,24 @@
+#!/bin/bash
+# 展示版由本機複製給 Cloud Sync：第一次沿用、新增、刪除、失敗不清空、試跑不動（用假的 docker）
+set -e
+SRC=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+mkdir "$T/bin" "$T/nas"
+cat > "$T/bin/docker" <<'D'
+#!/bin/bash
+[ "$1" = image ] && exit 0
+[[ "$*" == *display_video.py* || "$*" == *phone_import.py* ]] && exit 0
+echo "$*" >> calls.txt
+[[ "$*" == *display_work:/app/display* ]] && source ./act.sh
+exit ${CODE:-0}
+D
+chmod +x "$T/bin/docker"; cp "$SRC"/run.sh "$SRC"/retouch_standard.json "$T/nas/"; cd "$T/nas"
+sed "s#^export PATH=.*#export PATH=$T/bin:\$PATH#" -i run.sh; export SORTER_UPDATED=1
+D1="display/2026奧德捷/Day1 02-16 高雄→曼谷"; mkdir -p "$D1/@eaDir"; echo a > "$D1/a.jpg"; echo 1 > display/index.json; touch "$D1/@eaDir/x"
+ino=$(stat -c %i "$D1/a.jpg")
+echo : > act.sh; bash run.sh > /dev/null; [ ! -e display_work ]; if grep -q display_work calls.txt; then exit 1; fi            # 試跑
+echo 'mkdir -p "display_work/新旅程/Day1"; echo b > "display_work/新旅程/Day1/b.jpg"; echo 22 > display_work/index.json' > act.sh
+bash run.sh --execute > /dev/null; [ "$(cat display/index.json)" = 22 ]; [ -f "display/新旅程/Day1/b.jpg" ]
+[ "$(stat -c %i "$D1/a.jpg")" = "$ino" ]                                                                       # 沒變的不重傳
+echo 'rm -r "display_work/新旅程"; CODE=1' > act.sh; if bash run.sh --execute > /dev/null; then exit 1; fi; [ ! -e "display/新旅程" ]   # 刪除跟著刪、錯誤碼保留
+echo 'rm -rf display_work/*' > act.sh; bash run.sh --execute > /dev/null; [ -f "$D1/a.jpg" ]                  # 沒做出來就不清空
+echo "展示版複製 全部通過"
