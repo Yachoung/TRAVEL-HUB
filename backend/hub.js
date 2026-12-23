@@ -174,8 +174,8 @@ var HUB_EXPORT = (function () {
       var d = days.next(), dn = d.getName(), fs = d.getFiles();
       while (fs.hasNext()) { var f = fs.next(); ids[dn + '/' + f.getName()] = f.getId(); }
     }
-    m.items.forEach(function (x) { if (x.file) x.fid = ids[x.file] || ''; if (x.before && ids[x.before]) x.bfid = ids[x.before]; });
-    var wait = m.items.some(function (x) { return (x.file && !x.fid) || (x.before && !x.bfid); });   // 還在上傳：只記 10 分鐘，傳完很快就看得到
+    m.items.forEach(function (x) { if (x.file) x.fid = ids[x.file] || ''; if (x.before && ids[x.before]) x.bfid = ids[x.before]; if (x.poster && ids[x.poster]) x.pfid = ids[x.poster]; });
+    var wait = m.items.some(function (x) { return (x.file && !x.fid) || (x.before && !x.bfid) || (x.poster && !x.pfid); });   // 還在上傳：只記 10 分鐘，傳完很快就看得到
     var s = JSON.stringify(m), chunk = 90000, put = {}, n = Math.ceil(s.length / chunk);
     for (var j = 0; j < n; j++) put[key + '_' + j] = s.slice(j * chunk, (j + 1) * chunk);
     put[key + '_n'] = String(n); put[key + '_s'] = stamp;
@@ -197,8 +197,15 @@ var HUB_EXPORT = (function () {
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
       return o;
     });
-    return { trip: m.trip, days: m.days, items: items, generated: m.generated, canDownload: withGps, canShare: !!canShare,
-             pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length };
+    // 影片分開給：舊版 App 只認得 items，不會把影片當照片畫壞。封面和影片都傳好才給
+    var videos = m.items.filter(function (x) { return x.kind === 'video' && x.fid && x.pfid; }).map(function (x) {
+      var o = { id: x.id, kind: 'video', day: x.day, t: x.t, src: x.src, fid: x.pfid, vid: x.fid, dur: x.dur, w: x.w, h: x.h };
+      if (withGps && x.gps) o.gps = x.gps;
+      return o;
+    });
+    return { trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, canDownload: withGps, canShare: !!canShare,
+             pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length,
+             pendingVideos: m.items.filter(function (x) { return x.kind === 'video' && !(x.fid && x.pfid); }).length };
   }
   function shareSheet_() {
     var sh = sheet_('shares');

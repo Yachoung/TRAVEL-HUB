@@ -88,6 +88,7 @@
   /* ---------- 一趟旅程的回顧（成員或分享網址共用）：照片牆和看大圖在 photos.js ---------- */
   let wall = null;
   function renderTrip(view, data, opt) {
+    if (data.videos && data.videos.length) { data.items = data.items.concat(data.videos).sort((a, b) => ((a.t || '') < (b.t || '') ? -1 : (a.t || '') > (b.t || '') ? 1 : 0)); data.videos = null; }   // 影片照時間排進照片裡
     const st = { who: '' }, srcs = [...new Set(data.items.map((x) => x.src))];
     const names = {}; data.days.forEach((d, i) => { names[d.date] = dayLabel(d.date, i); });
     const first = data.items.length ? data.items[0].day : '', segs = {};
@@ -99,9 +100,9 @@
       items.forEach((x) => { const s = (segs[x.day] || []).find((q) => q.items.includes(x)), k = s ? x.day + s.time : ''; x._seg = s && k !== prev ? (x.t || '').slice(11, 16) + (s.place ? ' ' + s.place : '') : ''; prev = k; });
       const has = new Set(items.map((x) => x.day)), days = data.days.filter((d) => has.has(d.date));
       if (wall) wall.stop();
-      view.innerHTML = '<div class="ph-h"><div>' + (opt.head || items.length + ' 張' + (st.who ? '・只看 ' + esc(st.who) : '')) + '</div></div>' +
+      view.innerHTML = '<div class="ph-h"><div>' + (TH.photos.count(items) + (opt.head || '') + (st.who ? '・只看 ' + esc(st.who) : '')) + '</div></div>' +
         (items.length ? '<div class="ph-days"><div class="ph-ds">' + days.map((d) => '<button data-day="' + esc(d.date) + '">' + esc(names[d.date].split('・')[0] + ' ' + d.date.slice(5).replace('-', '/')) + '</button>').join('') + '</div>' + (opt.canDownload ? '<button id="ph_sel" class="ph-b">選取</button>' : '') + (opt.canDownload || srcs.length > 1 ? '<button class="ph-b ph-m" id="ph_more" aria-label="更多">' + TH.icon('ellipsis', 20) + '</button>' : '') + '</div><div class="pw"></div>' : '<div class="empty">這趟還沒有照片</div>') +
-        (data.pending ? '<div class="muted small" style="margin-top:12px">還有 ' + data.pending + ' 張正在上傳到雲端，晚一點再來看。</div>' : '');
+        (data.pending || data.pendingVideos ? '<div class="muted small" style="margin:12px 16px">還有 ' + [data.pending ? data.pending + ' 張照片' : '', data.pendingVideos ? data.pendingVideos + ' 部影片' : ''].filter(Boolean).join('、') + '正在準備，晚一點再來看。</div>' : '');
       if (!items.length) return;
       document.documentElement.style.setProperty('--top', document.getElementById('top').offsetHeight + 'px');
       const bar = view.querySelector('.ph-ds');
@@ -203,7 +204,7 @@
         const data = j.data;
         TH.setTitle(data.trip.name, null);
         view.classList.add('shared');
-        renderTrip(view, data, { canDownload: false, head: data.items.length + ' 張照片（' + new Date(data.exp).toLocaleDateString() + ' 前可以看）' });
+        renderTrip(view, data, { canDownload: false, head: '（' + new Date(data.exp).toLocaleDateString() + ' 前可以看）' });
       } catch (e) {
         view.innerHTML = '<div class="empty"><div class="big">🔒</div>' + esc(e.message) + '</div>';
       }

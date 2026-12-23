@@ -74,4 +74,15 @@ if __name__=='__main__':
     # 分享網址：沒有選取、下載、修圖前
     M=dict(MAN,canDownload=False,exp=1900000000000,items=[{k:v for k,v in x.items() if k!='bfid'} for x in IT]);g.route('**/lh3.googleusercontent.com/**',lambda r:r.fulfill(body=PIC[0],content_type='image/svg+xml'))
     g.evaluate("M=>{window.fetch=async()=>({json:async()=>({ok:true,data:M})});TH.go('#/s/x')}",M);g.wait_for_timeout(700);assert g.locator('#ph_sel').count()==0;g.click('.pw-t[data-i="0"]');g.wait_for_timeout(400);assert g.locator('.av-dl,.av-ba button').count()==0;assert '還沒上傳' not in g.inner_text('#album-viewer');g.click('.av-x')
+    assert not g.errs,g.errs;b.close()
+    # 影片：照時間排進照片裡、有長度、按了才播放、換張就停、一起選時不當照片下載
+    V=[dict(id='v0',kind='video',day='2026-12-05',t='2026-12-05T08:05:00',src='iPhone',fid='F2',vid='VID0',dur=12.4,w=1920,h=1080),dict(id='v1',kind='video',day='2026-12-05',t='2026-12-05T08:28:00',src='iPhone',fid='F5',vid='VID1',dur=95,w=1080,h=1920)]
+    n=len(IT);MAN['videos']=V;MAN['pendingVideos']=3;b,g=start(p);shot=lambda k:g.screenshot(path=O+k+'.png')
+    g.route('**/drive.google.com/file/**',lambda r:r.fulfill(body='<body style="margin:0;background:#111;color:#fff;font:20px sans-serif;display:grid;place-items:center;height:100vh">（Google 播放器）</body>',content_type='text/html; charset=utf-8'))
+    g.evaluate("TH.go('#/album/K')");g.wait_for_timeout(1000);assert g.locator('.pw-t').count()==n+2;assert g.locator('.pw-t u').all_inner_texts()==['0:12','1:35'];assert '2 部影片' in g.inner_text('.ph-h') and '3 部影片正在準備' in g.inner_text('#view');shot('13_video_wall')
+    k=[t.get_attribute('data-i') for t in g.locator('.pw-t:has(u)').all()];g.click(f'.pw-t[data-i="{k[0]}"]');g.wait_for_timeout(600);assert g.locator('.av-play').count()>=1 and not g.locator('.av-if').count() and '下載影片' in g.inner_text('.av-dl');shot('14_video_view')
+    q=g.locator('.av-p').nth(int(k[0])).locator('.av-play').bounding_box();g.touchscreen.tap(q['x']+38,q['y']+38);g.wait_for_timeout(700);assert 'VID0/preview' in g.get_attribute('.av-if','src');f=g.locator('.av-if').bounding_box();assert f['y']+f['height']<=g.locator('.av-ba').bounding_box()['y']+2,f;shot('15_video_play')
+    g.click(f'.av-f [data-g="{k[1]}"]');g.wait_for_timeout(500);assert not g.locator('.av-if').count(),'換張沒停';shot('16_video_tall')
+    g.locator('.av-p').nth(int(k[1])).locator('.av-play').tap();g.wait_for_timeout(500);f=g.locator('.av-if').bounding_box();assert f['y']>=60 and f['y']+f['height']<=g.locator('.av-ba').bounding_box()['y']+2,f
+    g.click('.av-x');g.wait_for_timeout(300);g.click('#ph_sel');g.click(f'.pw-t[data-i="{k[0]}"]');assert '已選 1 部影片' in g.inner_text('.pw-bar');shot('17_video_sel');g.click('.pw-bar [data-b=ok]');g.wait_for_timeout(200);assert g.locator('#sheet').is_hidden()
     assert not g.errs,g.errs;print('相簿 通過')

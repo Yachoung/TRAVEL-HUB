@@ -8,6 +8,9 @@
   const esc = (s) => TH.esc(s), P = (TH.photos = {});
   const url = (fid, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=' + (w ? 'w' + w : 's0');
   const WD = '日一二三四五六', COLS = [1, 3, 5, 9], SIZE = { 1: 1200, 3: 400, 5: 260, 9: 160 };
+  const isV = (x) => x.kind === 'video', len = (s) => Math.floor((s || 0) / 60) + ':' + String(Math.round(s || 0) % 60).padStart(2, '0');
+  const count = (l) => { const v = l.filter(isV).length, n = l.length - v; return [n ? n + ' 張' : '', v ? v + ' 部影片' : ''].filter(Boolean).join('・'); };
+  P.count = count;
   const day = (d) => { const t = new Date(d + 'T12:00:00'); return (t.getMonth() + 1) + '/' + t.getDate() + '（' + WD[t.getDay()] + '）'; };
   const when = (x) => (x.t ? day(x.t.slice(0, 10)) + ' ' + x.t.slice(11, 16) : x.day ? day(x.day) : '日期不明');
   const dist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
@@ -15,6 +18,9 @@
 
   /* ---------- 下載：先準備（可取消），再交給手機的分享面板「儲存影像」，一次最多 10 張 ---------- */
   P.download = function (list) {
+    const nv = list.filter(isV).length; list = list.filter((x) => !isV(x));
+    if (nv) TH.toast(list.length ? '影片不在這次下載裡，請打開影片單獨下載' : '影片請打開後，按右下角下載');
+    if (!list.length) return;
     const ac = new AbortController(); let files = [], miss = 0, at = 0;
     const card = TH.sheet.open('<div class="title">下載 ' + list.length + ' 張照片</div><div class="muted small" id="dl_t" style="margin:6px 0 12px" role="status">準備中…</div><div class="dl-bar"><i></i></div>' +
       '<button class="btn block" id="dl_ok" hidden></button><button class="btn sec block" id="dl_no" style="margin-top:10px">取消下載</button>', null, { onClose() { ac.abort(); } });
@@ -54,8 +60,8 @@
     let sel = null, raf = 0, curDay = null;
     const by = {}; o.items.forEach((x, i) => (by[x.day] = by[x.day] || []).push(i));
     box.innerHTML = '<div class="pw-lab" aria-live="off"><span></span></div><div class="pw-g">' + o.days.filter((d) => by[d.date]).map((d) =>
-      '<div class="pw-d" data-d="' + esc(d.date) + '"><b>' + esc(d.label) + '</b><span>' + by[d.date].length + ' 張</span><button class="pw-all" data-all="' + esc(d.date) + '">選整天</button></div>' +
-      by[d.date].map((i) => { const x = o.items[i]; return '<button class="pw-t" data-i="' + i + '" style="--r:' + (x.w && x.h ? x.w + '/' + x.h : '1') + '" aria-label="' + esc(when(x)) + '"><img alt="" decoding="async">' + (x._seg ? '<em>' + esc(x._seg) + '</em>' : '') + '<i class="pw-c"></i></button>'; }).join('')).join('') + '</div>' +
+      '<div class="pw-d" data-d="' + esc(d.date) + '"><b>' + esc(d.label) + '</b><span>' + count(by[d.date].map((i) => o.items[i])) + '</span><button class="pw-all" data-all="' + esc(d.date) + '">選整天</button></div>' +
+      by[d.date].map((i) => { const x = o.items[i]; return '<button class="pw-t" data-i="' + i + '" style="--r:' + (x.w && x.h ? x.w + '/' + x.h : '1') + '" aria-label="' + (isV(x) ? '影片 ' : '') + esc(when(x)) + '"><img alt="" decoding="async">' + (isV(x) ? '<u>' + len(x.dur) + '</u>' : '') + (x._seg ? '<em>' + esc(x._seg) + '</em>' : '') + '<i class="pw-c"></i></button>'; }).join('')).join('') + '</div>' +
       '<div class="pw-z" role="group" aria-label="照片大小"><button data-z="1" aria-label="縮小，一次看更多">' + TH.icon('minus', 20) + '</button><button data-z="-1" aria-label="放大">' + TH.icon('plus', 20) + '</button></div>' +
       '<div class="pw-bar" hidden><button class="btn small sec" data-b="no">取消</button><b></b><button class="btn small" data-b="ok">下載</button></div>';
     const g = box.querySelector('.pw-g'), tiles = [...box.querySelectorAll('.pw-t')], heads = [...box.querySelectorAll('.pw-d')], lab = box.querySelector('.pw-lab'), bar = box.querySelector('.pw-bar');
@@ -108,7 +114,7 @@
     function showSel() {
       g.classList.toggle('sel', !!sel); bar.hidden = !sel; document.body.classList.toggle('pw-selecting', !!sel); if (o.onSelect) o.onSelect(!!sel);
       tiles.forEach((t) => { const on = !!sel && sel.has(+t.dataset.i); t.classList.toggle('on', on); if (sel) t.setAttribute('aria-pressed', on); else t.removeAttribute('aria-pressed'); });
-      if (!sel) return; bar.querySelector('b').textContent = sel.size ? '已選 ' + sel.size + ' 張' : '點照片來選'; bar.querySelector('[data-b=ok]').disabled = !sel.size;
+      if (!sel) return; bar.querySelector('b').textContent = sel.size ? '已選 ' + count([...sel].map((i) => o.items[i])) : '點照片來選'; bar.querySelector('[data-b=ok]').disabled = !sel.size;
       box.querySelectorAll('.pw-all').forEach((b) => (b.textContent = by[b.dataset.all].every((i) => sel.has(i)) ? '取消整天' : '選整天'));
     }
     box.onclick = (e) => {
@@ -143,8 +149,12 @@
       p.innerHTML = '<div class="av-w"><img alt="' + esc(when(list[i])) + '" draggable="false"></div>'; const im = p.firstChild.firstChild;
       im.style.backgroundImage = 'url("' + url(list[i].fid, 400) + '")'; im.style.aspectRatio = (list[i].w || 4) + '/' + (list[i].h || 3); p.firstChild.style.setProperty('--r', (list[i].w || 4) / (list[i].h || 3));
       im.src = url(list[i].fid, 1600);
+      if (isV(list[i])) p.firstChild.insertAdjacentHTML('beforeend', '<button class="av-play" aria-label="播放影片"></button>');
     }
-    function setZ(a) { const w = wrap(); if (!w) return; w.classList.toggle('mv', !!a); if (z.s <= 1.02) z = { s: 1, x: 0, y: 0 }; const r = [w.offsetWidth * z.s - innerWidth, w.offsetHeight * z.s - innerHeight].map((n) => Math.max(0, n / 2)); z.x = Math.max(-r[0], Math.min(r[0], z.x)); z.y = Math.max(-r[1], Math.min(r[1], z.y));
+    /* 影片：按播放才載入 Google Drive 的播放器；換張就停 */
+    function play() { const w = wrap(), x = list[idx]; if (!w || w.classList.contains('playing')) return; w.classList.add('playing'); w.insertAdjacentHTML('beforeend', '<iframe class="av-if" title="影片" allow="autoplay; fullscreen" allowfullscreen src="https://drive.google.com/file/d/' + encodeURIComponent(x.vid) + '/preview"></iframe>'); }
+    function stopPlay() { el.querySelectorAll('.av-if').forEach((f) => { f.parentNode.classList.remove('playing'); f.remove(); }); }
+    function setZ(a) { const w = wrap(); if (!w) return; if (isV(list[idx])) z = { s: 1, x: 0, y: 0 }; w.classList.toggle('mv', !!a); if (z.s <= 1.02) z = { s: 1, x: 0, y: 0 }; const r = [w.offsetWidth * z.s - innerWidth, w.offsetHeight * z.s - innerHeight].map((n) => Math.max(0, n / 2)); z.x = Math.max(-r[0], Math.min(r[0], z.x)); z.y = Math.max(-r[1], Math.min(r[1], z.y));
       w.style.transform = z.s === 1 ? '' : 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.s + ')'; S.classList.toggle('lock', z.s > 1);
       if (z.s > 1.3) { const im = w.firstChild; if (!im.dataset.big) { im.dataset.big = 1; const n = new Image(); n.onload = () => (im.src = n.src); n.src = url(list[idx].fid, 2560); } } }
     /* mode：0 修圖後、1 修圖前、2 並排（橫的照片上下放，直的左右放）。換張時會記住，方便一張一張比 */
@@ -162,12 +172,13 @@
       const x = list[idx]; for (let i = idx - 1; i <= idx + 1; i++) fill(i); pages.forEach((p, i) => { if (p.firstChild && Math.abs(i - idx) > 3) p.innerHTML = ''; });
       pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) { b.classList.remove('on'); p.firstChild.classList.remove('cmp'); } });
       $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; $('.av-src').textContent = x.src + ' 拍的';
-      $('.av-ba').innerHTML = x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
+      if (o.canDownload) $('.av-dl').lastChild.textContent = isV(x) ? '下載影片' : '下載這張';
+      $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
       const a = Math.max(0, idx - 14), f = $('.av-f'); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" src="' + url(q.fid, 160) + '"></button>').join('');
       const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
     }
     const go = (i, smooth) => { if (i < 0 || i >= list.length) return; z = { s: 1, x: 0, y: 0 }; setZ(); fill(i); S.scrollTo({ left: i * S.clientWidth, behavior: smooth ? 'smooth' : 'instant' }); if (!smooth) settle(i); };
-    const settle = (i) => { if (i === idx && wrap()) return; if (wrap()) { z = { s: 1, x: 0, y: 0 }; setZ(); } idx = i; show(); };
+    const settle = (i) => { if (i === idx && wrap()) return; stopPlay(); if (wrap()) { z = { s: 1, x: 0, y: 0 }; setZ(); } idx = i; show(); };
     S.addEventListener('scroll', () => { if (closed || z.s > 1) return; const i = Math.round(S.scrollLeft / S.clientWidth); if (i !== idx && list[i]) settle(i); }, { passive: true });
     function close() { if (closed) return; closed = true; removeEventListener('keydown', key, true); removeEventListener('popstate', pop); removeEventListener('resize', rs); el.remove(); document.body.style.overflow = ''; if (o.onClose) o.onClose(idx); }
     /* 手機的「上一頁」手勢＝關掉大圖，不離開相簿 */
@@ -178,7 +189,7 @@
     /* 手勢：點一下藏按鈕、點兩下放大、兩指放大、放大後拖曳、往下滑關閉 */
     let g0 = null, tap = 0, th = 0;
     const zoomAt = (s, cx, cy, b) => { const k = s / b.s, x0 = cx - innerWidth / 2, y0 = cy - innerHeight / 2; z = { s, x: x0 - (x0 - b.x) * k, y: y0 - (y0 - b.y) * k }; };
-    const tapped = (x, y) => { clearTimeout(th); if (Date.now() - tap < 280) { tap = 0; if (z.s > 1) z.s = 1; else zoomAt(2.5, x, y, z); setZ(true); } else { tap = Date.now(); th = setTimeout(() => { el.classList.toggle('bare'); }, 290); } };
+    const tapped = (x, y, hit) => { clearTimeout(th); if (hit && hit.closest && hit.closest('.av-play')) return play(); if (isV(list[idx])) { tap = 0; el.classList.toggle('bare'); return; } if (Date.now() - tap < 280) { tap = 0; if (z.s > 1) z.s = 1; else zoomAt(2.5, x, y, z); setZ(true); } else { tap = Date.now(); th = setTimeout(() => { el.classList.toggle('bare'); }, 290); } };
     S.addEventListener('touchstart', (e) => { const t = e.touches; if (t.length === 2) { g0 = { p: dist(e), m: mid(e), z: { ...z } }; S.classList.add('lock'); } else if (t.length === 1) g0 = { x: t[0].clientX, y: t[0].clientY, z: { ...z }, at: Date.now(), l: S.scrollLeft }; }, { passive: true });
     S.addEventListener('touchmove', (e) => {
       if (!g0) return; const t = e.touches;
@@ -191,12 +202,12 @@
       if (!g0 || e.touches.length) { if (g0 && g0.p) { g0 = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, z: { ...z }, mv: 1, l: S.scrollLeft } : null; } return; }
       const g = g0; g0 = null; if (g.dn > 90) return quit(); if (g.dn) { el.style.setProperty('--o', 1); z.s = 1; setZ(true); return; }
       if (g.p || z.s < 1) { setZ(true); return; }
-      if (!g.mv && Date.now() - g.at < 300) { e.preventDefault(); tapped(e.changedTouches[0].clientX, e.changedTouches[0].clientY); }
+      if (!g.mv && Date.now() - g.at < 300) { e.preventDefault(); tapped(e.changedTouches[0].clientX, e.changedTouches[0].clientY, e.target); }
     });
     S.addEventListener('touchcancel', () => { g0 = null; el.style.setProperty('--o', 1); setZ(true); });
-    S.addEventListener('click', (e) => tapped(e.clientX, e.clientY)); el.addEventListener('gesturestart', (e) => e.preventDefault());
+    S.addEventListener('click', (e) => tapped(e.clientX, e.clientY, e.target)); el.addEventListener('gesturestart', (e) => e.preventDefault());
     S.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoomAt(Math.max(1, Math.min(6, z.s * Math.exp(-e.deltaY / 200))), e.clientX, e.clientY, z); setZ(); }, { passive: false });
-    $('.av-x').onclick = quit; if (o.canDownload) $('.av-dl').onclick = () => P.download([list[idx]]);
+    $('.av-x').onclick = quit; if (o.canDownload) $('.av-dl').onclick = () => { const x = list[idx]; if (isV(x)) open('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.vid), '_blank', 'noopener'); else P.download([x]); };
     $('.av-ba').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setMode(+b.dataset.v); };
     $('.av-f').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) go(+b.dataset.g); };
     fill(idx); S.scrollLeft = idx * S.clientWidth; show(); el.focus({ preventScroll: true });
