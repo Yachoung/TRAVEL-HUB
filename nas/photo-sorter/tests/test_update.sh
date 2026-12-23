@@ -5,6 +5,7 @@ SRC=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin" "$T/web" "$T/nas"
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
+[ "$1" = ps ] && { echo "$BUSY"; exit 0; }
 [ "$1" = image ] && exit 0
 [[ "$*" == *display_video.py* || "$*" == *phone_import.py* ]] && exit 0
 if [[ "$*" == *":/new:ro"* ]]; then

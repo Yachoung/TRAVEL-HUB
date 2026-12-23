@@ -4,7 +4,7 @@
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
 mkdir -p data
-if [ -n "$(docker ps -q -f name=photo-sorter-run)" ]; then
+if [ -n "$(docker ps -q -f name=photo-sorter-)" ]; then
   echo "照片整理正在跑，為了不搶記憶體，這次先不執行。請晚點再按一次。"; exit 1
 fi
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then

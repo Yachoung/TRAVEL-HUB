@@ -6,6 +6,14 @@
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
 mkdir -p logs state
+# 白天 09:00 跑（12/24 使用者改；原本 03:00，硬碟聲影響睡眠）。盤中的股票程式也在這台，CPU 不夠時讓它們先用
+# 白天開始的，17:00 後不再開始新的影片（要回家備份、晚上要安靜）；晚上手動跑的不限
+H=$(date +%-H); [ -n "$SORTER_STOP" ] || { [ "$H" -ge 6 ] && [ "$H" -lt 17 ] && export SORTER_STOP=$(date -d 17:00 +%s); }
+docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_STOP "$@"; else command docker "$@"; fi; }
+# 上一次還沒跑完就不要再開一次（不更新、不動檔案）
+if [[ " $* " == *" --execute "* ]] && [ -n "$(docker ps -q -f name=photo-sorter- -f name=phone-import)" ]; then
+  echo "上一次的照片整理還在跑，這次先不執行。" | tee logs/skip.txt; exit 0
+fi
 # 正式執行前先抓新版（使用者 12/22 同意）。抓不到或檢查沒過就用原本的版本照常整理；紀錄在 logs/update.txt
 if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   export SORTER_UPDATED=1
