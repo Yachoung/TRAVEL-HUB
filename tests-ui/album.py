@@ -65,6 +65,9 @@ if __name__=='__main__':
     drag(195,300,200,560);assert not open_(),'往下滑沒關';assert g.evaluate('location.hash')=='#/album/K'
     g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(400);g.go_back();g.wait_for_timeout(300);assert not open_() and g.locator('.pw').count()
     g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(300);g.click('.av-f [data-g="%d"]'%(i+4));g.wait_for_timeout(400);assert g.inner_text('.av-n').startswith(str(i+5));g.click('.av-x');g.wait_for_timeout(300);assert not open_()
+    # 看大圖按下載：視窗要在最上面，可以取消，取消後還在看大圖
+    g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(400);g.unroute('**/lh3.googleusercontent.com/**');hold=[];g.route('**/lh3.googleusercontent.com/**',lambda r:hold.append(r));g.click('.av-dl');g.wait_for_timeout(300);q=g.locator('#dl_no').bounding_box()
+    assert g.evaluate("([x,y])=>document.elementFromPoint(x,y).id",[q['x']+40,q['y']+20])=='dl_no','下載視窗被大圖蓋住';shot('9b_view_dl');g.click('#dl_no');[r.abort() for r in hold];g.wait_for_timeout(200);assert open_()==1 and g.locator('#sheet').is_hidden();g.click('.av-x');g.wait_for_timeout(300)
     # 選取、下載、取消
     g.click('#ph_sel');vis=[i,i+1,i+2]
     for k in vis: g.click(f'.pw-t[data-i="{k}"]')

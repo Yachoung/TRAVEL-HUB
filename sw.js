@@ -1,6 +1,6 @@
 /* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
  * 每次改版要把 CACHE 的版本號加 1。 */
-const CACHE = 'travelhub-v36';
+const CACHE = 'travelhub-v37';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'manifest.webmanifest',
   'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/dayplan.js', 'js/lib/checks.js', 'js/lib/prep.js', 'js/lib/countries.js',
