@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
     if vids:
         def vid(name, sec): subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=red:s=64x64:d={sec}", "-metadata", "location=+35.7100+139.8000/", "-metadata", "make=Apple",
             "-metadata", "creation_time=2024-06-20T03:00:00Z", str(r / "2024/06" / name)], check=True)
-        vid("IMG_9000.mov", 12); live = next(r.glob("2024/06/*.jpg")); vid(live.stem + ".mov", 2)
+        vid("IMG_9000.mov", 12); vid("IMG_9000_1.mov", 12); vid("IMG_9002.mov", 3); live = next(r.glob("2024/06/*.jpg")); vid(live.stem + ".mov", 2)
     snap = lambda: {str(p): (hashlib.md5(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns) for p in r.rglob("*") if p.is_file()}
     before = snap(); out = Path(tmp) / "out"
     assert ts.main([str(r), "--home", "Taoyuan", "--out", str(out)]) == 0
@@ -62,8 +62,15 @@ with tempfile.TemporaryDirectory() as tmp:
     want = {("2024-06-19", "2024-06-23"), ("2026-02-18", "2026-02-19"), ("2023-10-07", "2023-10-08"), ("2023-03-04", "2023-03-04")}
     assert {k for k, x in f.items() if not x["usual"]} == want, f.keys()
     assert sum(x["usual"] for x in f.values()) == 6
-    tk = f[("2024-06-19", "2024-06-23")]; assert tk["photos"] == 85 and tk["abroad"] and tk["videos"] == (1 if vids else 0), tk
+    tk = f[("2024-06-19", "2024-06-23")]; assert tk["photos"] == 85 and tk["abroad"] and tk["videos"] == (3 if vids else 0), tk
     text = (out / "旅程清單.txt").read_text(); assert "2021/07/01" in text and "螢幕截圖 30" in text and "讀不到 1" in text
-    if vids: assert "原況照片的短片 1" in text
+    if vids:
+        assert "原況照片的短片 1" in text
+        vt = (out / "影片清單.txt").read_text(); print(vt)
+        assert "共 3 部" in vt and "1-002 跟 1-001 一樣" in vt and "4 秒以內，可能是誤按或原況照片（1 部）" in vt
+        try:
+            import cv2; assert (out / "影片縮圖/01_20240619_01.jpg").exists() and len(list((out / "video_thumbs").glob("*.jpg"))) == 3
+            if len(sys.argv) > 1: shutil.copy(out / "影片縮圖/01_20240619_01.jpg", sys.argv[1])
+        except ImportError: print("（沒測縮圖）")
     a = (out / "trips_found.json").read_text(); ts.main([str(r), "--home", "Taoyuan", "--out", str(out)]); assert a == (out / "trips_found.json").read_text()
 print("全部通過", "HEIC" if HEIC else "（沒測 HEIC）", "影片" if vids else "（沒測影片）")

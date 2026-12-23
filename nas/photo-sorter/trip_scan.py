@@ -25,7 +25,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-VERSION = "1.0"
+VERSION = "1.1"
 IMG = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VID = {".mov", ".mp4", ".m4v"}
 SKIP_DIR = re.compile(r"^(@eaDir|#recycle|#snapshot|\..*|@.*)$")
@@ -415,6 +415,109 @@ def report(trips, unknown, small, stat, items, home, stamp) -> str:
     return "\n".join(L) + "\n"
 
 
+# ───────── 影片清單＋縮圖（讓使用者挑不要的）─────────
+
+def mmss(sec):
+    return f"{int(sec) // 60}:{int(sec) % 60:02d}"
+
+
+def list_videos(trips, items, places):
+    """[(旅程, [影片])]，編號＝旅程編號-第幾部。"""
+    out = []
+    for t in trips:
+        if t["usual"]:
+            continue
+        a, b = t["start"].isoformat(), t["end"].isoformat()
+        vs = sorted((x for x in items if x["video"] and a <= x["t"][:10] <= b), key=lambda x: (x["t"], x["path"]))
+        first = {}
+        for i, x in enumerate(vs, 1):
+            x["id"] = f"{t['no']}-{i:03d}"
+            k = (x["t"], x["d"])
+            x["dup"] = first.get(k, "") if x["d"] else ""
+            first.setdefault(k, x["id"])
+        if vs:
+            out.append((t, vs))
+    return out
+
+
+def video_text(groups, places) -> str:
+    every = [x for _, vs in groups for x in vs]
+    dup, short = [x for x in every if x["dup"]], [x for x in every if x["d"] <= 4]
+    big = sorted(every, key=lambda x: -x["size"])[:10]
+    L = ["影片清單（只讀，沒有刪任何影片）", "", f"共 {len(every)} 部、{sum(x['d'] for x in every) / 60:.0f} 分鐘、{sum(x['size'] for x in every) / 1e9:.1f} GB",
+         "每部的畫面看「影片縮圖」資料夾，編號一樣。不要的把編號告訴 Claude。", ""]
+    for t, vs in groups:
+        bins = [sum(1 for x in vs if lo < x["d"] <= hi) for lo, hi in ((-1, 4), (4, 15), (15, 60), (60, 1e9))]
+        L.append(f"{t['no']}. {fmt(t['start'])} {where_text(t['where'], 2)}")
+        L.append(f"   {len(vs)} 部、{sum(x['d'] for x in vs) / 60:.0f} 分、{sum(x['size'] for x in vs) / 1e9:.1f} GB｜4 秒內 {bins[0]}、15 秒內 {bins[1]}、1 分內 {bins[2]}、超過 1 分 {bins[3]}")
+    L += ["", f"■ 建議先看：時間和長度完全一樣，可能重複（{len(dup)} 部）"] + [f"  {x['id']} 跟 {x['dup']} 一樣" for x in dup]
+    L += ["", f"■ 建議先看：4 秒以內，可能是誤按或原況照片（{len(short)} 部）", "  " + ("、".join(x["id"] for x in short) or "沒有")]
+    L += ["", "■ 最占空間的 10 部"] + [f"  {x['id']}  {mmss(x['d'])}  {x['size'] / 1e6:.0f} MB" for x in big]
+    for t, vs in groups:
+        L += ["", f"■ {t['no']}. {fmt(t['start'])} {where_text(t['where'], 2)}"]
+        for x in vs:
+            w = places.find(*x["g"]) if x["g"] else None
+            L.append(f"  {x['id']}  {x['t'][5:16].replace('T', ' ')}  {mmss(x['d'])}  {x['size'] / 1e6:.0f} MB  " + ((w["area"] + " " + w["town"]).strip() if w else "沒有位置") + f"  {Path(x['path']).name}")
+    return "\n".join(L) + "\n"
+
+
+def video_sheets(groups, out: Path, say) -> int:
+    """每頁 12 部的縮圖。文字只用數字：容器裡沒有中文字型。"""
+    import hashlib
+    import cv2
+    from PIL import Image, ImageDraw, ImageFont
+    small, sheets = out / "video_thumbs", out / "影片縮圖"
+    small.mkdir(exist_ok=True)
+    sheets.mkdir(exist_ok=True)
+    W, H, T = 400, 400, 58
+    f1, f2 = ImageFont.load_default(30), ImageFont.load_default(20)
+    keep, bad, n, total = set(), 0, 0, sum(len(v) for _, v in groups)
+    for t, vs in groups:
+        for page in range(0, len(vs), 12):
+            part = vs[page:page + 12]
+            rows = (len(part) + 2) // 3
+            sheet = Image.new("RGB", (W * 3, (H + T) * rows), "white")
+            dr = ImageDraw.Draw(sheet)
+            for i, x in enumerate(part):
+                th = small / (hashlib.sha1(f"{Path(x['path']).name}|{x['size']}|{x['t']}".encode()).hexdigest()[:16] + ".jpg")
+                if not th.exists():
+                    try:
+                        cap = cv2.VideoCapture(x["path"])
+                        cap.set(cv2.CAP_PROP_POS_MSEC, min(x["d"] * 300, 5000))
+                        ok, fr = cap.read()
+                        if not ok:
+                            cap.release()
+                            cap = cv2.VideoCapture(x["path"])
+                            ok, fr = cap.read()
+                        cap.release()
+                        if ok:
+                            k = (W - 8) / max(fr.shape[:2])
+                            fr = cv2.resize(fr, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+                            th.write_bytes(cv2.imencode(".jpg", fr, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes())
+                    except Exception as e:
+                        say(f"縮圖失敗 {Path(x['path']).name}：{type(e).__name__}")
+                cx, cy = i % 3 * W, i // 3 * (H + T)
+                if th.exists():
+                    with Image.open(th) as im:
+                        sheet.paste(im, (cx + (W - im.width) // 2, cy + (H - im.height) // 2))
+                else:
+                    bad += 1
+                    dr.rectangle((cx + 4, cy + 4, cx + W - 4, cy + H - 4), fill="#dddddd")
+                    dr.text((cx + 130, cy + 180), "no preview", font=f2, fill="#555555")
+                dr.text((cx + 8, cy + H + 2), x["id"], font=f1, fill="#C2410C")
+                dr.text((cx + 118, cy + H + 10), f"{x['t'][5:16].replace('T', ' ')}  {mmss(x['d'])}  {x['size'] / 1e6:.0f}MB", font=f2, fill="black")
+                n += 1
+                if n % 50 == 0:
+                    say(f"影片縮圖 {n}／{total}")
+            name = f"{t['no']:02d}_{t['start']:%Y%m%d}_{page // 12 + 1:02d}.jpg"
+            sheet.save(sheets / name, quality=88)
+            keep.add(name)
+    for p in sheets.glob("*.jpg"):      # 只清自己上次做的縮圖頁
+        if p.name not in keep:
+            p.unlink()
+    return bad
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="從手機備份找出旅程（只讀）")
     ap.add_argument("roots", nargs="+")
@@ -457,6 +560,16 @@ def main(argv=None) -> int:
         {"no": t.get("no"), "start": t["start"].isoformat(), "end": t["end"].isoformat(), "abroad": t["abroad"], "usual": t["usual"],
          "photos": t["photos"], "videos": t["videos"], "where": where_text(t["where"])} for t in trips], ensure_ascii=False, indent=1), encoding="utf-8")
     print(text)
+    groups = list_videos(trips, items, places)
+    (out / "影片清單.txt").write_text(video_text(groups, places), encoding="utf-8")
+    (out / "videos_found.json").write_text(json.dumps([{k: x[k] for k in ("id", "t", "d", "size", "g", "path", "dup")} for _, vs in groups for x in vs],
+                                                      ensure_ascii=False, indent=0), encoding="utf-8")
+    say("旅程清單、影片清單好了，開始做影片縮圖")
+    try:
+        bad = video_sheets(groups, out, say)
+        say(f"影片縮圖好了" + (f"（{bad} 部讀不到畫面）" if bad else ""))
+    except Exception as e:
+        say(f"影片縮圖沒做成（清單不受影響）：{type(e).__name__}: {e}")
     say(f"完成，花了 {(time.time() - t0) / 60:.0f} 分鐘")
     return 0
 
