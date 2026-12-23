@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const esc = (s) => TH.esc(s), F = (TH.faces = {});
-  const NONE = '\u0000none';   // 沒有人的風景照
+  const NONE = (F.NONE = '*none*');   // 沒有人的風景照
   const url = (fid, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w' + w;
 
   /* 大頭照：從展示版裁出來（不另外存臉的照片） */
@@ -66,7 +66,7 @@
   /* ---------- 命名 ---------- */
   F.name = async function (o) {
     const names = await people(o.groups); let changed = false, open = null;
-    const card = TH.sheet.open('<div class="title">這是誰？</div><div class="muted small" style="margin:4px 0 12px">同一個人分成好幾組很正常，選同樣的名字就會合在一起。改了，這趟和其他趟都會一起更新。</div><div id="fn"></div>', null, { onClose() { if (changed) o.onChanged(); } });
+    const card = TH.sheet.open('<div class="title">這是誰？</div><div class="muted small fn-d" style="margin:4px 0 12px">同一個人分成好幾組很正常，選同樣的名字就會合在一起。改了，這趟和其他趟都會一起更新。</div><div id="fn"></div>', null, { onClose() { if (changed) o.onChanged(); } });
     const box = document.getElementById('fn'), gs = [...o.groups].sort((a, b) => (a.name ? 1 : 0) - (b.name ? 1 : 0) || b.n - a.n);
     const one = (g) => '<div class="fn-g" data-g="' + esc(g.id) + '"><div class="fn-t">' + g.faces.slice(0, 4).map((f) => face(f, 64)).join('') + '<span class="muted small">' + g.n + ' 張</span></div>' +
       (open === g.id || !g.name ? '<div class="vchips">' + names.map((n) => '<button data-n="' + esc(n) + '" aria-pressed="' + (g.name === n) + '">' + esc(n) + '</button>').join('') + '<button data-new="1">＋ 其他名字</button><button data-n="×" aria-pressed="' + (g.name === '×') + '">不用顯示</button></div>'
@@ -91,7 +91,7 @@
     let r; try { r = await TH.api('album.people', { folder }); } catch (e) { return TH.toast(e.message); }
     if (!r.canEdit) return;
     const names = await people(r.groups); (x.who || []).forEach((n) => { if (!names.includes(n)) names.push(n); }); let sel = [...(x.who || [])];
-    const card = TH.sheet.open('<div class="title">這張照片裡有誰</div><div class="muted small" style="margin:4px 0 12px">只改這一張，其他照片不受影響。</div><div class="vchips" id="fx"></div><div class="fp-b"><button class="btn sec" id="fx_a">改回自動</button><button class="btn" id="fx_ok">儲存</button></div>');
+    const card = TH.sheet.open('<div class="title">這張照片裡有誰</div><div class="muted small fn-d" style="margin:4px 0 12px">只改這一張，其他照片不受影響。</div><div class="vchips" id="fx"></div><div class="fp-b"><button class="btn sec" id="fx_a">改回自動</button><button class="btn" id="fx_ok">儲存</button></div>');
     const box = document.getElementById('fx'), draw = () => { box.innerHTML = names.map((n) => '<button data-n="' + esc(n) + '" aria-pressed="' + sel.includes(n) + '">' + esc(n) + '</button>').join(''); }; draw();
     box.onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; const n = b.dataset.n; sel = sel.includes(n) ? sel.filter((q) => q !== n) : [...sel, n]; draw(); };
     const go = async (v) => { try { const q = await TH.api('album.faceFix', { folder, id: x.id, names: v }); x.who = q.who; x.ask = q.ask; TH.sheet.close(); done(); } catch (e) { TH.toast(e.message); } };
