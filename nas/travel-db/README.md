@@ -16,7 +16,7 @@ mkdir -p /volume1/docker/travel-db/data/logs && cd /volume1/docker/travel-db && 
 cd /volume1/docker/travel-db && bash update.sh > data/logs/install.txt 2>&1 && bash run.sh --full > data/logs/full.txt 2>&1
 ```
 - 看進度和結果：`data/logs/全日本_最新.txt`，每做完一個縣就更新。
-- 最多跑 6 小時，而且 02:50、08:50 前會停（09:00 是照片整理）。沒做完就再執行一次，會接著做；抓過的不重抓。
+- 最多跑 6 小時，而且 02:50、06:50 前會停（07:00 是照片整理）。沒做完就再執行一次，會接著做；抓過的不重抓。
 - 只做幾個縣：`--full --regions JP-37,JP-38`。
 - 排除行政區（都道府縣、市町村），報告會列出排除了哪些。
 

@@ -365,9 +365,9 @@ def run_jp(base, say, limit, get=fetch, sleep=time.sleep):
 
 # ---------- 全日本 ----------
 def stop_time(now, hours):
-    """最多跑幾小時；09:00 是照片整理，08:50 前要停。晚上跑的 02:50 就停。"""
+    """最多跑幾小時；07:00 是照片整理，06:50 前要停。晚上跑的 02:50 就停。"""
     end = now + datetime.timedelta(hours=hours)
-    cuts = [now.replace(hour=h, minute=50, second=0, microsecond=0) + datetime.timedelta(days=d) for d in (0, 1) for h in (2, 8)]
+    cuts = [now.replace(hour=h, minute=50, second=0, microsecond=0) + datetime.timedelta(days=d) for d in (0, 1) for h in (2, 6)]
     cut = min(c for c in cuts if c > now)
     return min(end, cut)
 

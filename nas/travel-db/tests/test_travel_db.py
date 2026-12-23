@@ -229,7 +229,7 @@ class Full(unittest.TestCase):
     def test_stop_time(self):
         f = lambda h, m=0: t.stop_time(datetime.datetime(2026, 12, 22, h, m), 6)
         self.assertEqual(f(10), datetime.datetime(2026, 12, 22, 16)); self.assertEqual(f(23), datetime.datetime(2026, 12, 23, 2, 50))
-        self.assertEqual(f(1), datetime.datetime(2026, 12, 22, 2, 50)); self.assertEqual(f(4), datetime.datetime(2026, 12, 22, 8, 50)); self.assertEqual(f(7), datetime.datetime(2026, 12, 22, 8, 50))
+        self.assertEqual(f(1), datetime.datetime(2026, 12, 22, 2, 50)); self.assertEqual(f(4), datetime.datetime(2026, 12, 22, 6, 50)); self.assertEqual(f(7), datetime.datetime(2026, 12, 22, 13))
 
 
 if __name__ == "__main__":
