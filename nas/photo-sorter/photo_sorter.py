@@ -54,7 +54,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "2.7.4"
+VERSION = "3.0.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -113,6 +113,7 @@ class Trip:
     sources: list = field(default_factory=list)       # 收件夾以外、也要收照片的資料夾（相對於 output_root），只收這趟日期內的
     default_source: str = ""                          # 讀不到相機時（影片、沒有 EXIF 的 IMG_ 照片）標成誰拍的
     camera_clock: dict = field(default_factory=dict)  # 只在這趟有效：相機型號（部分文字）→ 時鐘是哪個時區
+    portrait: bool = False                            # True＝臉部精修（唇、眼下、眉毛）；同行都是大人的旅程才開
     hold: bool = False                                # True＝只能試跑，--execute 會跳過這趟（等使用者看過報告）
 
     def day_folder(self, d: dt.date) -> str:
@@ -136,7 +137,7 @@ def load_trips(path: Path):
                     start=dt.date.fromisoformat(t["start"]), end=dt.date.fromisoformat(t["end"]),
                     tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
                     file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), default_source=t.get("default_source", ""),
-                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)))
+                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)), portrait=bool(t.get("portrait", False)))
         for d in t.get("days", []):
             trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]
         trips.append(trip)
@@ -1022,7 +1023,8 @@ def main(argv=None) -> int:
         try:
             import enhance
             erows = enhance.run_enhance(day_folders, enh_cfg, state_dir, Path(cfg.get("model_dir", base / "models")),
-                                        execute, log, sys.modules[__name__])
+                                        execute, log, sys.modules[__name__],
+                                        trips=load_trips((base / cfg.get("trips_file", "trips.json")).resolve())[1])
             etext = enhance.format_report(erows)
             (log_dir / "修圖_最新.txt").write_text(f"修圖（{mode}）{stamp}\n" + etext, encoding="utf-8")
             log.info(etext.splitlines()[0])

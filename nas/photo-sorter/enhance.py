@@ -1,28 +1,23 @@
 # -*- coding: utf-8 -*-
 """
-自動輕量修圖（photo-sorter v2.5，試點）：先診斷、再對症，本來就好的不動。
+自動修圖 v3（照 retouch_standard.json 的標準；使用者 2026-12-23 同意）。
 
-使用者要求（2026-12-21）：
-  - 只調亮暗差（類 HDR）、拍攝時就過曝或太暗的、色調、避免人臉蠟黃（偏白皙粉嫩）。
-  - 不做 AI 修臉（怕修糊）、不改內容、原檔保留，成品叫 _edit。
-  - 怕把本來好看的修壞 → 每項都先量，超出範圍才修、依程度決定強弱；修完再量一次，變差就放棄。
+每張都從原檔修，成品 <原名>_edit.jpg，原檔不動。
+  1. 看拍攝時間（算日落）、天空、色偏、臉 → 分成 11 種環境，決定背景怎麼調。
+  2. 看臉：太暗補一點、太亮收一點、投在臉上的黑影淡化、減黃、唇／眼下／眉毛很輕的調整。夜景不做臉部精修。
+  3. 彩色燈光（teamLab、霓虹）完全不動。改變太小或修完變差 → 不出修圖版，用原檔。
+不做：AI 重畫臉、瘦臉、改五官、去痘（小痣會被誤刪，整批跑沒有人檢查）。
 
-量什麼（縮到 1024 px 量）：
-  亮度 L（Lab，0–255）：過曝比例（≥250）、死黑比例（≤8）、中位數、2%／98% 位置。
-  人臉（SCRFD＋106 點，跟 cull.py 同一組模型）：主角臉的亮度 L*（0–100）、膚色色相角 h=atan2(b*, a*)。
-  夜景／彩色燈光：中位數很暗、或高彩度像素很多 → 色調一律不動，只做很輕的亮度。
-修什麼：
-  1. 臉太暗（L* < 56）：整體中間調提亮（gamma）＋臉部局部提亮，目標 L* 約 64。
-  2. 沒有臉、整張偏暗（中位數 < 85，不是夜景）：中間調提亮。
-  3. 高光壓回（≥250 的比例 > 0.5%，或 98% 位置 > 247）：高光肩部曲線。
-  4. 亮暗差大（逆光、臉比背景暗很多、死黑 > 3%）：CLAHE 局部對比，跟原圖混合（類 HDR，強度上限 45%）。
-  5. 膚色：色相角 > 62°（偏黃、蠟黃）往 52° 拉；< 35°（偏紅，雨天常見）往 45° 拉；只動臉部區域、只動接近膚色的像素。
-  6. 整體色偏：只看低彩度的中間調像素（灰白牆、雲），平均 a*/b* 偏離 > 4 才修一半；夜景、紅葉滿版、彩色燈光不修。
+舊的 _edit（換標準之前就存在的）會重修；換下來的先移到 state/old_edits/，30 天後才刪。
+換標準之後才放進來的 _edit（家人手動修的）不會動。
 """
 from __future__ import annotations
 
+import datetime as dt
+import json
 import math
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -30,284 +25,315 @@ from typing import Optional
 import cv2
 import numpy as np
 
-DEFAULTS = {
-    "face_target": 62.0,      # 臉部 L*（0–100）目標
-    "face_dark": 55.0,        # 低於這個才提亮
-    "dark_median": 85,        # 沒有臉時，中位數（0–255）低於這個才提亮
-    "hi_frac": 0.005,         # 過曝比例門檻
-    "skin_yellow": 62.0,      # 膚色色相角上限（度）
-    "skin_red": 35.0,         # 膚色色相角下限
-    "cast": 4.0,              # 灰色像素平均 a*/b* 偏離門檻
-    "hdr_max": 1.0,
-    "quality": 92,
-    "vivid_chroma": 22.0,     # 中間調平均彩度低於這個（陰天、雨天常見）才加鮮豔度
-    "face_chroma": 20.0,      # 膚色彩度低於這個＝氣色差、慘白，補一點紅潤
-}
+STANDARD_FILE = Path(__file__).with_name("retouch_standard.json")
+KEEP_OLD_DAYS = 30
+# 照片沒有 GPS 時，用旅程時區的大概位置算日落
+TZ_PLACE = {"Asia/Tokyo": (35.0, 135.7), "Asia/Taipei": (23.7, 121.0), "Europe/Vienna": (48.2, 16.4), "Asia/Seoul": (37.5, 127.0)}
 
 
 @dataclass
 class Report:
-    actions: list = field(default_factory=list)   # [(名稱, 強度 0–1, 原因)]
-    before: dict = field(default_factory=dict)
-    after: dict = field(default_factory=dict)
-    verdict: str = ""                              # "修" / "不用修" / "放棄（…）"
+    scene: str = ""
+    faces: list = field(default_factory=list)
+    verdict: str = ""          # "修" / "不用修" / "放棄（…）"
+    note: str = ""
 
 
-# ───────────── 量測 ─────────────
-
-def _small(img, px=1024):
-    h, w = img.shape[:2]
-    s = px / max(h, w)
-    return cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA) if s < 1 else img, min(1.0, s)
+def load_standard(path: Path = STANDARD_FILE) -> dict:
+    s = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert s["style"] and "白天一般" in s["scenes"] and "cast" in s["face"]
+    return s
 
 
-def faces_in(img_small, model) -> list:
-    """主角臉：寬 ≥ 畫面 4% 且 ≥ 最大臉 55%。回傳 [(box, 106 點)]。"""
-    if model is None:
-        return []
-    boxes = model.detect(img_small)
-    if len(boxes) == 0:
-        return []
-    W = img_small.shape[1]
-    wmax = max(b[2] - b[0] for b in boxes)
-    out = []
-    for b in boxes:
-        bw = b[2] - b[0]
-        if bw >= 0.04 * W and bw >= 0.55 * wmax:
-            out.append((b[:4].copy(), model.landmarks(img_small, b)))
-    return out
+def G(x, s):
+    return cv2.GaussianBlur(x, (0, 0), max(float(s), 0.5))
 
 
-def skin_mask(shape, faces, feather=True) -> np.ndarray:
-    """臉部區域（106 點的外框，往上補額頭），羽化邊緣。0–1 float32。"""
-    m = np.zeros(shape[:2], np.uint8)
-    for box, pts in faces:
-        hull = cv2.convexHull(pts.astype(np.float32)).astype(np.int32)
-        cv2.fillConvexPoly(m, hull, 255)
-        x1, y1, x2, y2 = box.astype(int)
-        cv2.ellipse(m, ((x1 + x2) // 2, y1 + (y2 - y1) // 3), ((x2 - x1) // 2, (y2 - y1) // 3), 0, 180, 360, 255, -1)
-    if feather and m.any():
-        k = max(3, int(0.02 * max(shape[:2])) | 1)
-        m = cv2.GaussianBlur(m, (k * 4 + 1, k * 4 + 1), 0)
+def to_lab(bgr8):
+    return cv2.cvtColor(bgr8.astype(np.float32) / 255, cv2.COLOR_BGR2LAB)
+
+
+def to_bgr(lab):
+    return np.clip(cv2.cvtColor(lab, cv2.COLOR_LAB2BGR) * 255 + 0.5, 0, 255).astype(np.uint8)
+
+
+def smooth(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def poly(shape, pts):
+    m = np.zeros(shape, np.uint8)
+    cv2.fillPoly(m, [cv2.convexHull(pts.astype(np.int32))], 255, cv2.LINE_AA)
     return m.astype(np.float32) / 255
 
 
-def measure(img_bgr, model, faces=None, skin=None) -> dict:
-    sm, s = _small(img_bgr)
-    lab = cv2.cvtColor(sm, cv2.COLOR_BGR2LAB)
-    L = lab[..., 0]
-    a = lab[..., 1].astype(np.float32) - 128
-    b = lab[..., 2].astype(np.float32) - 128
-    chroma = np.hypot(a, b)
-    m = {
-        "hi": float((L >= 250).mean()), "lo": float((L <= 8).mean()),
-        "p2": float(np.percentile(L, 2)), "p50": float(np.median(L)), "p98": float(np.percentile(L, 98)),
-        "colorful": float((chroma > 35).mean()),
-    }
-    mid = (L > 30) & (L < 230)
-    m["chroma_mean"] = float(chroma[mid].mean()) if mid.any() else 0.0
-    m["night"] = m["p50"] < 70 or (m["colorful"] > 0.35 and m["p50"] < 110)
-    m["colored_light"] = m["colorful"] > 0.35
-    gray = (chroma < 12) & (L > 60) & (L < 220)
-    m["gray_frac"] = float(gray.mean())
-    m["cast_a"] = float(a[gray].mean()) if gray.sum() > 500 else 0.0
-    m["cast_b"] = float(b[gray].mean()) if gray.sum() > 500 else 0.0
-    if faces is None:
-        faces = faces_in(sm, model)
-    m["faces"] = len(faces)
-    m["_faces_small"] = faces
-    m["_scale"] = s
-    if faces:
-        fm = skin_mask(sm.shape, faces, feather=False) > 0.5
-        # 只取像膚色的像素（排除眼鏡、頭髮、嘴巴）
-        sk = fm & (L > 40) & (chroma > 5) & (chroma < 45) if skin is None else skin   # 修完再量時用同一批像素
-        m["_skin"] = sk
-        if sk.sum() > 50:
-            Lf = L[sk].astype(np.float32) * 100 / 255
-            m["face_L"] = float(np.median(Lf))
-            m["face_a"] = float(np.median(a[sk]))
-            m["face_b"] = float(np.median(b[sk]))
-            m["face_h"] = math.degrees(math.atan2(m["face_b"], m["face_a"]))
-            m["face_c"] = math.hypot(m["face_a"], m["face_b"])
-            m["bg_p90"] = float(np.percentile(L[~fm], 90)) * 100 / 255
-            # 膚色色相離正常範圍太遠（< 15° 或 > 85°）＝彩色燈光（teamLab、霓虹），不是膚色問題
-            if not 15 <= m["face_h"] <= 85:
-                m["colored_light"] = True
-    return m
+# ───────────── 太陽高度 ─────────────
+
+def sun_elevation(t: dt.datetime, lat: float, lon: float) -> float:
+    """t 要有時區。誤差約 1 度，拿來分日夜夠用。"""
+    u = t.astimezone(dt.timezone.utc)
+    n = (u - dt.datetime(2000, 1, 1, 12, tzinfo=dt.timezone.utc)).total_seconds() / 86400
+    g = math.radians(357.529 + 0.98560028 * n)
+    lam = math.radians(280.459 + 0.98564736 * n + 1.915 * math.sin(g) + 0.02 * math.sin(2 * g))
+    e = math.radians(23.439)
+    dec = math.asin(math.sin(e) * math.sin(lam))
+    ra = math.atan2(math.cos(e) * math.sin(lam), math.cos(lam))
+    ha = math.radians((18.697374558 + 24.06570982441908 * n) * 15 + lon) - ra
+    la = math.radians(lat)
+    return math.degrees(math.asin(math.sin(la) * math.sin(dec) + math.cos(la) * math.cos(dec) * math.cos(ha)))
 
 
-# ───────────── 診斷 ─────────────
+# ───────────── 量測與分類 ─────────────
 
-def plan(m: dict, cfg: dict) -> list:
-    acts = []
-    clamp = lambda x: max(0.0, min(1.0, x))
-    has_face = "face_L" in m and not m.get("colored_light")
-    if has_face and m["face_L"] < cfg["face_dark"]:
-        s = clamp((cfg["face_target"] - m["face_L"]) / 22)
-        acts.append(("臉部提亮", s, f"臉部亮度 {m['face_L']:.0f}（目標約 {cfg['face_target']:.0f}）"))
-    elif not has_face and m["p50"] < cfg["dark_median"] and not m["night"]:
-        acts.append(("中間調提亮", clamp((cfg["dark_median"] + 15 - m["p50"]) / 60), f"整張偏暗（中位數 {m['p50']:.0f}）"))
-    if m["hi"] > cfg["hi_frac"] or m["p98"] > 247:
-        acts.append(("高光壓回", clamp(m["hi"] / 0.04 + 0.3), f"過曝 {m['hi'] * 100:.1f}%"))
-    backlit = has_face and m.get("bg_p90", 0) - m["face_L"] > 35 and m["face_L"] < 62
-    if (m["lo"] > 0.03 or backlit) and m["p98"] - m["p2"] > 200 and not m["night"] and not m.get("colored_light"):
-        why = "逆光：臉比背景暗很多" if backlit else f"死黑 {m['lo'] * 100:.1f}%"
-        acts.append(("亮暗差（HDR）", clamp(0.5 + m["lo"] * 5), why))
-    if has_face and m["faces"] and not m["night"]:
-        h = m["face_h"]
-        if h > cfg["skin_yellow"]:
-            acts.append(("膚色去黃", clamp((h - 55) / 20), f"膚色色相 {h:.0f}°（偏黃）"))
-        elif h < cfg["skin_red"]:
-            acts.append(("膚色去紅", clamp((45 - h) / 20), f"膚色色相 {h:.0f}°（偏紅）"))
-    if has_face and m["faces"] and not m["night"] and m["face_c"] < cfg["face_chroma"]:
-        acts.append(("氣色", clamp((cfg["face_chroma"] + 4 - m["face_c"]) / 10), f"膚色彩度 {m['face_c']:.0f}（偏白、氣色差）"))
-    if not m["night"] and not m.get("colored_light") and m["chroma_mean"] < cfg["vivid_chroma"]:
-        acts.append(("鮮豔度", clamp((cfg["vivid_chroma"] + 6 - m["chroma_mean"]) / 14), f"整體彩度 {m['chroma_mean']:.0f}（偏灰）"))
-    if not m["night"] and not m.get("colored_light") and m["gray_frac"] > 0.04 and m["colorful"] < 0.3:
-        dev = math.hypot(m["cast_a"], m["cast_b"])
-        if dev > cfg["cast"]:
-            acts.append(("色偏", clamp((dev - cfg["cast"]) / 8 + 0.3), f"灰色區域偏 a{m['cast_a']:+.0f} b{m['cast_b']:+.0f}"))
-    return acts
+def main_faces(img, model) -> list:
+    """主角的臉：最大臉的 40% 以上、寬 ≥ 畫面長邊 1.8%、離其他主角不太遠。回傳 [(box, 106 點)]（原圖座標）。"""
+    if model is None:
+        return []
+    s = min(1.0, 1600 / max(img.shape[:2]))
+    sm = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA) if s < 1 else img
+    bs = model.detect(sm, 1280, 0.6)
+    if len(bs) == 0:
+        return []
+    area = [(b[2] - b[0]) * (b[3] - b[1]) for b in bs]
+    big = [b for b, a in zip(bs, area) if a >= max(area) * 0.4]
+    mc = np.median([(b[0] + b[2]) / 2 for b in big])
+    out = []
+    for b in big:
+        w = b[2] - b[0]
+        if w < max(28, 0.018 * max(sm.shape[:2])) or abs((b[0] + b[2]) / 2 - mc) > 6 * w:
+            continue
+        out.append((b[:4] / s, model.landmarks(sm, b) / s))
+    return out
 
 
-# ───────────── 修正 ─────────────
-
-def _lut(fn) -> np.ndarray:
-    x = np.arange(256, dtype=np.float32) / 255
-    return np.clip(fn(x) * 255 + 0.5, 0, 255).astype(np.uint8)
-
-
-def _skin_like(A, B, m) -> np.ndarray:
-    """跟這張照片量到的膚色越接近，權重越高（0–1）；衣服、頭髮、背景幾乎是 0。"""
-    a = A.astype(np.float32) - 128 - m["face_a"]
-    b = B.astype(np.float32) - 128 - m["face_b"]
-    return np.exp(-(a * a + b * b) / (2 * 10.0 ** 2))
-
-
-def apply(img_bgr, m: dict, acts: list, model, cfg: dict, strip: int = 512) -> np.ndarray:
-    """遮罩和亮度底圖在小圖上算好再放大成 uint8；逐條（每 512 列）做浮點運算 → 4000 萬像素約 1 GB 以內記憶體。"""
-    lab = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2LAB)
-    L, A, B = lab[..., 0], lab[..., 1], lab[..., 2]       # 直接改 lab 裡的資料
-    H, W = L.shape
-    names = {n: s for n, s, _ in acts}
-    fmask8 = None
-    if m.get("_faces_small"):
-        sm_shape = (int(round(H * m["_scale"])), int(round(W * m["_scale"])))
-        fm = skin_mask(sm_shape, m["_faces_small"])
-        fmask8 = cv2.resize((fm * 255).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR)
-    base8 = None
-    if "亮暗差（HDR）" in names:
-        sh_, sw_ = (256, max(1, int(256 * W / H))) if H >= W else (max(1, int(256 * H / W)), 256)
-        base = cv2.resize(L, (sw_, sh_), interpolation=cv2.INTER_AREA)
-        # 保留邊緣的模糊（雙邊濾波）：暗的人像和亮的天空不會互相「滲色」，避免光暈
-        for _ in range(3):
-            base = cv2.bilateralFilter(base, 9, 25, 7)
-        base8 = cv2.resize(base, (W, H), interpolation=cv2.INTER_LINEAR)
-
-    # 1/2. 中間調提亮（gamma，整張）
-    lift = names.get("臉部提亮", names.get("中間調提亮"))
-    if lift is not None:
-        L[:] = cv2.LUT(L, _lut(lambda x: x ** (1 - 0.32 * lift)))
-        if "臉部提亮" in names:
-            boost_lut = _lut(lambda x: np.minimum(1, x + 0.14 * lift * (1 - x)))
-    hdr = names.get("亮暗差（HDR）")
-    for y0 in range(0, H, strip):
-        y1 = min(H, y0 + strip)
-        Ls, As, Bs = L[y0:y1], A[y0:y1], B[y0:y1]
-        skin = None
-        if fmask8 is not None:
-            skin = fmask8[y0:y1].astype(np.float32) / 255 * _skin_like(As, Bs, m)
-        if lift is not None and "臉部提亮" in names and skin is not None:
-            boost = cv2.LUT(Ls, boost_lut)
-            Ls[:] = (Ls * (1 - skin) + boost * skin + 0.5).astype(np.uint8)
-        # 4. 局部亮暗（像修圖軟體的「陰影／亮部」）
-        if hdr is not None:
-            k = hdr * cfg["hdr_max"]
-            base = base8[y0:y1].astype(np.float32) / 255
-            Lf = Ls.astype(np.float32) / 255
-            # 黑衣服、黑頭髮要維持黑：真正的深黑幾乎不動，只提亮「看得到細節的暗部」
-            shadow = np.clip(1 - base / 0.45, 0, 1) ** 1.5 * np.clip((Lf - 0.04) / 0.14, 0, 1)
-            high = np.clip((base - 0.75) / 0.25, 0, 1)
-            Lf += k * 0.40 * shadow * (1 - Lf) - k * 0.18 * high * Lf
-            Ls[:] = np.clip(Lf * 255 + 0.5, 0, 255).astype(np.uint8)
-        # 色彩（逐條）
-        Af, Bf = As.astype(np.float32), Bs.astype(np.float32)
-        if skin is not None and ("膚色去黃" in names or "膚色去紅" in names):
-            a0, b0 = m["face_a"], m["face_b"]
-            target = 52.0 if "膚色去黃" in names else 45.0
-            s = names.get("膚色去黃", names.get("膚色去紅"))
-            r = math.hypot(a0, b0)
-            h1 = math.radians(m["face_h"] + (target - m["face_h"]) * 0.7 * s)
-            da = max(-4, min(4, r * math.cos(h1) - a0))
-            db = max(-7, min(7, r * math.sin(h1) - b0))
-            Af += da * skin
-            Bf += db * skin
-        if "氣色" in names and skin is not None:
-            # 7. 氣色：膚色像素往「紅潤」補一點
-            Af += 3.5 * names["氣色"] * skin
-            Bf += 1.5 * names["氣色"] * skin
-        if "鮮豔度" in names:
-            # 8. 鮮豔度：原本越不鮮豔加越多，已經很鮮豔的（紅葉、燈籠）幾乎不動；膚色只加一半
-            a, b = Af - 128, Bf - 128
-            gain = 1 + 0.35 * names["鮮豔度"] * np.clip(1 - np.hypot(a, b) / 50, 0, 1)
-            if skin is not None:
-                gain = 1 + (gain - 1) * (1 - 0.5 * skin)
-            Af, Bf = 128 + a * gain, 128 + b * gain
-        if "色偏" in names:
-            # 6. 整體色偏修一半；不動膚色（不然臉會變淡）
-            keep = 1 - skin if skin is not None else 1
-            Af -= m["cast_a"] * 0.5 * names["色偏"] * keep
-            Bf -= m["cast_b"] * 0.5 * names["色偏"] * keep
-        As[:] = np.clip(Af + 0.5, 0, 255).astype(np.uint8)
-        Bs[:] = np.clip(Bf + 0.5, 0, 255).astype(np.uint8)
-    if hdr is not None:
-        # 暗部提亮後畫面會變平，補一點中間調對比（暗部不加，避免變死黑）
-        k = 0.22 * hdr
-        L[:] = cv2.LUT(L, _lut(lambda x: x + k * (x - 0.5) * (1 - np.abs(2 * x - 1)) * np.clip((x - 0.15) / 0.2, 0, 1)))
-    if "高光壓回" in names:
-        s, k = names["高光壓回"], 0.82
-
-        def shoulder(x):
-            t = np.clip((x - k) / (1 - k), 0, 1)       # 白色維持白色，只把接近過曝的高光往下壓
-            return np.where(x > k, k + (1 - k) * (t - 0.6 * s * t * (1 - t)), x)
-        L[:] = cv2.LUT(L, _lut(shoulder))
-    return cv2.cvtColor(lab, cv2.COLOR_LAB2BGR)
+def features(img, faces, elev: Optional[float]) -> dict:
+    k = 640 / max(img.shape[:2])
+    l = to_lab(cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA))
+    L, A, B = l[..., 0], l[..., 1], l[..., 2]
+    C = np.hypot(A, B)
+    tex = G(np.abs(L - G(L, 3)), 4)
+    top = np.zeros(L.shape, bool)
+    top[: int(L.shape[0] * 0.45)] = True
+    mid = (L > 42) & (L < 93)
+    ca = cb = 0.0
+    if mid.sum() > 200:
+        g = mid & (C <= np.percentile(C[mid], 15))
+        ca, cb = float(np.median(A[g])), float(np.median(B[g]))
+    f = dict(elev=elev, dark=float((L < 25).mean()), med=float(np.median(L)), blow=float((L > 95).mean()),
+             blue=float(((B < -12) & (L > 45) & (A < 8) & (tex < 3) & top).sum() / top.sum()),
+             grey=float(((L > 72) & (C < 12) & (tex < 2.5) & top).sum() / top.sum()),
+             ca=ca, cb=cb, chroma=float(np.median(C)),
+             neon=float(((L > 15) & (C > 32) & (B < -8) & ((A > 12) | (L < 45))).mean()))
+    F = []
+    for _, p in faces:
+        x0, y0 = np.maximum(p[:33].min(0).astype(int), 0)
+        x1, y1 = p[:33].max(0).astype(int) + 1
+        c = img[y0:y1, x0:x1]
+        if min(c.shape[:2]) < 12:
+            continue
+        q = poly(c.shape[:2], p[:33] - [x0, y0]) > 0.5
+        if q.sum() < 80:
+            continue
+        cl = to_lab(c)
+        F.append(tuple(float(np.median(cl[..., i][q])) for i in range(3)))
+    f["faces"] = F
+    return f
 
 
-def judge(before: dict, after: dict, acts: list, cfg: dict) -> Optional[str]:
-    """修完變差 → 回傳原因（放棄修圖版）。"""
-    if after["hi"] > before["hi"] + 0.003:
-        return "過曝變多"
-    if "face_L" in before and "face_L" in after:
-        if abs(after["face_L"] - cfg["face_target"]) > abs(before["face_L"] - cfg["face_target"]) + 2:
-            return "臉部亮度離目標更遠"
-        if after["face_L"] > 80:
-            return "臉太白"
-        if after.get("face_c", 99) < before.get("face_c", 0) - 2:
-            return "臉色變淡"
-    if after["lo"] > before["lo"] + 0.01:
-        return "死黑變多"
-    if abs(after["p50"] - before["p50"]) > 45:
-        return "整體亮度變化太大"
-    return None
+def scene_of(f: dict) -> str:
+    F = f["faces"]
+    sky = f["blue"] + f["grey"]
+    e = f["elev"]
+    if f["neon"] > 0.22 or any(a - b > 22 or b < -8 for _, a, b in F):
+        return "彩色燈光"
+    if f["cb"] > 20 or (f["chroma"] > 25 and f["cb"] > 6 and sky < 0.1):
+        return "室內黃光"
+    # 時間推估錯的防呆：時鐘說晚上，但天空很亮 → 當白天
+    if e is not None and e < -1 and not (f["blue"] > 0.25 and f["med"] > 50):
+        return "室內白光" if f["med"] > 55 and f["cb"] < 6 else "夜景"
+    if e is None and f["dark"] > 0.5 and f["med"] < 25 and sky < 0.02:
+        return "夜景"
+    if F and np.median([x[1] for x in F]) > 23 and abs(f["cb"]) < 6 and np.median([x[0] for x in F]) < 62 and f["med"] > 50:
+        return "窗邊室內"
+    if f["blow"] > 0.08 and sky < 0.1:
+        return "洗白"
+    if e is not None and e < 5:
+        return "黃昏"
+    if F and sky > 0.25 and np.median([x[0] for x in F]) < 58:
+        return "逆光"
+    if f["blue"] > 0.15 and f["blue"] > f["grey"]:
+        return "晴天"
+    if f["grey"] > 0.1 or f["blue"] > 0.15:
+        return "陰天"
+    if f["dark"] > 0.45:
+        return "強光陰影"
+    return "白天一般"
 
 
-def enhance(img_bgr, model, cfg: Optional[dict] = None) -> tuple[Optional[np.ndarray], Report]:
-    cfg = {**DEFAULTS, **(cfg or {})}
+# ───────────── 背景 ─────────────
+
+def tone(img, f: dict, p: dict, strip: int = 512):
+    """整張調色，逐條處理（4000 萬像素也只多用一點記憶體）。"""
+    out = np.empty_like(img)
+    m = p["wb_max"]
+    cast = math.hypot(f["ca"], f["cb"]) >= 2.5 and p["wb"] > 0
+    da = float(np.clip(-f["ca"] * p["wb"], -m * 0.4, m * 0.4)) if cast else 0.0
+    db = float(np.clip(-f["cb"] * p["wb"], -m, m)) if cast else 0.0
+    up = min(p["lift_max"], max(0.0, (p["mid"] - f["med"]) * 0.45)) if p["mid"] else 0.0
+    # 本來就很鮮豔的（紅葉）少加
+    vib = 1 + (p["vib"] - 1) * float(np.clip((26 - f["chroma"]) / 10, 0, 1))
+    for y in range(0, img.shape[0], strip):
+        l = to_lab(img[y:y + strip])
+        L, A, B = l[..., 0], l[..., 1], l[..., 2]
+        if cast:
+            w = np.clip(L / 60, 0, 1)
+            A += da * w
+            B += db * w
+        x = L / 100
+        L += (up - p["down"]) * 4 * x * (1 - x)
+        L -= np.clip(L - 82, 0, 18) * p["hi"]
+        if vib != 1:
+            v = 1 + (vib - 1) * np.clip(1.5 - np.hypot(A, B) / 40, 0, 1)
+            A *= v
+            B *= v
+        if p["orange"] != 1:
+            v = 1 - (1 - p["orange"]) * np.clip((A - 14) / 12, 0, 1) * np.clip((B - 14) / 12, 0, 1)
+            A *= v
+            B *= v
+        out[y:y + strip] = to_bgr(l)
+    return out
+
+
+# ───────────── 臉 ─────────────
+
+def retouch_face(img, pts, target: float, c: dict, makeup: bool):
+    """直接改 img。target＝這種環境的臉部亮度目標；makeup＝唇、眼下、眉毛要不要動。"""
+    w, h = np.ptp(pts[:33, 0]), np.ptp(pts[:33, 1])
+    H, W = img.shape[:2]
+    x0, x1 = int(max(0, pts[:, 0].min() - w * .5)), int(min(W, pts[:, 0].max() + w * .5))
+    y0, y1 = int(max(0, pts[:, 1].min() - h * .7)), int(min(H, pts[:, 1].max() + h * .6))
+    src = img[y0:y1, x0:x1]
+    sh, p = src.shape[:2], pts - [x0, y0]
+    if min(sh) < 24:
+        return None
+    lab = to_lab(src)
+    L, A, B = (lab[..., i].copy() for i in range(3))
+    eyes = [p[33:43], p[87:97]]
+    brows = [p[43:52], p[97:106]]
+    lips = p[52:72]
+    up = p[:33].mean(0) - np.vstack(brows).mean(0)
+    up /= np.linalg.norm(up) + 1e-6
+    hull = poly(sh, np.vstack([p[:33], np.vstack(brows) - up * h * .42]))
+    parts = np.maximum.reduce([poly(sh, q) for q in eyes + brows + [lips]])
+    parts = G(cv2.dilate(parts, np.ones((3, 3))), w * .01)
+    core = poly(sh, p[:33]) * (1 - parts) > .9
+    if core.sum() < 60:
+        return None
+    a0, b0, l0 = (np.median(v[core]) for v in (A, B, L))
+    like = np.exp(-((A - a0) ** 2 + (B - b0) ** 2) / (2 * 18 ** 2)) / (1 + np.exp(-(L - l0 * .5) / 3))
+    like = np.clip(like * 1.6, 0, 1)
+    skin = hull * like * (1 - parts)
+    pix = skin > .6
+    if pix.sum() < 60:
+        return None
+    s = w * .045
+    n = G(skin, s) + 1e-3
+    base = G(L * skin, s) / n
+    lit = float(np.percentile(base[pix], 75))
+    mean0 = float(L[pix].mean())
+    hot = mean0 > c["hot"]
+    soft = G(np.clip(hull * np.maximum(like, parts * .9), 0, 1), w * .015)
+    if hot:                                             # 太亮：收亮部、加一點暖色，不再補亮
+        d = -np.clip(L - 64, 0, 40) * .22
+        L2 = L + d * soft
+        A2, B2 = A + 1.5 * soft, B + 1.5 * soft
+    else:
+        # 黑影：比臉上亮處暗很多的部分才算「投下來的影子」，只處理眼睛以下、輪廓以內
+        gap = np.clip(lit - base, 0, 40)
+        eye_c = np.vstack(eyes).mean(0)
+        yy, xx = np.mgrid[:sh[0], :sh[1]].astype(np.float32)
+        below = smooth(((xx - eye_c[0]) * up[0] + (yy - eye_c[1]) * up[1]) / h, -.02, .12)
+        inside = smooth(cv2.distanceTransform((poly(sh, p[:33]) > .5).astype(np.uint8), cv2.DIST_L2, 5) / w, .03, .14)
+        kcast = smooth(gap, 7, 16) * below * inside
+        d = gap * (c["shade"] + (c["cast"] - c["shade"]) * kcast)
+        dark = mean0 < c["dark"]
+        room = max(0.0, min(target, c["L_max"]) - mean0)
+        # 平均提亮：正常的臉一點點，偏暗的多一點；都不超過目標
+        add = min(room * .5, c["rise_max_dark"] if dark else 1.5)
+        d = np.clip(np.minimum(base + d + add, max(lit + add, 1)) - base, 0, 22)
+        rise = float(d[pix].mean())
+        cap = c["rise_max_dark"] if dark else c["rise_max"]
+        if rise > cap:
+            d *= cap / rise
+        d = G(d, w * .02)
+        L2 = L + np.minimum(L * d / np.maximum(base, 20), d * 1.15) * soft * np.clip(1.6 - np.abs(L - base) / 25, 0, 1)
+        # 膚色：偏黃才減，暗處補回一點紅潤；被橘光照到的只動一點點
+        orange = a0 > 24
+        db = -min(c["db_max"], max(0.0, (b0 - c["b_min"]) * .35))
+        warm = 1.2 if (rise > 2 and a0 < 16 and not orange) else 0.0
+        A2 = A + warm * soft
+        B2 = B + db * soft
+        if not orange:
+            ma, mb = G(A * skin, s) / n, G(B * skin, s) / n
+            sm = G(skin, w * .012)
+            A2 += np.clip((a0 - ma) * .35, -2, 3) * sm  # 色斑、灰影稍微均勻
+            B2 += np.clip((b0 - mb) * .35, -3, 3) * sm
+    if makeup and w >= 70:
+        for q in eyes:                                  # 眼下暗沉：只補到跟臉頰差不多
+            c0, ew = q.mean(0), np.ptp(q[:, 0])
+            cen = c0 + up * ew * .42
+            ang = math.degrees(math.atan2(-up[0], up[1]))
+            z = np.zeros(sh, np.float32)
+            cv2.ellipse(z, (int(cen[0]), int(cen[1])), (int(ew * .55) + 1, int(ew * .2) + 1), ang, 0, 360, 1, -1)
+            z = G(z, ew * .08) * (1 - parts) * like
+            b2 = G(L2 * skin, s * .5) / (G(skin, s * .5) + 1e-3)
+            ref = float(np.median(b2[pix]))
+            L2 += np.clip(ref - b2, 0, 9) * c["undereye"] * z
+        lip = G(poly(sh, lips), w * .012)
+        la = float(np.median(A[lip > .6])) if (lip > .6).any() else c["lip_a"]
+        A2 += float(np.clip((c["lip_a"] - la) * .3, -3, 2)) * lip
+        for q in brows:                                 # 眉毛：只把原本的毛加深一點
+            z = G(poly(sh, q), w * .01)
+            L2 -= np.clip(l0 - L, 0, 30) / 30 * c["brow"] * L2 * z
+        for q in eyes:
+            z = G(poly(sh, q), w * .008)
+            if (z > .5).sum() > 20:
+                L2 += np.clip((L2 - L2[z > .5].mean()) * .1, -3, 3) * z
+    out = to_bgr(np.dstack([np.clip(L2, 0, 100), A2, B2]).astype(np.float32))
+    k = np.clip(G(np.maximum(hull, parts), w * .02) * 3, 0, 1)[..., None]
+    img[y0:y1, x0:x1] = np.clip(src * (1 - k) + out * k + .5, 0, 255).astype(np.uint8)
+    return mean0, float(L2[pix].mean())
+
+
+# ───────────── 一張 ─────────────
+
+def enhance(img_bgr, model, std: dict, elev: Optional[float] = None, portrait: bool = True):
     rep = Report()
-    m = measure(img_bgr, model)
-    rep.before = {k: v for k, v in m.items() if not k.startswith("_")}
-    acts = plan(m, cfg)
-    rep.actions = acts
-    if not acts:
+    faces = main_faces(img_bgr, model)
+    f = features(img_bgr, faces, elev)
+    rep.scene = scene_of(f)
+    if rep.scene == "彩色燈光":
         rep.verdict = "不用修"
         return None, rep
-    out = apply(img_bgr, m, acts, model, cfg)
-    m2 = measure(out, model, faces=m["_faces_small"], skin=m.get("_skin"))
-    rep.after = {k: v for k, v in m2.items() if not k.startswith("_")}
-    bad = judge(m, m2, acts, cfg)
-    if bad:
-        rep.verdict = f"放棄（{bad}）"
+    p = std["scenes"][rep.scene]
+    out = tone(img_bgr, f, p)
+    if len(faces) <= std["face"]["max_faces"]:          # 人太多多半是路人
+        for _, pts in faces:
+            r = retouch_face(out, pts, p["face"], std["face"], portrait and rep.scene != "夜景")
+            if r:
+                rep.faces.append((round(r[0]), round(r[1])))
+    k = 800 / max(img_bgr.shape[:2])
+    a, b = (cv2.resize(x, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) for x in (img_bgr, out))
+    diff = float(np.abs(a.astype(np.int16) - b).mean())
+    if diff < 0.6 and not any(abs(y - x) >= 1 for x, y in rep.faces):
+        rep.verdict = "不用修"
+        return None, rep
+    if (b.min(2) >= 252).mean() > (a.min(2) >= 252).mean() + .003:
+        rep.verdict = "放棄（過曝變多）"
+        return None, rep
+    if diff > 18:
+        rep.verdict = "放棄（變化太大）"
         return None, rep
     rep.verdict = "修"
     return out, rep
@@ -318,21 +344,6 @@ def enhance(img_bgr, model, cfg: Optional[dict] = None) -> tuple[Optional[np.nda
 ENHANCE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png"}
 
 
-def _candidates(day_folders, ps) -> list[Path]:
-    out = []
-    for d in day_folders:
-        if not d.is_dir():
-            continue
-        names = {p.name for p in d.iterdir()}
-        for p in sorted(d.iterdir()):
-            if p.suffix.lower() not in ENHANCE_EXT or "_edit" in p.stem or not ps.PREFIX_RE.match(p.stem):
-                continue
-            if f"{p.stem}_edit.jpg" in names or f"{p.stem}_edit{p.suffix}" in names:
-                continue      # 已經有修圖版（App、Claude 以前修的，或前幾晚修的）
-            out.append(p)
-    return out
-
-
 def _load(path: Path):
     from PIL import Image, ImageOps
     im = Image.open(path)
@@ -341,60 +352,145 @@ def _load(path: Path):
     return im, rgb, icc
 
 
-def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps) -> list[dict]:
-    """每天資料夾裡還沒有修圖版的照片：先量再修，修了就存 <原名>_edit.jpg（原檔不動）。
-    不用修／放棄的記在 state/enhance_cache.json，之後不再重算。每次最多 max_per_run 張（第一次大量時分幾晚做）。"""
-    import json
-    cfg = {**DEFAULTS, "max_per_run": 400, **cfg_in}
-    cache_file = state_dir / "enhance_cache.json"
+def _place(im, trip):
     try:
-        cache = json.loads(cache_file.read_text(encoding="utf-8"))
+        g = im.getexif().get_ifd(0x8825)
+        lat, lon = (sum(float(v) / d for v, d in zip(g[i], (1, 60, 3600))) for i in (2, 4))
+        return (-lat if g.get(1) == "S" else lat), (-lon if g.get(3) == "W" else lon)
     except Exception:
-        cache = {}
+        return TZ_PLACE.get(trip.tz.key) if trip else None
+
+
+def _elev(im, stem, trip, ps):
+    t = ps.prefix_time(stem, trip) if trip else None
+    pl = _place(im, trip)
+    if t is None or pl is None:
+        return None
+    return sun_elevation(t, *pl)
+
+
+def _json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _save(path: Path, data):
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _edit_of(p: Path) -> Optional[Path]:
+    for n in (f"{p.stem}_edit.jpg", f"{p.stem}_edit{p.suffix}"):
+        if p.with_name(n).exists():
+            return p.with_name(n)
+    return None
+
+
+def _originals(day_folders, ps):
+    for d in day_folders:
+        if d.is_dir():
+            for p in sorted(d.iterdir()):
+                if p.suffix.lower() in ENHANCE_EXT and "_edit" not in p.stem and ps.PREFIX_RE.match(p.stem):
+                    yield p
+
+
+def _retire(edit: Path, old_root: Path):
+    """換下來的舊修圖版先收到 old_edits（確認複製完整才移走）。"""
+    dst = old_root / f"{dt.date.today():%Y-%m-%d}" / edit.parent.name / edit.name
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(edit, dst)
+    if dst.stat().st_size != edit.stat().st_size:
+        raise OSError("備份大小不符，舊修圖版保留不動")
+    edit.unlink()
+
+
+def _purge(old_root: Path):
+    limit = dt.date.today() - dt.timedelta(days=KEEP_OLD_DAYS)
+    for d in old_root.iterdir() if old_root.is_dir() else []:
+        try:
+            if d.is_dir() and dt.date.fromisoformat(d.name) < limit:
+                shutil.rmtree(d)
+        except ValueError:
+            pass
+
+
+def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps, trips=()) -> list[dict]:
+    std = load_standard()
+    cfg = {"max_per_run": 400, "quality": 92, **cfg_in}
+    by_folder = {t.folder: t for t in trips}
+    state_file, old_root = state_dir / "retouch_state.json", state_dir / "old_edits"
+    state = _json(state_file, {})
+    photos = list(_originals(day_folders, ps))
+    rel = lambda p: f"{p.parent.parent.name}/{p.parent.name}/{p.name}"
+    if state.get("style") != std["style"]:
+        # 換標準：現在就有的修圖版（自己做的，或第一次換版時全部）列為「要重修」
+        mine = state.get("done", {})
+        redo = []
+        for p in photos:
+            e = _edit_of(p)
+            if e and (not state or mine.get(rel(p), [None, 0])[1] == e.stat().st_size or rel(p) in state.get("redo", [])):
+                redo.append(rel(p))
+        state = {"style": std["style"], "redo": redo, "done": {}}
+        if execute:
+            _save(state_file, state)
+    redo, done = set(state["redo"]), state["done"]
     todo = []
-    for p in _candidates(day_folders, ps):
-        key = f"{p.name}|{p.stat().st_size}"
-        if key not in cache:
-            todo.append((p, key))
-    rows = []
+    for p in photos:
+        r, size, e = rel(p), p.stat().st_size, _edit_of(p)
+        if r in done and done[r][0] == size:
+            continue
+        if e and r not in redo:
+            continue                                    # 家人手動修的
+        todo.append((p, r, size, e))
     if not execute:
-        log.info("修圖：%d 張還沒有修圖版（試跑不修）", len(todo))
-        return [dict(status="試跑-會檢查", folder=p.parent.name, file=p.name, actions="", verdict="") for p, _ in todo]
+        log.info("修圖：%d 張會照新標準修（其中 %d 張換掉舊修圖版；試跑不動檔案）", len(todo), sum(1 for t in todo if t[3]))
+        return [dict(status="試跑-會檢查", folder=p.parent.name, file=p.name, actions="", verdict="") for p, *_ in todo]
+    _purge(old_root)
     if not todo:
-        return rows
+        return []
     import cull
     cull.ensure_models(model_dir, log)
     model = cull.FaceModel(model_dir)
-    for i, (p, key) in enumerate(todo[: cfg["max_per_run"]]):
+    from PIL import Image
+    rows = []
+    batch = todo[: cfg["max_per_run"]]
+    for i, (p, r, size, old) in enumerate(batch):
+        tmp = p.with_name("." + p.stem + "_edit.jpg.part")
         try:
+            trip = by_folder.get(p.parent.parent.name)
             im, rgb, icc = _load(p)
             bgr = np.asarray(rgb)[:, :, ::-1].copy()
-            out, rep = enhance(bgr, model, cfg)
-            acts = "、".join(f"{n}{int(s * 100)}%" for n, s, _ in rep.actions)
-            if out is None:
-                cache[key] = rep.verdict
-                rows.append(dict(status=rep.verdict, folder=p.parent.name, file=p.name, actions=acts, verdict=rep.verdict))
-            else:
-                from PIL import Image
-                dst = p.with_name(f"{p.stem}_edit.jpg")
-                tmp = dst.with_name("." + dst.name + ".part")
-                exif = ps.exif_for_reencode(im)
-                Image.fromarray(out[:, :, ::-1]).save(tmp, "JPEG", quality=cfg["quality"], exif=exif.tobytes(),
+            out, rep = enhance(bgr, model, std, _elev(im, p.stem, trip, ps), bool(trip and trip.portrait))
+            info = rep.scene + ("｜臉 " + "、".join(f"{a}→{b}" for a, b in rep.faces) if rep.faces else "")
+            new_size = 0
+            if out is not None:
+                Image.fromarray(out[:, :, ::-1]).save(tmp, "JPEG", quality=cfg["quality"], exif=ps.exif_for_reencode(im).tobytes(),
                                                       icc_profile=icc, subsampling=0)
-                os.replace(tmp, dst)
-                cache[key] = "修"
-                rows.append(dict(status="已修圖", folder=p.parent.name, file=dst.name, actions=acts, verdict="修"))
             im.close()
+            if old:                                     # 新的先做好，才換掉舊的
+                _retire(old, old_root)
+            if out is not None:
+                dst = p.with_name(f"{p.stem}_edit.jpg")
+                os.replace(tmp, dst)
+                new_size = dst.stat().st_size
+            redo.discard(r)
+            done[r] = [size, new_size, rep.verdict, rep.scene]
+            rows.append(dict(status="已修圖" if out is not None else rep.verdict, folder=p.parent.name, file=p.name,
+                             actions=info, verdict=rep.verdict))
         except Exception as e:
             log.warning("修圖失敗 %s：%s", p, e)
+            tmp.unlink(missing_ok=True)
             rows.append(dict(status="錯誤", folder=p.parent.name, file=p.name, actions=str(e), verdict=""))
-        if i % 20 == 19:
-            log.info("修圖：%d/%d", i + 1, min(len(todo), cfg["max_per_run"]))
-            cache_file.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    cache_file.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    left = len(todo) - cfg["max_per_run"]
-    if left > 0:
-        log.info("修圖：還有 %d 張留到下次", left)
+        if i % 10 == 9 or i == len(batch) - 1:
+            state["redo"] = sorted(redo)
+            _save(state_file, state)
+        if i % 50 == 49:
+            log.info("修圖：%d/%d", i + 1, len(batch))
+    if len(todo) > len(batch):
+        log.info("修圖：還有 %d 張留到下次", len(todo) - len(batch))
     return rows
 
 
@@ -404,6 +500,9 @@ def format_report(rows: list[dict]) -> str:
         return "修圖：沒有新照片要修\n"
     c = Counter(r["status"] for r in rows)
     lines = ["修圖：" + "、".join(f"{k} {v} 張" for k, v in c.most_common())]
+    sc = Counter(r["actions"].split("｜")[0] for r in rows if r["status"] != "錯誤" and r["actions"])
+    if sc:
+        lines.append("環境：" + "、".join(f"{k} {v}" for k, v in sc.most_common()))
     for r in rows:
         if r["status"] in ("已修圖", "錯誤") or r["status"].startswith("放棄"):
             lines.append(f"   {r['status']}｜{r['folder']}／{r['file']}｜{r['actions']}")

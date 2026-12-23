@@ -13,6 +13,8 @@ if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   tail -n 1 logs/update.txt
   exec bash ./run.sh "$@"
 fi
+# 舊版 update.sh 的清單沒有修圖標準檔：剛升級的那一次再抓一遍
+[ -f retouch_standard.json ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1

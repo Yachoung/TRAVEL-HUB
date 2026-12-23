@@ -129,7 +129,10 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
             dst = out_trip / rel
             keep_files.add(dst)
             key = f"{use.name}|{use.stat().st_size}"
-            fresh = dst.exists() and dst.stat().st_mtime >= use.stat().st_mtime and key in meta_cache
+            # 記住展示版是用哪個檔做的：修圖版被換掉、改回用原檔時才會重做
+            src_key = f"src|{trip.folder}/{rel}"
+            same_src = meta_cache.get(src_key) == key or (src_key not in meta_cache and edit is not None)
+            fresh = dst.exists() and dst.stat().st_mtime >= use.stat().st_mtime and key in meta_cache and same_src
             if fresh:
                 w, h, gps = meta_cache[key]
                 skipped += 1
@@ -141,6 +144,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                         with Image.open(p) as o:
                             gps = _gps(o.getexif())
                     meta_cache[key] = [w, h, gps]
+                    meta_cache[src_key] = key
                     made += 1
                 except Exception as e:
                     log.warning("展示版失敗 %s：%s", use, e)
