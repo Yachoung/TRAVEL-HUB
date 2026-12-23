@@ -54,7 +54,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "3.0.0"
+VERSION = "3.0.1"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}

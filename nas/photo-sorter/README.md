@@ -187,6 +187,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 - 清單檔每張：`id`（來源＋原名的雜湊，時鐘修正改時間也不變）、`day`、`t`（當地時間）、`src`（誰拍的）、`orig`（NAS 原檔路徑）、`file`、`edited`、`w`、`h`、`gps`。影片先列 `kind: video`、`file: null`。
 - 原檔改名、刪除後，下次執行會刪掉舊展示版、重做清單。報告：`logs/展示版_最新.txt`。
 - **上傳到 Drive**：Cloud Sync 另建一個任務，本地 `docker/photo-sorter/display` → Google Drive「TRAVEL-HUB 展示區」，方向「僅上傳本地變更」，**不要勾**「來源刪除時不刪除目的地檔案」（舊展示版要跟著刪）。跟下載收件夾的那個任務分開，互不監看。
+- **為什麼有 display_work**：容器直接寫進 `display` 的檔案，Cloud Sync 收不到通知、不會上傳。`run.sh --execute` 讓程式寫在 `display_work`，再由 NAS 本機 rsync 到 `display`。Cloud Sync 仍然只看 `display`。
 - **展示區的共用**：資料夾在 `yachoung7340`，App 後端用 `yachoung0621`。要把「TRAVEL-HUB 展示區」共用給 `yachoung0621@gmail.com`（檢視者），並把一般存取權設成「知道連結的任何人：檢視者」，否則 App 讀不到照片。
 - 只同步部分旅程：`config.json` 加 `"display": {"trip_ids": ["2026-kyoto-osaka"]}`。
 

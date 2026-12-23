@@ -20,8 +20,27 @@ if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   docker build -t photo-sorter:1 . || exit 1
 fi
 # 記憶體上限 1.5 GB（平常約 1 GB）：萬一失控只會停掉這次整理，不拖垮 NAS；原檔不受影響，隔天會再跑
+# 展示版先做在 display_work，做完由 NAS 本機複製到 display。
+# 容器直接寫的檔案，Cloud Sync 收不到通知、不會上傳（12/23 歐洲照片沒進 App 的原因）
+EXEC=; [[ " $* " == *" --execute "* ]] && EXEC=1
+MOUNT=()
+if [ -n "$EXEC" ] && command -v rsync >/dev/null 2>&1; then
+  mkdir -p display
+  if [ ! -d display_work ]; then
+    rm -rf display_work.new
+    cp -a display display_work.new && mv display_work.new display_work
+  fi
+  [ -d display_work ] && MOUNT=(-v "$PWD/display_work":/app/display)
+fi
 docker run --rm --name photo-sorter-run --memory 1536m \
   -e TZ=Asia/Taipei \
-  -v "$PWD":/app \
+  -v "$PWD":/app "${MOUNT[@]}" \
   -v /volume1/photo:/photo \
   photo-sorter:1 python /app/photo_sorter.py --config /app/config.json "$@"
+RC=$?
+# 有總表才複製：萬一展示版沒做出來，不會把已經上傳的清掉
+if [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ]; then
+  rsync -a --delete --delete-after --exclude '@eaDir' --exclude '.*' display_work/ display/ \
+    && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張）" || echo "展示版複製失敗，下次再試"
+fi
+exit $RC
