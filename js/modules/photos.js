@@ -136,7 +136,7 @@
       '<div class="av-bot"><div class="av-ba"></div><div class="av-f"></div><div class="av-a"><span class="av-src"></span>' + (o.canDownload ? '<button class="av-dl">' + TH.icon('download', 20) + '下載這張</button>' : '') + '</div></div>';
     document.body.appendChild(el); document.body.style.overflow = 'hidden';
     const S = el.querySelector('.av-s'), pages = [...S.children], $ = (s) => el.querySelector(s);
-    let z = { s: 1, x: 0, y: 0 }, before = false, closed = false;
+    let z = { s: 1, x: 0, y: 0 }, mode = 0, closed = false;
     const wrap = () => pages[idx].firstChild;
     function fill(i, big) {
       const p = pages[i]; if (!p || p.firstChild) return;
@@ -147,18 +147,24 @@
     function setZ(a) { const w = wrap(); if (!w) return; w.classList.toggle('mv', !!a); if (z.s <= 1.02) z = { s: 1, x: 0, y: 0 }; const r = [w.offsetWidth * z.s - innerWidth, w.offsetHeight * z.s - innerHeight].map((n) => Math.max(0, n / 2)); z.x = Math.max(-r[0], Math.min(r[0], z.x)); z.y = Math.max(-r[1], Math.min(r[1], z.y));
       w.style.transform = z.s === 1 ? '' : 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.s + ')'; S.classList.toggle('lock', z.s > 1);
       if (z.s > 1.3) { const im = w.firstChild; if (!im.dataset.big) { im.dataset.big = 1; const n = new Image(); n.onload = () => (im.src = n.src); n.src = url(list[idx].fid, 2560); } } }
-    function setBefore(v) {
-      before = v; const w = wrap(), x = list[idx]; let b = w.querySelector('.av-b');
-      if (v && !b) { b = document.createElement('img'); b.className = 'av-b'; b.alt = '修圖前'; b.draggable = false; b.onload = () => b.classList.add('ok'); b.onerror = () => { if (before) { TH.toast('修圖前的照片讀不到，晚點再試'); setBefore(false); } b.remove(); }; b.src = url(x.bfid, 1600); w.appendChild(b); }
-      if (b) b.classList.toggle('on', v); el.querySelectorAll('.av-ba [data-v]').forEach((q) => q.setAttribute('aria-pressed', String((q.dataset.v === '1') === v)));
+    /* mode：0 修圖後、1 修圖前、2 並排（橫的照片上下放，直的左右放）。換張時會記住，方便一張一張比 */
+    function setMode(m) {
+      mode = m; const w = wrap(), x = list[idx]; if (!w) return; const can = x.edited && x.bfid; let b = w.querySelector('.av-b');
+      if (m && can && !b) {
+        b = document.createElement('img'); b.className = 'av-b'; b.alt = '修圖前'; b.draggable = false; b.onload = () => b.classList.add('ok');
+        b.onerror = () => { const cur = b.closest('.av-w') === wrap(); b.remove(); w.classList.remove('cmp'); if (cur && mode) { TH.toast('修圖前的照片讀不到，晚點再試'); setMode(0); } };
+        b.src = url(x.bfid, 1600); w.appendChild(b);
+      }
+      if (b) b.classList.toggle('on', m === 1); const cmp = m === 2 && !!can; if (cmp !== w.classList.contains('cmp')) { z = { s: 1, x: 0, y: 0 }; w.classList.toggle('cmp', cmp); w.classList.toggle('pt', (x.w || 4) < (x.h || 3)); setZ(); }
+      el.querySelectorAll('.av-ba [data-v]').forEach((q) => q.setAttribute('aria-pressed', String(+q.dataset.v === m)));
     }
     function show() {
       const x = list[idx]; for (let i = idx - 1; i <= idx + 1; i++) fill(i); pages.forEach((p, i) => { if (p.firstChild && Math.abs(i - idx) > 3) p.innerHTML = ''; });
-      pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) b.classList.remove('on'); }); before = false;
+      pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) { b.classList.remove('on'); p.firstChild.classList.remove('cmp'); } });
       $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; $('.av-src').textContent = x.src + ' 拍的';
-      $('.av-ba').innerHTML = x.edited && x.bfid ? '<button data-v="1" aria-pressed="false">修圖前</button><button data-v="0" aria-pressed="true">修圖後</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
+      $('.av-ba').innerHTML = x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
       const a = Math.max(0, idx - 14), f = $('.av-f'); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" src="' + url(q.fid, 160) + '"></button>').join('');
-      const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2;
+      const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
     }
     const go = (i, smooth) => { if (i < 0 || i >= list.length) return; z = { s: 1, x: 0, y: 0 }; setZ(); fill(i); S.scrollTo({ left: i * S.clientWidth, behavior: smooth ? 'smooth' : 'instant' }); if (!smooth) settle(i); };
     const settle = (i) => { if (i === idx && wrap()) return; if (wrap()) { z = { s: 1, x: 0, y: 0 }; setZ(); } idx = i; show(); };
@@ -191,7 +197,7 @@
     S.addEventListener('click', (e) => tapped(e.clientX, e.clientY)); el.addEventListener('gesturestart', (e) => e.preventDefault());
     S.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoomAt(Math.max(1, Math.min(6, z.s * Math.exp(-e.deltaY / 200))), e.clientX, e.clientY, z); setZ(); }, { passive: false });
     $('.av-x').onclick = quit; if (o.canDownload) $('.av-dl').onclick = () => P.download([list[idx]]);
-    $('.av-ba').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setBefore(b.dataset.v === '1'); };
+    $('.av-ba').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setMode(+b.dataset.v); };
     $('.av-f').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) go(+b.dataset.g); };
     fill(idx); S.scrollLeft = idx * S.clientWidth; show(); el.focus({ preventScroll: true });
   };

@@ -53,6 +53,11 @@ if __name__=='__main__':
     i=IT.index(next(x for x in IT if x['day']=='2026-12-07' and x['edited']));g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(600);assert open_()==1;shot('7_view')
     n0=g.inner_text('.av-n');g.add_style_tag(content='.av-w .av-b{object-fit:cover!important}');g.click('.av-ba [data-v="1"]');g.wait_for_timeout(400);assert g.locator('.av-b.on.ok').count()==1;shot('8_before');g.click('.av-ba [data-v="0"]');assert g.locator('.av-b.on').count()==0
     drag(330,400,40,400);g.wait_for_timeout(500);assert g.inner_text('.av-n')!=n0,'左右滑沒換張'
+    # 並排：橫的上下、直的左右，換張記住
+    kh=next(k for k in range(i,len(IT)) if 'bfid' in IT[k] and IT[k]['w']>IT[k]['h']);kv=next(k for k in range(i,len(IT)) if 'bfid' in IT[k] and IT[k]['w']<IT[k]['h'])
+    box=lambda:g.evaluate("[...document.querySelectorAll('.av-w.cmp img')].map(e=>{const r=e.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom]})")
+    g.click(f'.av-f [data-g="{kh}"]');g.wait_for_timeout(300);g.click('.av-ba [data-v="2"]');g.wait_for_timeout(500);q=box();assert len(q)==2 and q[1][3]<=q[0][1] and q[0][3]<g.locator('.av-ba').bounding_box()['y'] and q[1][1]>50,q;shot('8b_cmp_h')
+    g.click(f'.av-f [data-g="{kv}"]');g.wait_for_timeout(600);q=box();assert len(q)==2 and q[1][2]<=q[0][0] and q[0][3]<g.locator('.av-ba').bounding_box()['y'],q;shot('8c_cmp_v');g.click('.av-ba [data-v="0"]');assert not box()
     pinch(40,110);t=g.evaluate("document.querySelectorAll('.av-w')[0]&&[...document.querySelectorAll('.av-w')].map(e=>e.style.transform).join('')");assert 'scale(2' in t,t;n1=g.inner_text('.av-n');drag(300,400,120,380);assert g.inner_text('.av-n')==n1,'放大時拖曳不該換張'
     pinch(120,30);assert not g.evaluate("[...document.querySelectorAll('.av-w')].map(e=>e.style.transform).join('')")
     g.touchscreen.tap(195,400);g.wait_for_timeout(450);assert 'bare' in g.get_attribute('#album-viewer','class');g.touchscreen.tap(195,400);g.wait_for_timeout(450)
