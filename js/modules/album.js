@@ -176,7 +176,7 @@
         html += '<div class="dayhead"><b>' + esc(dayLabel(d.date, dayIdx[d.date])) + '</b><span>' + list.length + ' 張</span>' +
           (opt.canDownload ? '<button class="btn small sec al-dlday" data-day="' + esc(d.date) + '">⬇ 整天</button>' : '') + '</div>';
         segsOf(d, list).forEach((s) => {
-          html += '<div class="slot">' + esc(s.time) + (s.place ? ' ' + esc(s.place) : '') + '<i></i></div><div class="pg">' +
+          html += '<div class="slot">' + esc(s.time) + (s.place ? ' ' + esc(s.place) : '') + '<i></i></div><div class="phg">' +
             s.items.map((x) => { flat.push(x); return '<div data-i="' + (flat.length - 1) + '"><img loading="lazy" src="' + img(x.fid, 400) + '" alt=""><span class="who">' + esc(x.src) + '</span>' + (x.edited ? '<span class="ed">✨</span>' : '') + '</div>'; }).join('') + '</div>';
         });
       });
@@ -184,7 +184,7 @@
       view.innerHTML = html;
       view.querySelectorAll('[data-day]').forEach((b) => { if (b.tagName === 'BUTTON' && !b.classList.contains('al-dlday')) b.onclick = () => { st.day = b.dataset.day; draw(); }; });
       view.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { st.who = b.dataset.who; draw(); }));
-      view.querySelectorAll('.pg [data-i]').forEach((c) => (c.onclick = () => viewer(flat, +c.dataset.i, opt.canDownload)));
+      view.querySelectorAll('.phg [data-i]').forEach((c) => (c.onclick = () => viewer(flat, +c.dataset.i, opt.canDownload)));
       view.querySelectorAll('.al-dlday').forEach((b) => (b.onclick = () => download(flat.filter((x) => x.day === b.dataset.day))));
       if (opt.mount) opt.mount(view);
     };
