@@ -117,13 +117,51 @@ def convert(ff: str, src: Path, dst: Path, limit: float, lut: Path) -> dict:
         ptmp.unlink(missing_ok=True)
 
 
+def check(mp4: Path, dur: float) -> str:
+    """明顯不要的影片：太短、很暗、很晃。只給 App 當「先收起來」的建議，不刪檔案；門檻寧可放過。"""
+    import cv2
+    import numpy as np
+    if dur <= 4:
+        return "太短"
+    cap = cv2.VideoCapture(str(mp4))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30
+    step, prev, last, dark, jerk, n, i = max(1, round(fps / 10)), None, None, 0, [], 0, 0
+    while n < 300:                      # 每秒看 10 格，最多看 30 秒
+        if not cap.grab():
+            break
+        i += 1
+        if (i - 1) % step:
+            continue
+        ok, f = cap.retrieve()
+        if not ok:
+            break
+        g = cv2.cvtColor(cv2.resize(f, (192, round(192 * f.shape[0] / f.shape[1])), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        n += 1
+        dark += float(np.percentile(g, 95)) < 40        # 連最亮的地方都是黑的（夜景有燈光，不會算進來）
+        if prev is not None and g.std() > 8:
+            (dx, dy), conf = cv2.phaseCorrelate(prev, g, cv2.createHanningWindow(g.shape[::-1], cv2.CV_32F))
+            if conf > .05:
+                if last is not None:
+                    jerk.append(float(np.hypot(dx - last[0], dy - last[1])) / 192)   # 忽左忽右才算晃；平穩移動不算
+                last = (dx, dy)
+            else:
+                last = None
+        prev = g
+    cap.release()
+    if n and dark / n > .85:
+        return "很暗"
+    if len(jerk) >= 20 and float(np.median(jerk)) > .045:
+        return "很晃"
+    return ""
+
+
 def run(cfg: dict, base: Path, minutes: float) -> dict:
     root, state = Path(cfg["output_root"]), Path(cfg.get("state_dir", base / "state"))
     shown = Path(cfg.get("display_root", base / "display"))
     _, trips = ps.load_trips((base / cfg.get("trips_file", "trips.json")).resolve())
     cache_file = state / display.VIDEO_CACHE
     cache = display.load_json(cache_file)
-    todo, ready = [], 0
+    todo, ready, old = [], 0, []
     for t in sorted(trips, key=lambda t: t.start, reverse=True):
         if t.hold or not (root / t.folder).is_dir():
             continue
@@ -135,12 +173,26 @@ def run(cfg: dict, base: Path, minutes: float) -> dict:
             c = cache.get(rel, {})
             if c.get("src") == key and (c.get("fail", 0) >= 3 or (dst.exists() and "w" in c)):
                 ready += 1
+                if "w" in c and "hint" not in c:
+                    old.append((rel, dst))
             else:
                 todo.append((p, dst, rel, key))
     res = {"ready": ready, "made": 0, "failed": 0, "left": len(todo), "mb": 0.0}
+    end = time.time() + minutes * 60
+    for rel, dst in old:                # 之前做好、還沒檢查過的
+        if time.time() > end:
+            break
+        try:
+            cache[rel]["hint"] = check(dst, cache[rel]["dur"])
+            res["checked"] = res.get("checked", 0) + 1
+        except Exception as e:
+            log.warning("影片檢查失敗 %s：%s", dst.name, e)
+            cache[rel]["hint"] = ""
+    if old:
+        display.save_json(cache_file, cache)
     if not todo:
         return res
-    ff, end = find_ffmpeg(state), time.time() + minutes * 60
+    ff = find_ffmpeg(state)
     log.info("影片展示版：要做 %d 部", len(todo))
     for i, (p, dst, rel, key) in enumerate(todo, 1):
         if time.time() > end:
@@ -150,6 +202,10 @@ def run(cfg: dict, base: Path, minutes: float) -> dict:
         try:
             m = convert(ff, p, dst, 3 * 3600, state / "hlg709_v1.cube")
             cache[rel] = {"src": key, **m}
+            try:
+                cache[rel]["hint"] = check(dst, m["dur"])
+            except Exception as e:
+                log.warning("影片檢查失敗 %s：%s", dst.name, e)
             res["made"] += 1
             res["mb"] += m["mb"]
         except Exception as e:
@@ -182,7 +238,7 @@ def main(argv=None) -> int:
         return 2
     r = run(cfg, base, a.minutes)
     text = f"影片展示版 {dt.datetime.now():%Y/%m/%d %H:%M}：這次做好 {r['made']} 部（{r['mb']:.0f} MB）、之前做好 {r['ready']} 部、失敗 {r['failed']} 部、還剩 {r['left']} 部\n"
-    if r["made"] or r["failed"]:
+    if r["made"] or r["failed"] or r.get("checked"):
         display.run_display(cfg, base, ps, True, log)     # 清單檔補上影片
     (logs / "影片_最新.txt").write_text(text, encoding="utf-8")
     log.info(text.strip())

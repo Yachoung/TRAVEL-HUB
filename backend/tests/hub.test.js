@@ -171,6 +171,13 @@ test('人物：命名、篩選名單、單張修改；看的人不能改，分�
   A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: ['爸爸', '爸爸', ''] }), { who: ['爸爸'], ask: 0 }); A.deepEqual(who()[1][0], ['爸爸']);
   A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: [] }).who, []); A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: null }).who, ['媽媽']);
   f.call('album.faceName', { folder: 'K', gid: 'g1', name: '' }); A.equal(who()[0][1], 1); A.equal(rows.length, 5);
+  // 收起來：編輯的人看得到標記，其他人完全拿不到；程式建議的可以放回去
+  man.items.push({ id: 'v', kind: 'video', file: 'D1/a.jpg', poster: 'D1/b.jpg', dur: 2, hint: '太短' });
+  const M = (tk) => { const m = f.call('album.manifest', { folder: 'K' }, tk); return [m.items.map((x) => x.id + (x.hide ? '!' : '')).join(), m.videos.map((x) => x.id + (x.hide ? '!' + (x.hint || '') : '')).join()]; };
+  A.deepEqual(M(), ['a,b,c', 'v!太短']); A.deepEqual(M('VW'), ['a,b,c', '']);
+  f.call('album.hide', { folder: 'K', id: 'b', hide: true }); f.call('album.hide', { folder: 'K', id: 'v', hide: false }); A.deepEqual(M(), ['a,b!,c', 'v']); A.deepEqual(M('VW'), ['a,c', 'v']);
+  A.deepEqual(f.call('album.people', { folder: 'K' }).groups.map((x) => x.id), ['g1', 'g2']);
+  f.call('album.hide', { folder: 'K', id: 'b', hide: false }); A.deepEqual(M('VW'), ['a,b,c', 'v']); A.throws(() => f.call('album.hide', { folder: 'K', id: 'b', hide: true }, 'VW'), /權限/); A.throws(() => f.call('album.hide', { folder: 'K', id: 'zz', hide: true }), /找不到/);
   A.throws(() => f.call('album.faceName', { folder: 'K', gid: 'g9', name: 'x' }), /沒有這個人/);
   A.throws(() => f.call('album.faceName', { folder: 'K', gid: 'g1', name: 'x' }, 'VW'), /權限/); A.equal(f.call('album.people', { folder: 'K' }, 'VW').canEdit, false);
 });

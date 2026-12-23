@@ -88,4 +88,11 @@ if __name__=='__main__':
     g.click(f'.av-f [data-g="{k[1]}"]');g.wait_for_timeout(500);assert not g.locator('.av-if').count(),'換張沒停';shot('16_video_tall')
     g.locator('.av-p').nth(int(k[1])).locator('.av-play').tap();g.wait_for_timeout(500);f=g.locator('.av-if').bounding_box();assert f['y']>=60 and f['y']+f['height']<=g.locator('.av-ba').bounding_box()['y']+2,f
     g.click('.av-x');g.wait_for_timeout(300);g.click('#ph_sel');g.click(f'.pw-t[data-i="{k[0]}"]');assert '已選 1 部影片' in g.inner_text('.pw-bar');shot('17_video_sel');g.click('.pw-bar [data-b=ok]');g.wait_for_timeout(200);assert g.locator('#sheet').is_hidden()
+    # 收起來／放回去：程式先收的影片不在牆上，只有可以編輯的人看得到
+    g.click('.sheet-x') if g.locator('#sheet').is_visible() else None;assert not g.errs,g.errs;b.close()
+    MAN['videos']=V+[dict(V[0],id='v2',t='2026-12-05T08:12:00',vid='VID2',dur=2.4,hide=True,hint='太短')];b,g=start(p);shot=lambda k:g.screenshot(path=O+k+'.png');calls=[];g.expose_function('noteHide',lambda x:calls.append(x))
+    g.evaluate("()=>{const f=TH.api;TH.api=async(a,x)=>a==='album.hide'?(await window.noteHide(x),x):f(a,x)}");g.evaluate("TH.go('#/album/K')");g.wait_for_timeout(900);assert g.locator('.pw-t').count()==n+2
+    g.click('.pw-t[data-i="0"]');g.wait_for_timeout(400);shot('18_hide_btn');q=[g.locator(x).bounding_box() for x in ('.av-src','.av-hd','.av-dl')];assert q[1]['x']+q[1]['width']<=q[2]['x']+1 and q[2]['x']+q[2]['width']<=390,q
+    g.click('.av-hd');g.wait_for_timeout(300);assert '放回' in g.inner_text('.av-hd') and calls[-1]['hide'] is True;g.click('.av-hd');g.wait_for_timeout(300);assert calls[-1]['hide'] is False;g.click('.av-hd');g.wait_for_timeout(300);g.click('.av-x');g.wait_for_timeout(500);assert g.locator('.pw-t').count()==n+1
+    g.click('#ph_more');g.wait_for_timeout(300);assert '收起來的（2）' in g.inner_text('#sheet');shot('19_more');g.click('#ph_hid');g.wait_for_timeout(500);assert g.locator('.pw-t').count()==2;shot('20_hidden');g.click('.pw-t:has(u)');g.wait_for_timeout(400);assert '太短' in g.inner_text('.av-ba');shot('21_hidden_view');g.click('.av-hd');g.wait_for_timeout(300);g.click('.av-x');g.wait_for_timeout(400);assert g.locator('.pw-t').count()==1;g.click('#ph_back');g.wait_for_timeout(400);assert g.locator('.pw-t').count()==n+2
     assert not g.errs,g.errs;print('相簿 通過')

@@ -148,6 +148,8 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                 mp4, pst = f"{day_dir.name}/{p.stem}.mp4", f"{day_dir.name}/{p.stem}__poster.jpg"
                 if v.get("src") == f"{name}|{p.stat().st_size}" and "w" in v and (out_trip / mp4).exists():
                     entry.update(file=mp4, w=v["w"], h=v["h"], dur=v["dur"])
+                    if v.get("hint"):
+                        entry["hint"] = v["hint"]       # 太短、很暗、很晃：App 先收起來，使用者可以放回去
                     keep_files.add(out_trip / mp4)
                     if (out_trip / pst).exists():
                         entry["poster"] = pst
@@ -209,6 +211,12 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                     entry["pp"] = who["pp"]
             photos.append(entry)
     photos.sort(key=lambda e: (e["t"] or "", e["src"], e["orig"]))
+    seen = set()
+    for e in photos:                                    # 同一秒開始、一樣長的影片＝同一部有兩份
+        if e["kind"] == "video" and e.get("dur") and e["t"]:
+            if (e["t"], e["dur"]) in seen:
+                e["hint"] = "重複"
+            seen.add((e["t"], e["dur"]))
     removed = 0
     if execute:
         # 清掉沒有對應原檔的舊展示版（被改名、刪除的）

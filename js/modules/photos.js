@@ -124,7 +124,7 @@
       if (a && sel) { const l = by[a.dataset.all], all = l.every((i) => sel.has(i)); l.forEach((i) => (all ? sel.delete(i) : sel.add(i))); return showSel(); }
       if (!t || Date.now() - (P._pinched || 0) < 350) return; const i = +t.dataset.i;
       if (sel) { if (sel.has(i)) sel.delete(i); else sel.add(i); return showSel(); }
-      P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, from: t, onClose(n) { const q = tiles[n], r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
+      P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, album: o.album, from: t, onClose(n, ch) { if (ch && o.onHide) return o.onHide(); const q = tiles[n], r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
     };
     paint(); watch(); tick();
     return {
@@ -139,10 +139,10 @@
     let el = document.getElementById('album-viewer'); if (el) el.remove();
     el = document.createElement('div'); el.id = 'album-viewer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', '看照片'); el.tabIndex = -1;
     el.innerHTML = '<div class="av-s">' + list.map(() => '<div class="av-p"></div>').join('') + '</div><div class="av-top"><button class="av-x" aria-label="關閉">' + TH.icon('x', 24) + '</button><div class="av-t"></div><span class="av-n"></span></div>' +
-      '<div class="av-bot"><div class="av-ba"></div><div class="av-f"></div><div class="av-a"><span class="av-src"></span>' + (o.canDownload ? '<button class="av-dl">' + TH.icon('download', 20) + '下載這張</button>' : '') + '</div></div>';
+      '<div class="av-bot"><div class="av-ba"></div><div class="av-f"></div><div class="av-a"><span class="av-src"></span>' + (o.canEdit && o.album ? '<button class="av-hd"></button>' : '') + (o.canDownload ? '<button class="av-dl">' + TH.icon('download', 20) + '下載這張</button>' : '') + '</div></div>';
     document.body.appendChild(el); document.body.style.overflow = 'hidden';
     const S = el.querySelector('.av-s'), pages = [...S.children], $ = (s) => el.querySelector(s);
-    let z = { s: 1, x: 0, y: 0 }, mode = 0, closed = false;
+    let z = { s: 1, x: 0, y: 0 }, mode = 0, closed = false, moved = false;
     const wrap = () => pages[idx].firstChild;
     function fill(i, big) {
       const p = pages[i]; if (!p || p.firstChild) return;
@@ -171,11 +171,18 @@
     function show() {
       const x = list[idx]; for (let i = idx - 1; i <= idx + 1; i++) fill(i); pages.forEach((p, i) => { if (p.firstChild && Math.abs(i - idx) > 3) p.innerHTML = ''; });
       pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) { b.classList.remove('on'); p.firstChild.classList.remove('cmp'); } });
-      $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; src();
+      $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; src(); hideBtn();
       if (o.canDownload) $('.av-dl').lastChild.textContent = isV(x) ? '下載影片' : '下載這張';
-      $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
+      $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + (x.hint ? '・程式先收起來：' + esc(x.hint) : '') + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
       const a = Math.max(0, idx - 14), f = $('.av-f'); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" src="' + url(q.fid, 160) + '"></button>').join('');
       const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
+    }
+    /* 從相簿收起來／放回去：按了留在這張，可以馬上反悔；關掉後照片牆才更新 */
+    function hideBtn() { const b = $('.av-hd'), x = list[idx]; if (!b) return; b.innerHTML = TH.icon(x.hide ? 'eye' : 'eye-off', 20) + (x.hide ? '放回' : '收起'); b.setAttribute('aria-label', x.hide ? '放回相簿' : '從相簿收起來'); el.classList.toggle('hid', !!x.hide); }
+    async function toggleHide() {
+      const x = list[idx], v = !x.hide, b = $('.av-hd'); b.disabled = true;
+      try { await TH.api('album.hide', { folder: o.album, id: x.id, hide: v }); x.hide = v; delete x.hint; moved = true; TH.toast(v ? '收起來了，檔案沒有刪' : '放回相簿了'); } catch (e) { TH.toast(e.message); }
+      b.disabled = false; if (list[idx] === x) hideBtn();
     }
     /* 誰拍的、照片裡有誰；可以編輯的人點一下改這張的名單 */
     function src() {
@@ -186,7 +193,7 @@
     const go = (i, smooth) => { if (i < 0 || i >= list.length) return; z = { s: 1, x: 0, y: 0 }; setZ(); fill(i); S.scrollTo({ left: i * S.clientWidth, behavior: smooth ? 'smooth' : 'instant' }); if (!smooth) settle(i); };
     const settle = (i) => { if (i === idx && wrap()) return; stopPlay(); if (wrap()) { z = { s: 1, x: 0, y: 0 }; setZ(); } idx = i; show(); };
     S.addEventListener('scroll', () => { if (closed || z.s > 1) return; const i = Math.round(S.scrollLeft / S.clientWidth); if (i !== idx && list[i]) settle(i); }, { passive: true });
-    function close() { if (closed) return; closed = true; removeEventListener('keydown', key, true); removeEventListener('popstate', pop); removeEventListener('resize', rs); el.remove(); document.body.style.overflow = ''; if (o.onClose) o.onClose(idx); }
+    function close() { if (closed) return; closed = true; removeEventListener('keydown', key, true); removeEventListener('popstate', pop); removeEventListener('resize', rs); el.remove(); document.body.style.overflow = ''; if (o.onClose) o.onClose(idx, moved); }
     /* 手機的「上一頁」手勢＝關掉大圖，不離開相簿 */
     const pop = () => close(), quit = () => { if (history.state && history.state.av) history.back(); else close(); };
     history.pushState({ av: 1 }, ''); addEventListener('popstate', pop);
@@ -213,7 +220,7 @@
     S.addEventListener('touchcancel', () => { g0 = null; el.style.setProperty('--o', 1); setZ(true); });
     S.addEventListener('click', (e) => tapped(e.clientX, e.clientY, e.target)); el.addEventListener('gesturestart', (e) => e.preventDefault());
     S.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoomAt(Math.max(1, Math.min(6, z.s * Math.exp(-e.deltaY / 200))), e.clientX, e.clientY, z); setZ(); }, { passive: false });
-    $('.av-x').onclick = quit; if (o.canDownload) $('.av-dl').onclick = () => { const x = list[idx]; if (isV(x)) open('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.vid), '_blank', 'noopener'); else P.download([x]); };
+    $('.av-x').onclick = quit; if ($('.av-hd')) $('.av-hd').onclick = toggleHide; if (o.canDownload) $('.av-dl').onclick = () => { const x = list[idx]; if (isV(x)) open('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.vid), '_blank', 'noopener'); else P.download([x]); };
     $('.av-ba').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setMode(+b.dataset.v); };
     $('.av-f').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) go(+b.dataset.g); };
     fill(idx); S.scrollLeft = idx * S.clientWidth; show(); el.focus({ preventScroll: true });

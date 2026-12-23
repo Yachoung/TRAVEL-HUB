@@ -192,18 +192,21 @@ var HUB_EXPORT = (function () {
   function albumOut_(m, withGps, canShare) {
     if (!m) throw new Error('這趟旅程的照片還在整理或上傳中');
     var fm = withGps && m.items.some(function (x) { return x.nf != null; }) ? faceMap_() : null;   // 人物只給成員，分享網址沒有
-    var items = m.items.filter(function (x) { return x.kind === 'photo' && x.fid; }).map(function (x) {
+    /* 收起來的：使用者按的優先，其次是程式建議（太短、重複…的影片）。只有可以編輯的成員拿得到（標 hide），其他人和分享網址完全看不到 */
+    var hm = hideMap_(m.trip.folder), hid = function (x) { var v = hm[x.id]; return v ? v === 'hide' : !!x.hint; }, see = function (x) { return canShare || !hid(x); };
+    var mark = function (o, x) { if (hid(x)) { o.hide = true; if (x.hint && hm[x.id] !== 'hide') o.hint = x.hint; } return o; };
+    var items = m.items.filter(function (x) { return x.kind === 'photo' && x.fid && see(x); }).map(function (x) {
       var o = { id: x.id, day: x.day, t: x.t, src: x.src, fid: x.fid, w: x.w, h: x.h, edited: !!x.edited };
       if (withGps && x.gps) o.gps = x.gps;
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
       if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x); o.nf = x.nf; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
-      return o;
+      return mark(o, x);
     });
     // 影片分開給：舊版 App 只認得 items，不會把影片當照片畫壞。封面和影片都傳好才給
-    var videos = m.items.filter(function (x) { return x.kind === 'video' && x.fid && x.pfid; }).map(function (x) {
+    var videos = m.items.filter(function (x) { return x.kind === 'video' && x.fid && x.pfid && see(x); }).map(function (x) {
       var o = { id: x.id, kind: 'video', day: x.day, t: x.t, src: x.src, fid: x.pfid, vid: x.fid, dur: x.dur, w: x.w, h: x.h };
       if (withGps && x.gps) o.gps = x.gps;
-      return o;
+      return mark(o, x);
     });
     return { trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, canDownload: withGps, canShare: !!canShare,
              pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length,
@@ -219,6 +222,12 @@ var HUB_EXPORT = (function () {
   function faceMap_() {
     var sh = sheet_('faces'), n = sh ? sh.getLastRow() : 0, o = {};
     if (n >= 2) sh.getRange(2, 1, n - 1, 2).getValues().forEach(function (r) { if (r[1] !== '') o[r[0]] = String(r[1]); });
+    return o;
+  }
+  /** 收起來的照片、影片：key h:資料夾|編號 → hide／keep（跟人物放同一張工作表） */
+  function hideMap_(folder) {
+    var sh = sheet_('faces'), n = sh ? sh.getLastRow() : 0, o = {}, pre = 'h:' + folder + '|';
+    if (n >= 2) sh.getRange(2, 1, n - 1, 2).getValues().forEach(function (r) { if (r[1] && String(r[0]).indexOf(pre) === 0) o[String(r[0]).slice(pre.length)] = r[1]; });
     return o;
   }
   function faceSet_(key, value, who) {
@@ -1392,8 +1401,8 @@ var HUB_EXPORT = (function () {
     'album.people': function (a, who) {
       var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
-      var m = albumManifest_(t.folder), pj = readJsonFile_(displayFolder_(), 'people.json') || { groups: [] }, fm = faceMap_(), by = {}, n = {};
-      (m ? m.items : []).forEach(function (x) { if (x.kind !== 'photo' || !x.fid) return; by[x.id] = x; (x.pp || []).forEach(function (g) { n[g] = (n[g] || 0) + 1; }); });
+      var m = albumManifest_(t.folder), hm = hideMap_(t.folder), pj = readJsonFile_(displayFolder_(), 'people.json') || { groups: [] }, fm = faceMap_(), by = {}, n = {};
+      (m ? m.items : []).forEach(function (x) { if (x.kind !== 'photo' || !x.fid || hm[x.id] === 'hide') return; by[x.id] = x; (x.pp || []).forEach(function (g) { n[g] = (n[g] || 0) + 1; }); });
       return { canEdit: who.role !== 'viewer', groups: pj.groups.filter(function (g) { return n[g.id]; }).map(function (g) {
         return { id: g.id, n: n[g.id], name: fm[g.id] || '', faces: g.samples.filter(function (s) { return s.folder === t.folder && by[s.id]; })
           .map(function (s) { var x = by[s.id]; return { fid: x.fid, w: x.w, h: x.h, box: s.box }; }) };
@@ -1407,6 +1416,14 @@ var HUB_EXPORT = (function () {
       var v = a.name === '×' ? '×' : faceName_(a.name);
       faceSet_(g, v, who);
       return { gid: g, name: v };
+    },
+    /** 從相簿收起來／放回去（照片、影片都可以；檔案不刪） */
+    'album.hide': function (a, who) {
+      need_(who, 'editor');
+      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumManifest_(t.folder) : null, id = String(a.id || '');
+      if (!m || !m.items.some(function (q) { return q.id === id; })) throw new Error('找不到這張照片');
+      faceSet_('h:' + t.folder + '|' + id, a.hide ? 'hide' : 'keep', who);
+      return { id: id, hide: !!a.hide };
     },
     /** 只改一張照片的名單（認錯的時候）。names：陣列；null＝改回自動 */
     'album.faceFix': function (a, who) {
