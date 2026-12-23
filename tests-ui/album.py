@@ -48,7 +48,7 @@ if __name__=='__main__':
     g.wait_for_timeout(600);shot('5_tiny')
     for _ in '12': g.click('[data-z="-1"]');g.wait_for_timeout(200)
     assert cols()=='3'
-    g.click('.ph-days [data-day="2026-12-07"]');g.wait_for_timeout(500);assert '12/07' in g.inner_text('.ph-ds .cur'),g.inner_text('.ph-ds .cur');shot('6_day3')
+    g.click('.ph-days [data-day="2026-12-07"]');g.wait_for_timeout(500);assert '12/07' in g.inner_text('.ph-ds .cur'),g.inner_text('.ph-ds .cur');assert not g.locator('.pw-lab.on').count(),'標籤蓋到標題';shot('6_day3')
     # 看大圖
     i=IT.index(next(x for x in IT if x['day']=='2026-12-07' and x['edited']));g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(600);assert open_()==1;shot('7_view')
     n0=g.inner_text('.av-n');g.click('.av-ba [data-v="1"]');g.wait_for_timeout(400);assert g.locator('.av-b.on.ok').count()==1;shot('8_before');g.click('.av-ba [data-v="0"]');assert g.locator('.av-b.on').count()==0
@@ -66,4 +66,7 @@ if __name__=='__main__':
     assert '已選 3 張' in g.inner_text('.pw-bar');shot('10_select')
     g.unroute('**/lh3.googleusercontent.com/**');hold=[];g.route('**/lh3.googleusercontent.com/**',lambda r:hold.append(r));g.click('.pw-bar [data-b=ok]');g.wait_for_timeout(300);assert '準備中 1／3' in g.inner_text('#dl_t');shot('11_download');g.click('#dl_no');[r.abort() for r in hold];g.wait_for_timeout(200);assert g.locator('#sheet').is_hidden();assert g.locator('.pw-bar').is_hidden()
     g.click('#ph_more');g.wait_for_timeout(300);shot('12_more');g.click('[data-who="iPhone"]');g.wait_for_timeout(400);g.unroute('**/lh3.googleusercontent.com/**');assert g.locator('.pw-t').count()==sum(x['src']=='iPhone' for x in IT)
+    # 分享網址：沒有選取、下載、修圖前
+    M=dict(MAN,canDownload=False,exp=1900000000000,items=[{k:v for k,v in x.items() if k!='bfid'} for x in IT]);g.route('**/lh3.googleusercontent.com/**',lambda r:r.fulfill(body=PIC[0],content_type='image/svg+xml'))
+    g.evaluate("M=>{window.fetch=async()=>({json:async()=>({ok:true,data:M})});TH.go('#/s/x')}",M);g.wait_for_timeout(700);assert g.locator('#ph_sel').count()==0;g.click('.pw-t[data-i="0"]');g.wait_for_timeout(400);assert g.locator('.av-dl,.av-ba button').count()==0;assert '還沒上傳' not in g.inner_text('#album-viewer');g.click('.av-x')
     assert not g.errs,g.errs;print('相簿 通過')

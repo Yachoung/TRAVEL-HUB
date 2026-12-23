@@ -58,7 +58,7 @@
       by[d.date].map((i) => { const x = o.items[i]; return '<button class="pw-t" data-i="' + i + '" style="--r:' + (x.w && x.h ? x.w + '/' + x.h : '1') + '" aria-label="' + esc(when(x)) + '"><img alt="" decoding="async">' + (x._seg ? '<em>' + esc(x._seg) + '</em>' : '') + '<i class="pw-c"></i></button>'; }).join('')).join('') + '</div>' +
       '<div class="pw-z" role="group" aria-label="照片大小"><button data-z="1" aria-label="縮小，一次看更多">' + TH.icon('minus', 20) + '</button><button data-z="-1" aria-label="放大">' + TH.icon('plus', 20) + '</button></div>' +
       '<div class="pw-bar" hidden><button class="btn small sec" data-b="no">取消</button><b></b><button class="btn small" data-b="ok">下載</button></div>';
-    const g = box.querySelector('.pw-g'), tiles = [...box.querySelectorAll('.pw-t')], lab = box.querySelector('.pw-lab'), bar = box.querySelector('.pw-bar');
+    const g = box.querySelector('.pw-g'), tiles = [...box.querySelectorAll('.pw-t')], heads = [...box.querySelectorAll('.pw-d')], lab = box.querySelector('.pw-lab'), bar = box.querySelector('.pw-bar');
     /* 只載入看得到附近的；放大時先留著舊圖，新圖好了才換 */
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (!e.isIntersecting) return; const im = e.target.firstChild, w = SIZE[cols]; if (+im.dataset.w >= w) return;
@@ -87,7 +87,7 @@
       const y = topY() + 24; let lo = 0, hi = tiles.length - 1;
       while (lo < hi) { const m = (lo + hi) >> 1; if (tiles[m].getBoundingClientRect().bottom < y) lo = m + 1; else hi = m; }
       const x = o.items[lo]; if (!x) return;
-      const inside = g.getBoundingClientRect().top < topY() - 30;
+      const ty = topY(), inside = g.getBoundingClientRect().top < ty - 30 && !heads.some((h) => { const r = h.getBoundingClientRect(); return r.top < ty + 46 && r.bottom > ty; });
       lab.classList.toggle('on', inside); lab.firstChild.textContent = when(x) + (x._place ? '　' + x._place : '');
       if (x.day !== curDay) { curDay = x.day; if (o.onDay) o.onDay(curDay); }
     }
