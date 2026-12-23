@@ -27,8 +27,8 @@ docker ps --format '{{.Names}}' | grep -qx trip-scan && { echo "上一次還在�
 MORE=(); ROOTS=(/me)
 if [ -d "$VOL/photo/PhotoLibrary" ]; then MORE=(-v "$VOL/photo/PhotoLibrary":/shared:ro); ROOTS+=(/shared); fi
 echo "正在讀，還沒跑完。進度看 scan_log.txt" > "旅程清單.txt"
-docker run --rm --name trip-scan --network none --memory 1g --cpus 1.5 -e TZ=Asia/Taipei \
+docker run --rm --name trip-scan --network none --memory 1g -e TZ=Asia/Taipei \
   -v "$OUT":/scan -v "$VOL/homes/$U/Photos":/me:ro "${MORE[@]}" \
-  photo-sorter:1 python /scan/trip_scan.py "${ROOTS[@]}" --home "$HOME_COUNTY" --out /scan \
+  photo-sorter:1 nice -n 10 python /scan/trip_scan.py "${ROOTS[@]}" --home "$HOME_COUNTY" --out /scan \
   || { echo "掃描中斷。已讀的有記住，再按一次執行會接著跑。scan_log.txt 傳給 Claude" > "旅程清單.txt"; exit 1; }
 echo "結束 $(date '+%F %T')"
