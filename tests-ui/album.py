@@ -51,7 +51,7 @@ if __name__=='__main__':
     g.click('.ph-days [data-day="2026-12-07"]');g.wait_for_timeout(500);assert '12/07' in g.inner_text('.ph-ds .cur'),g.inner_text('.ph-ds .cur');assert not g.locator('.pw-lab.on').count(),'標籤蓋到標題';shot('6_day3')
     # 看大圖
     i=IT.index(next(x for x in IT if x['day']=='2026-12-07' and x['edited']));g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(600);assert open_()==1;shot('7_view')
-    n0=g.inner_text('.av-n');g.click('.av-ba [data-v="1"]');g.wait_for_timeout(400);assert g.locator('.av-b.on.ok').count()==1;shot('8_before');g.click('.av-ba [data-v="0"]');assert g.locator('.av-b.on').count()==0
+    n0=g.inner_text('.av-n');g.add_style_tag(content='.av-w .av-b{object-fit:cover!important}');g.click('.av-ba [data-v="1"]');g.wait_for_timeout(400);assert g.locator('.av-b.on.ok').count()==1;shot('8_before');g.click('.av-ba [data-v="0"]');assert g.locator('.av-b.on').count()==0
     drag(330,400,40,400);g.wait_for_timeout(500);assert g.inner_text('.av-n')!=n0,'左右滑沒換張'
     pinch(40,110);t=g.evaluate("document.querySelectorAll('.av-w')[0]&&[...document.querySelectorAll('.av-w')].map(e=>e.style.transform).join('')");assert 'scale(2' in t,t;n1=g.inner_text('.av-n');drag(300,400,120,380);assert g.inner_text('.av-n')==n1,'放大時拖曳不該換張'
     pinch(120,30);assert not g.evaluate("[...document.querySelectorAll('.av-w')].map(e=>e.style.transform).join('')")
