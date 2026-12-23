@@ -230,3 +230,8 @@ python3 tests/make_sandbox.py <照片資料夾> <沙盒>     # 建一個模擬 N
 ```
 
 v1 已用京阪紅葉旅的真實照片（iPhone 16 Pro Max ×3、X-T5 ×3，含一張 EXIF 被清掉的）加上 HEIC、MOV、重複檔、旅程外照片測試過。v2 用勝尾寺的 X-T5 連拍（IMG_5565–5568）和模糊版本測過連拍篩選；人臉偵測結果跟 insightface 官方程式一致。
+
+## 從手機備份找旅程（scan.sh，只讀）
+- `scan.sh NAS帳號 住家縣市英文`：讀指定帳號的 Synology Photos 個人空間和共用區 PhotoLibrary，找出外出旅遊的日期。照片資料夾掛成唯讀、容器不連網路，不影響每晚的整理。
+- 結果在 `scan/`：`旅程清單.txt`、`旅程明細.txt`、`歐洲照片檢查.txt`（diag.sh）、`scan_log.txt`（進度）。中斷後再執行會接著跑。
+- 測試：`python3 tests/test_trip_scan.py`。地名資料 `places.json.gz`：GeoNames（CC BY 4.0）、taiwan-atlas（MIT）。
