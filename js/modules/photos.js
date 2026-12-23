@@ -187,7 +187,9 @@
     /* 誰拍的、照片裡有誰；可以編輯的人點一下改這張的名單 */
     function src() {
       const x = list[idx], w = x.who || [], ed = o.folder && o.canEdit && !isV(x) && x.nf != null;
-      $('.av-src').innerHTML = esc(x.src) + ' 拍的' + (ed ? '<button class="av-who">' + TH.icon('user', 16) + '<span>' + esc(w.length ? w.join('、') : '加人物') + '</span></button>' : w.length ? '<span class="av-who">' + TH.icon('user', 16) + '<span>' + esc(w.join('、')) + '</span></span>' : '');
+      const short = ed || w.length;   // 有人物名字時，其他字縮短，名字才放得下
+      if (o.canDownload) $('.av-dl').lastChild.textContent = short ? '下載' : isV(x) ? '下載影片' : '下載這張';
+      $('.av-src').innerHTML = '<span class="av-by">' + esc(x.src) + (short ? '' : ' 拍的') + '</span>' + (ed ? '<button class="av-who">' + TH.icon('user', 16) + '<span>' + esc(w.length ? w.join('、') : '加人物') + '</span></button>' : w.length ? '<span class="av-who">' + TH.icon('user', 16) + '<span>' + esc(w.join('、')) + '</span></span>' : '');
       const b = $('button.av-who'); if (b) b.onclick = () => TH.faces.fix(o.folder, x, () => { if (list[idx] === x) src(); });
     }
     const go = (i, smooth) => { if (i < 0 || i >= list.length) return; z = { s: 1, x: 0, y: 0 }; setZ(); fill(i); S.scrollTo({ left: i * S.clientWidth, behavior: smooth ? 'smooth' : 'instant' }); if (!smooth) settle(i); };
