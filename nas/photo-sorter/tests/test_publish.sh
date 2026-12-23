@@ -6,7 +6,7 @@ mkdir "$T/bin" "$T/nas"
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
 [ "$1" = image ] && exit 0
-[[ "$*" == *display_video.py* || "$*" == *phone_import.py* ]] && exit 0
+[[ "$*" == *display_video.py* || "$*" == *phone_import.py* || "$*" == *people.py* ]] && exit 0
 echo "$*" >> calls.txt
 [[ "$*" == *display_work:/app/display* ]] && source ./act.sh
 exit ${CODE:-0}

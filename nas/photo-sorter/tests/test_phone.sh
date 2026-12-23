@@ -16,6 +16,7 @@ echo "$*" >> "$T/calls"
 case "$*" in
   *phone_import.py*) [[ "$*" == *"/Photos:/me:ro"* && "$*" == *"/photo:/photo:ro"* && "$*" == *"--network none"* ]] || exit 9
      exec python3 "$A/phone_import.py" --me "$SORTER_VOL/homes/alice/Photos" --photo "$SORTER_VOL/photo" --out "$A/scan" --home "${@: -1}" --min-age 0 ;;
+  *people.py*) exit 0 ;;
   *display_video.py*) exec python3 "$A/display_video.py" --config "$A/config.json" ;;
   *) exec python3 "$A/photo_sorter.py" --config "$A/config.json" --no-cull --no-enhance --execute ;;
 esac

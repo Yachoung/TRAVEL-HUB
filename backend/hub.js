@@ -191,10 +191,12 @@ var HUB_EXPORT = (function () {
   /** 給前端的清單：還沒上傳到 Drive 的（沒有 fid）先不給；分享網址不給位置 */
   function albumOut_(m, withGps, canShare) {
     if (!m) throw new Error('這趟旅程的照片還在整理或上傳中');
+    var fm = withGps && m.items.some(function (x) { return x.nf != null; }) ? faceMap_() : null;   // 人物只給成員，分享網址沒有
     var items = m.items.filter(function (x) { return x.kind === 'photo' && x.fid; }).map(function (x) {
       var o = { id: x.id, day: x.day, t: x.t, src: x.src, fid: x.fid, w: x.w, h: x.h, edited: !!x.edited };
       if (withGps && x.gps) o.gps = x.gps;
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
+      if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x); o.nf = x.nf; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
       return o;
     });
     // 影片分開給：舊版 App 只認得 items，不會把影片當照片畫壞。封面和影片都傳好才給
@@ -206,6 +208,36 @@ var HUB_EXPORT = (function () {
     return { trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, canDownload: withGps, canShare: !!canShare,
              pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length,
              pendingVideos: m.items.filter(function (x) { return x.kind === 'video' && !(x.fid && x.pfid); }).length };
+  }
+  /* ---------- 人物：NAS 只知道「第幾組臉」，名字存在這裡的 faces 工作表 ----------
+   * key：g12 → 名字（'×'＝不用顯示）；p:資料夾|照片編號 → 改過的名單（JSON） */
+  function faceSheet_() {
+    var sh = sheet_('faces');
+    if (!sh) { sh = ss_().insertSheet('faces'); sh.appendRow(['key', 'value', 'by', 'time']); }
+    return sh;
+  }
+  function faceMap_() {
+    var sh = sheet_('faces'), n = sh ? sh.getLastRow() : 0, o = {};
+    if (n >= 2) sh.getRange(2, 1, n - 1, 2).getValues().forEach(function (r) { if (r[1] !== '') o[r[0]] = String(r[1]); });
+    return o;
+  }
+  function faceSet_(key, value, who) {
+    var lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try {
+      var sh = faceSheet_(), n = sh.getLastRow(), keys = n >= 2 ? sh.getRange(2, 1, n - 1, 1).getValues() : [], row = 0;
+      for (var i = 0; i < keys.length; i++) if (keys[i][0] === key) row = i + 2;
+      if (row) sh.getRange(row, 2, 1, 3).setValues([[value, who.member || 'owner', Date.now()]]);
+      else sh.appendRow([key, value, who.member || 'owner', Date.now()]);
+    } finally { lock.releaseLock(); }
+  }
+  function faceName_(s) { return String(s || '').replace(/^[=+\-@'\s]+/, '').trim().slice(0, 20); }   // 開頭的 = 會被試算表當公式
+  /** 一張照片裡有誰：改過的名單優先；沒命名的組只回數量 */
+  function faceWho_(fm, folder, x) {
+    var fix = fm['p:' + folder + '|' + x.id];
+    if (fix) { try { return { who: JSON.parse(fix), ask: 0 }; } catch (e) {} }
+    var who = [], ask = 0;
+    (x.pp || []).forEach(function (g) { var v = fm[g]; if (!v) ask++; else if (v !== '×' && who.indexOf(v) < 0) who.push(v); });
+    return { who: who, ask: ask };
   }
   function shareSheet_() {
     var sh = sheet_('shares');
@@ -608,7 +640,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 37 }; },
+    'ping': function () { return { pong: true, version: 38 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1355,6 +1387,37 @@ var HUB_EXPORT = (function () {
       var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
       return albumOut_(albumManifest_(t.folder), true, who.role !== 'viewer');
+    },
+    /** 這趟出現過的臉（分組），給命名和篩選的大頭照用。張數只算這趟的。 */
+    'album.people': function (a, who) {
+      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
+      if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
+      var m = albumManifest_(t.folder), pj = readJsonFile_(displayFolder_(), 'people.json') || { groups: [] }, fm = faceMap_(), by = {}, n = {};
+      (m ? m.items : []).forEach(function (x) { if (x.kind !== 'photo' || !x.fid) return; by[x.id] = x; (x.pp || []).forEach(function (g) { n[g] = (n[g] || 0) + 1; }); });
+      return { canEdit: who.role !== 'viewer', groups: pj.groups.filter(function (g) { return n[g.id]; }).map(function (g) {
+        return { id: g.id, n: n[g.id], name: fm[g.id] || '', faces: g.samples.filter(function (s) { return s.folder === t.folder && by[s.id]; })
+          .map(function (s) { var x = by[s.id]; return { fid: x.fid, w: x.w, h: x.h, box: s.box }; }) };
+      }).filter(function (g) { return g.faces.length; }).sort(function (x, y) { return y.n - x.n; }) };
+    },
+    /** 這組臉是誰。name：名字、'×'＝不用顯示、空白＝取消命名。同樣的名字＝同一個人 */
+    'album.faceName': function (a, who) {
+      need_(who, 'editor');
+      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumManifest_(t.folder) : null, g = String(a.gid || '');
+      if (!m || !m.items.some(function (x) { return (x.pp || []).indexOf(g) >= 0; })) throw new Error('這趟相簿裡沒有這個人');
+      var v = a.name === '×' ? '×' : faceName_(a.name);
+      faceSet_(g, v, who);
+      return { gid: g, name: v };
+    },
+    /** 只改一張照片的名單（認錯的時候）。names：陣列；null＝改回自動 */
+    'album.faceFix': function (a, who) {
+      need_(who, 'editor');
+      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumManifest_(t.folder) : null, id = String(a.id || '');
+      var x = m && m.items.filter(function (q) { return q.id === id; })[0];
+      if (!x) throw new Error('找不到這張照片');
+      var key = 'p:' + t.folder + '|' + id, v = '';
+      if (Array.isArray(a.names)) v = JSON.stringify(a.names.map(faceName_).filter(function (q, i, l) { return q && l.indexOf(q) === i; }).slice(0, 30));
+      faceSet_(key, v, who);
+      var fm = faceMap_(); return faceWho_(fm, t.folder, x);
     },
     /** 照片分段的地名：對不到行程景點時，用拍照位置找最近的景點名稱（Google 附近搜尋，依距離，200 公尺內）。
      *  只快取 6 小時（Google 規定地點資料不能長期存）；每次最多 20 段。 */

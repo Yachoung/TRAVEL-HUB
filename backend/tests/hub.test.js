@@ -151,3 +151,26 @@ test('相簿：修圖前的版本給成員，分享網址拿不到；還在上�
   let r = run(['a.jpg', 'a__before.jpg', 'b.jpg']); A.deepEqual(r.m.items.map((x) => [x.fid, x.bfid]), [['ID_a.jpg', 'ID_a__before.jpg'], ['ID_b.jpg', undefined]]); A.equal(r.ttl.pop(), 21600);
   r = run(['a.jpg', 'b.jpg']); A.equal(r.m.items[0].bfid, undefined); A.equal(r.m.pending, 0); A.equal(r.ttl.pop(), 600);
 });
+
+test('人物：命名、篩選名單、單張修改；看的人不能改，分享網址拿不到', () => {
+  const it = (l) => { let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; };
+  const file = (n, body) => ({ getName: () => n, getId: () => 'ID_' + n, getLastUpdated: () => new Date(1), getBlob: () => ({ getDataAsString: () => JSON.stringify(body) }) });
+  const dir = (n, files, dirs) => ({ getName: () => n, getId: () => 'D' + n, setSharing() {}, getFiles: () => it(files), getFolders: () => it(dirs || []), getFilesByName: (x) => it(files.filter((f) => f.getName() === x)), getFoldersByName: (x) => it((dirs || []).filter((d) => d.getName() === x)) });
+  const man = { trip: { folder: 'K' }, days: [], items: [{ id: 'a', kind: 'photo', file: 'D1/a.jpg', nf: 2, pp: ['g1', 'g2'] }, { id: 'b', kind: 'photo', file: 'D1/b.jpg', nf: 1, pp: ['g3'] }, { id: 'c', kind: 'photo', file: 'D1/c.jpg', nf: 0 }] };
+  const ppl = { groups: [{ id: 'g1', n: 9, samples: [{ folder: 'K', id: 'a', box: [0, 0, .1, .1] }, { folder: '別趟', id: 'z', box: [0, 0, .1, .1] }] }, { id: 'g2', n: 9, samples: [{ folder: 'K', id: 'a', box: [.5, 0, .1, .1] }] }, { id: 'g3', n: 9, samples: [{ folder: 'K', id: 'b', box: [0, 0, .1, .1] }] }, { id: 'g9', n: 9, samples: [{ folder: '別趟', id: 'z', box: [0, 0, .1, .1] }] }] };
+  const root = dir('展示區', [file('index.json', { trips: [{ trip: 't', name: '測試', folder: 'K' }] }), file('people.json', ppl)], [dir('K', [file('manifest.json', man)], [dir('D1', ['a.jpg', 'b.jpg', 'c.jpg'].map((n) => file(n)))])]);
+  const f = fake({ drive: { Access: {}, Permission: {}, getFolderById: () => root, getFoldersByName: () => it([root]) } });
+  const rows = [['key', 'value', 'by', 'time']]; f.sheets.shares = { rows: [] };
+  f.sheets.faces = { rows, getLastRow: () => rows.length, appendRow: (x) => rows.push(x), getRange: (r, c, n) => ({ getValues: () => rows.slice(r - 1, r - 1 + n).map((x) => x.slice(c - 1)), setValues: (v) => { rows[r - 1].splice(c - 1, v[0].length, ...v[0]); } }) };
+  f.sheets.tokens.rows.push(['VW', 'per_x', 'viewer', '', '']);
+  const who = () => f.call('album.manifest', { folder: 'K' }).items.map((x) => [x.who, x.ask]);
+  A.deepEqual(who(), [[undefined, 2], [undefined, 1], [undefined, undefined]]); A.equal(f.call('album.manifest', { folder: 'K' }).items[2].nf, 0);
+  const g = f.call('album.people', { folder: 'K' }); A.deepEqual(g.groups.map((x) => [x.id, x.n, x.faces.length, x.name]), [['g1', 1, 1, ''], ['g2', 1, 1, ''], ['g3', 1, 1, '']]);   // 別趟的不給
+  f.call('album.faceName', { folder: 'K', gid: 'g1', name: '媽媽' }); f.call('album.faceName', { folder: 'K', gid: 'g2', name: '×' }); f.call('album.faceName', { folder: 'K', gid: 'g3', name: '=媽媽' });
+  A.deepEqual(who(), [[['媽媽'], undefined], [['媽媽'], undefined], [undefined, undefined]]);
+  A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: ['爸爸', '爸爸', ''] }), { who: ['爸爸'], ask: 0 }); A.deepEqual(who()[1][0], ['爸爸']);
+  A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: [] }).who, []); A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: null }).who, ['媽媽']);
+  f.call('album.faceName', { folder: 'K', gid: 'g1', name: '' }); A.equal(who()[0][1], 1); A.equal(rows.length, 5);
+  A.throws(() => f.call('album.faceName', { folder: 'K', gid: 'g9', name: 'x' }), /沒有這個人/);
+  A.throws(() => f.call('album.faceName', { folder: 'K', gid: 'g1', name: 'x' }, 'VW'), /權限/); A.equal(f.call('album.people', { folder: 'K' }, 'VW').canEdit, false);
+});

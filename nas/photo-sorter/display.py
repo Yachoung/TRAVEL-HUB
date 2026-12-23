@@ -123,6 +123,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
     except Exception:
         meta_cache = {}
     videos = load_json((state_dir or display_root) / VIDEO_CACHE)
+    people = load_json((state_dir or display_root) / "people_out.json")      # people.py：每張有幾張臉、哪些組
     photos, keep_files = [], set()
     made = skipped = errors = befores = 0
     days = []
@@ -201,6 +202,11 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                     entry["before"] = brel
             if gps:
                 entry["gps"] = gps
+            who = people.get(f"{trip.folder}|{entry['id']}")
+            if who:
+                entry["nf"] = who["nf"]
+                if who.get("pp"):
+                    entry["pp"] = who["pp"]
             photos.append(entry)
     photos.sort(key=lambda e: (e["t"] or "", e["src"], e["orig"]))
     removed = 0

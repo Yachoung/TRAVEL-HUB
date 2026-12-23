@@ -6,7 +6,7 @@ mkdir "$T/bin" "$T/web" "$T/nas"
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
 [ "$1" = image ] && exit 0
-[[ "$*" == *display_video.py* || "$*" == *phone_import.py* ]] && exit 0
+[[ "$*" == *display_video.py* || "$*" == *phone_import.py* || "$*" == *people.py* ]] && exit 0
 if [[ "$*" == *":/new:ro"* ]]; then
   d=${4%:/new:ro}; exec python3 -c "$(printf '%s' "${@: -1}" | sed "s#/new#$d#g")"
 fi

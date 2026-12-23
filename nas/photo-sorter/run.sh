@@ -14,7 +14,7 @@ if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   exec bash ./run.sh "$@"
 fi
 # 舊版 update.sh 的清單沒有新加的檔案：剛升級的那一次再抓一遍
-[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
+[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1
@@ -75,6 +75,11 @@ publish() {
 publish
 # 照片先上傳，影片再慢慢轉（每晚最多 4 小時，沒做完隔天接著做）
 if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
+  # 人物：認出每張有誰（每晚最多 90 分鐘，只看展示版）
+  docker run --rm --name photo-sorter-people --memory 1536m -e TZ=Asia/Taipei \
+    -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
+    photo-sorter:1 nice -n 10 python /app/people.py --config /app/config.json
+  publish
   docker run --rm --name photo-sorter-video --memory 1536m -e TZ=Asia/Taipei \
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
     photo-sorter:1 nice -n 10 python /app/display_video.py --config /app/config.json

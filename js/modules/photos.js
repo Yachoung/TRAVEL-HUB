@@ -124,7 +124,7 @@
       if (a && sel) { const l = by[a.dataset.all], all = l.every((i) => sel.has(i)); l.forEach((i) => (all ? sel.delete(i) : sel.add(i))); return showSel(); }
       if (!t || Date.now() - (P._pinched || 0) < 350) return; const i = +t.dataset.i;
       if (sel) { if (sel.has(i)) sel.delete(i); else sel.add(i); return showSel(); }
-      P.view(o.items, i, { canDownload: o.canDownload, from: t, onClose(n) { const q = tiles[n], r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
+      P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, from: t, onClose(n) { const q = tiles[n], r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
     };
     paint(); watch(); tick();
     return {
@@ -171,11 +171,17 @@
     function show() {
       const x = list[idx]; for (let i = idx - 1; i <= idx + 1; i++) fill(i); pages.forEach((p, i) => { if (p.firstChild && Math.abs(i - idx) > 3) p.innerHTML = ''; });
       pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) { b.classList.remove('on'); p.firstChild.classList.remove('cmp'); } });
-      $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; $('.av-src').textContent = x.src + ' 拍的';
+      $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; src();
       if (o.canDownload) $('.av-dl').lastChild.textContent = isV(x) ? '下載影片' : '下載這張';
       $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
       const a = Math.max(0, idx - 14), f = $('.av-f'); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" src="' + url(q.fid, 160) + '"></button>').join('');
       const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
+    }
+    /* 誰拍的、照片裡有誰；可以編輯的人點一下改這張的名單 */
+    function src() {
+      const x = list[idx], w = x.who || [], ed = o.folder && o.canEdit && !isV(x) && x.nf != null;
+      $('.av-src').innerHTML = esc(x.src) + ' 拍的' + (ed ? '<button class="av-who">' + TH.icon('user', 16) + '<span>' + esc(w.length ? w.join('、') : '加人物') + '</span></button>' : w.length ? '<span class="av-who">' + TH.icon('user', 16) + '<span>' + esc(w.join('、')) + '</span></span>' : '');
+      const b = $('button.av-who'); if (b) b.onclick = () => TH.faces.fix(o.folder, x, () => { if (list[idx] === x) src(); });
     }
     const go = (i, smooth) => { if (i < 0 || i >= list.length) return; z = { s: 1, x: 0, y: 0 }; setZ(); fill(i); S.scrollTo({ left: i * S.clientWidth, behavior: smooth ? 'smooth' : 'instant' }); if (!smooth) settle(i); };
     const settle = (i) => { if (i === idx && wrap()) return; stopPlay(); if (wrap()) { z = { s: 1, x: 0, y: 0 }; setZ(); } idx = i; show(); };
