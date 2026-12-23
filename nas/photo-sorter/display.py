@@ -21,7 +21,8 @@ import os
 import re
 from pathlib import Path
 
-DEFAULTS = {"enabled": True, "long_side": 2560, "quality": 88, "trip_ids": []}   # trip_ids 空＝全部旅程
+DEFAULTS = {"enabled": True, "long_side": 2560, "quality": 88, "trip_ids": [],
+            "before": True, "before_side": 1600, "before_quality": 82}   # trip_ids 空＝全部旅程
 IMG_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png"}
 VID_EXT = {".mov", ".mp4", ".m4v"}
 DAY_DATE_RE = re.compile(r"^Day\d+\s+(\d{1,2})-(\d{1,2})")
@@ -101,7 +102,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
     except Exception:
         meta_cache = {}
     photos, keep_files = [], set()
-    made = skipped = errors = 0
+    made = skipped = errors = befores = 0
     days = []
     for day_dir in sorted((d for d in lib.iterdir() if d.is_dir() and not ps.SKIP_DIR_RE.match(d.name)), key=lambda d: d.name):
         date = _day_date(day_dir.name, trip)
@@ -150,6 +151,18 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                 made += 1
                 continue
             entry.update(kind="photo", file=rel, edited=edit is not None, w=w, h=h)
+            if edit is not None and cfg.get("before", True):      # 修圖前的對照版（小一點），App 可以切換比較
+                brel = f"{day_dir.name}/{p.stem}__before.jpg"
+                bdst = out_trip / brel
+                keep_files.add(bdst)
+                if execute and not (bdst.exists() and bdst.stat().st_mtime >= p.stat().st_mtime):
+                    try:
+                        _make(p, bdst, {**cfg, "long_side": cfg["before_side"], "quality": cfg["before_quality"]})
+                        befores += 1
+                    except Exception as e:
+                        log.warning("修圖前對照版失敗 %s：%s", p, e)
+                if bdst.exists():
+                    entry["before"] = brel
             if gps:
                 entry["gps"] = gps
             photos.append(entry)
@@ -185,7 +198,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
     n_photo = sum(1 for e in photos if e["kind"] == "photo")
     return {"trip": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
             "end": trip.end.isoformat(), "photos": n_photo, "videos": sum(1 for e in photos if e["kind"] == "video"),
-            "made": made, "skipped": skipped, "removed": removed, "errors": errors}
+            "made": made, "befores": befores, "skipped": skipped, "removed": removed, "errors": errors}
 
 
 def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]:
@@ -218,6 +231,6 @@ def format_report(results: list[dict], execute: bool) -> str:
     lines = [f"展示版（{'執行' if execute else '試跑'}）"]
     for r in results:
         lines.append(f"  {r['name']}：照片 {r['photos'] if execute else r['made'] + r['skipped']} 張"
-                     + (f"（新做 {r['made']}、沿用 {r['skipped']}、刪除舊的 {r['removed']}、失敗 {r['errors']}）" if execute
+                     + (f"（新做 {r['made']}、沿用 {r['skipped']}、刪除舊的 {r['removed']}、失敗 {r['errors']}、修圖前對照 {r['befores']}）" if execute
                         else f"（會新做 {r['made']}）") + f"，影片 {r['videos']} 個")
     return "\n".join(lines) + "\n"

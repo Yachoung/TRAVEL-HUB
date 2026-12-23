@@ -1,0 +1,69 @@
+# 相簿：格子排版、換大小、看大圖、修圖前後、選取。python3 tests-ui/album.py，截圖在 /tmp/shots/album/
+from playwright.sync_api import sync_playwright
+import subprocess,time,os,atexit,json,re
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));O='/tmp/shots/album/';os.makedirs(O,exist_ok=True)
+sv=subprocess.Popen(['node','backend/tests/server.js'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=R);atexit.register(sv.kill);time.sleep(1)
+PIC=[open(f'{R}/img/scenes/{n}.svg','rb').read() for n in ('castle','garden','town','sakura','museum','onsen','sea')]
+DAYS=[('2026-12-05','Day1 12-05'),('2026-12-06','Day2 12-06'),('2026-12-07','Day3 12-07'),('2026-12-08','Day4 12-08')]
+IT=[]
+for d,(day,f) in enumerate(DAYS):
+    for i in range(62 if d==0 else 45):
+        m=8*60+i*11+(90 if i>20 else 0);P=i%4==1;n=len(IT)
+        IT.append(dict(id=f'p{n}',day=day,t=f'{day}T{m//60:02d}:{m%60:02d}:00',src=['粗勇','iPhone','X-T5'][i%3],kind='photo',file=f'{f}/{n}.jpg',fid=f'F{n}',edited=i%3!=2,w=1200 if P else 1600,h=1600 if P else 1200,**({'bfid':f'B{n}'} if i%3!=2 else {})))
+MAN=dict(trip=dict(id='2026-kyoto-osaka',name='京阪紅葉旅',folder='K',start='2026-12-05',end='2026-12-13'),days=[dict(date=a,folder=b) for a,b in DAYS],items=IT,canDownload=True,canShare=True,pending=0)
+def start(p,vw=390,vh=844,**k):
+    b=p.chromium.launch();c=b.new_context(viewport={'width':vw,'height':vh},device_scale_factor=2,service_workers='block',locale='zh-TW',timezone_id='Asia/Taipei',has_touch=True,is_mobile=True,**k);g=c.new_page();g.set_default_timeout(5000)
+    g.errs=[];g.on('pageerror',lambda e:g.errs.append(str(e)))
+    def pic(r):
+        m=re.search(r'/d/([FB])(\d+)',r.request.url);s=PIC[int(m[2])%len(PIC)]
+        if m[1]=='B': s=s.replace(b'<svg ',b'<svg style="filter:brightness(.72) saturate(.6)" ',1)
+        r.fulfill(body=s,content_type='image/svg+xml',headers={'Access-Control-Allow-Origin':'*'})
+    g.route('**/lh3.googleusercontent.com/**',pic);g.goto('http://127.0.0.1:8765/')
+    g.evaluate("""async M=>{await TH.settings.set({backendUrl:location.origin+'/exec',token:'OWN',myName:'我'});const f=TH.api;TH.api=async(a,x)=>a==='album.manifest'?JSON.parse(JSON.stringify(M)):a==='album.placeNames'?{names:x.pts.map(()=>'')}:f(a,x)}""",MAN)
+    return b,g
+
+if __name__=='__main__':
+  with sync_playwright() as p:
+    b,g=start(p);shot=lambda n:g.screenshot(path=O+n+'.png');cd=g.context.new_cdp_session(g)
+    def touch(t,pts): cd.send('Input.dispatchTouchEvent',dict(type=t,touchPoints=[dict(x=x,y=y,id=i) for i,(x,y) in enumerate(pts)]))
+    def pinch(a,b_,cx=195,cy=450,n=12):
+        touch('touchStart',[(cx-a,cy),(cx+a,cy)])
+        for i in range(1,n+1): d=a+(b_-a)*i/n;touch('touchMove',[(cx-d,cy),(cx+d,cy)]);g.wait_for_timeout(16)
+        touch('touchEnd',[]);g.wait_for_timeout(450)
+    def drag(x0,y0,x1,y1,n=10):
+        touch('touchStart',[(x0,y0)])
+        for i in range(1,n+1): touch('touchMove',[(x0+(x1-x0)*i/n,y0+(y1-y0)*i/n)]);g.wait_for_timeout(16)
+        touch('touchEnd',[]);g.wait_for_timeout(600)
+    cols=lambda:g.get_attribute('.pw-g','data-c');open_=lambda:g.locator('#album-viewer').count()
+    g.evaluate("TH.go('#/album/K')");g.wait_for_timeout(1000);assert g.locator('.pw-t').count()==len(IT);assert '下載' not in g.inner_text('#view');shot('1_wall')
+    # 兩指縮小／放大，手指下的那張留在原位
+    g.evaluate("scrollTo(0,2600)");g.wait_for_timeout(400);shot('2_scroll')
+    at="()=>document.elementFromPoint(195,450).closest('.pw-t').dataset.i"
+    pinch(150,40);assert cols() in '59',cols();c1=cols();shot('3_small');a=g.evaluate(at)
+    pinch(40,68);assert int(cols())<int(c1),cols();assert abs(int(g.evaluate(at))-int(a))<=3,(a,g.evaluate(at));assert not open_()
+    g.evaluate("localStorage.setItem('th.photoCols',3)")
+    while cols()!='1': g.click('[data-z="-1"]');g.wait_for_timeout(200)
+    g.wait_for_timeout(500);shot('4_big');assert g.locator('[data-z="-1"]').is_disabled()
+    while cols()!='9': g.click('[data-z="1"]');g.wait_for_timeout(200)
+    g.wait_for_timeout(600);shot('5_tiny')
+    for _ in '12': g.click('[data-z="-1"]');g.wait_for_timeout(200)
+    assert cols()=='3'
+    g.click('.ph-days [data-day="2026-12-07"]');g.wait_for_timeout(500);assert '12/07' in g.inner_text('.ph-ds .cur'),g.inner_text('.ph-ds .cur');shot('6_day3')
+    # 看大圖
+    i=IT.index(next(x for x in IT if x['day']=='2026-12-07' and x['edited']));g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(600);assert open_()==1;shot('7_view')
+    n0=g.inner_text('.av-n');g.click('.av-ba [data-v="1"]');g.wait_for_timeout(400);assert g.locator('.av-b.on.ok').count()==1;shot('8_before');g.click('.av-ba [data-v="0"]');assert g.locator('.av-b.on').count()==0
+    drag(330,400,40,400);g.wait_for_timeout(500);assert g.inner_text('.av-n')!=n0,'左右滑沒換張'
+    pinch(40,110);t=g.evaluate("document.querySelectorAll('.av-w')[0]&&[...document.querySelectorAll('.av-w')].map(e=>e.style.transform).join('')");assert 'scale(2' in t,t;n1=g.inner_text('.av-n');drag(300,400,120,380);assert g.inner_text('.av-n')==n1,'放大時拖曳不該換張'
+    pinch(120,30);assert not g.evaluate("[...document.querySelectorAll('.av-w')].map(e=>e.style.transform).join('')")
+    g.touchscreen.tap(195,400);g.wait_for_timeout(450);assert 'bare' in g.get_attribute('#album-viewer','class');g.touchscreen.tap(195,400);g.wait_for_timeout(450)
+    g.touchscreen.tap(195,400);g.touchscreen.tap(195,400);g.wait_for_timeout(400);assert g.locator('.av-s.lock').count();shot('9_zoom');g.touchscreen.tap(195,400);g.touchscreen.tap(195,400);g.wait_for_timeout(500)
+    drag(195,300,200,560);assert not open_(),'往下滑沒關';assert g.evaluate('location.hash')=='#/album/K'
+    g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(400);g.go_back();g.wait_for_timeout(300);assert not open_() and g.locator('.pw').count()
+    g.click(f'.pw-t[data-i="{i}"]');g.wait_for_timeout(300);g.click('.av-f [data-g="%d"]'%(i+4));g.wait_for_timeout(400);assert g.inner_text('.av-n').startswith(str(i+5));g.click('.av-x');g.wait_for_timeout(300);assert not open_()
+    # 選取、下載、取消
+    g.click('#ph_sel');vis=[i,i+1,i+2]
+    for k in vis: g.click(f'.pw-t[data-i="{k}"]')
+    assert '已選 3 張' in g.inner_text('.pw-bar');shot('10_select')
+    g.unroute('**/lh3.googleusercontent.com/**');hold=[];g.route('**/lh3.googleusercontent.com/**',lambda r:hold.append(r));g.click('.pw-bar [data-b=ok]');g.wait_for_timeout(300);assert '準備中 1／3' in g.inner_text('#dl_t');shot('11_download');g.click('#dl_no');[r.abort() for r in hold];g.wait_for_timeout(200);assert g.locator('#sheet').is_hidden();assert g.locator('.pw-bar').is_hidden()
+    g.click('#ph_more');g.wait_for_timeout(300);shot('12_more');g.click('[data-who="iPhone"]');g.wait_for_timeout(400);g.unroute('**/lh3.googleusercontent.com/**');assert g.locator('.pw-t').count()==sum(x['src']=='iPhone' for x in IT)
+    assert not g.errs,g.errs;print('相簿 通過')

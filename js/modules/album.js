@@ -8,7 +8,6 @@
   'use strict';
   const esc = (s) => TH.esc(s);
   const img = (fid, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w' + w;
-  const full = (fid) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=s0';
   const WD = ['日', '一', '二', '三', '四', '五', '六'];
   const GAP_MIN = 45; // 拍攝間隔超過 45 分鐘就分一段
   let cache = {}; // 資料夾 → 清單（同一次開 App 內重複用）
@@ -86,109 +85,43 @@
     return cache[folder];
   }
 
-  /* ---------- 下載：單張或一批（iPhone 用分享面板「儲存影像」，一次最多 10 張） ---------- */
-  async function blobOf(x) {
-    const r = await fetch(full(x.fid));
-    if (!r.ok) throw new Error('下載失敗（' + r.status + '）');
-    const b = await r.blob();
-    return new File([b], (x.t ? x.t.slice(5, 16).replace(/[-T:]/g, '') : x.id) + '_' + x.src + '.jpg', { type: 'image/jpeg' });
-  }
-  async function download(list) {
-    const files = [];
-    for (let i = 0; i < list.length; i++) {
-      TH.toast('準備下載 ' + (i + 1) + '/' + list.length + '…', 4000);
-      try { files.push(await blobOf(list[i])); } catch (e) { console.warn(e); }
-    }
-    if (!files.length) return TH.toast('下載失敗，請稍後再試');
-    for (let i = 0; i < files.length; i += 10) {
-      const part = files.slice(i, i + 10);
-      if (navigator.canShare && navigator.canShare({ files: part })) {
-        try { await navigator.share({ files: part }); } catch (e) { if (e.name === 'AbortError') return; }
-      } else {
-        part.forEach((f) => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
-      }
-    }
-    TH.toast('完成：' + files.length + ' 張');
-  }
-
-  /* ---------- 單張檢視（左右滑換張） ---------- */
-  function viewer(list, idx, canDownload) {
-    let el = document.getElementById('album-viewer');
-    if (!el) { el = document.createElement('div'); el.id = 'album-viewer'; document.body.appendChild(el); }
-    const show = () => {
-      const x = list[idx];
-      el.innerHTML =
-        '<div class="av-bar"><button class="av-x" aria-label="關閉">‹</button><span class="grow"></span><span>' + (idx + 1) + ' / ' + list.length + '</span></div>' +
-        '<div class="av-pic"><img src="' + img(x.fid, 1600) + '" alt=""></div>' +
-        '<div class="av-meta"><b>' + esc(dayShort(x)) + '・' + esc(x.src) + '拍的</b>' +
-        (x.edited ? '<div class="av-sub">✨ 已自動修圖</div>' : '') +
-        (canDownload ? '<div class="av-acts"><button class="btn small block av-dl">⬇ 下載</button></div>' : '<div class="av-sub">這個分享網址只能看、不能下載</div>') + '</div>';
-      el.querySelector('.av-x').onclick = close;
-      const dl = el.querySelector('.av-dl'); if (dl) dl.onclick = () => download([x]);
-      // 預先載入下一張
-      if (list[idx + 1]) new Image().src = img(list[idx + 1].fid, 1600);
-    };
-    const close = () => { el.hidden = true; document.body.style.overflow = ''; removeEventListener('keydown', key); };
-    const go = (d) => { const n = idx + d; if (n >= 0 && n < list.length) { idx = n; show(); } };
-    const key = (e) => { if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'Escape') close(); };
-    let sx = null;
-    el.ontouchstart = (e) => { sx = e.touches[0].clientX; };
-    el.ontouchend = (e) => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1); };
-    addEventListener('keydown', key);
-    el.hidden = false; document.body.style.overflow = 'hidden';
-    show();
-  }
-  function dayShort(x) {
-    if (!x.t) return x.day || '';
-    const d = new Date(x.t.slice(0, 10) + 'T12:00:00');
-    return (d.getMonth() + 1) + '/' + d.getDate() + '（' + WD[d.getDay()] + '）' + hhmm(x.t);
-  }
-
-  /* ---------- 一趟旅程的回顧（成員或分享網址共用） ---------- */
+  /* ---------- 一趟旅程的回顧（成員或分享網址共用）：照片牆和看大圖在 photos.js ---------- */
+  let wall = null;
   function renderTrip(view, data, opt) {
-    const st = { day: opt.day || 'all', who: '' };
-    const srcs = [...new Set(data.items.map((x) => x.src))];
-    const dayIdx = {}; data.days.forEach((d, i) => { dayIdx[d.date] = i; });
-    const segCache = {};
-    const segsOf = (d, list) => {
-      const k = d.date + '|' + st.who;
-      if (!segCache[k]) {
-        segCache[k] = segments(list, opt.stops || []);
-        if (opt.canDownload) fillPlaces(segCache[k], true).then(() => { if (segCache[k].some((s) => s.place)) draw(); });
-      }
-      return segCache[k];
-    };
-    const draw = () => {
-      const items = data.items.filter((x) => (st.day === 'all' || x.day === st.day) && (!st.who || x.src === st.who));
-      const byDay = {};
-      items.forEach((x) => (byDay[x.day] = byDay[x.day] || []).push(x));
-      const days = data.days.filter((d) => byDay[d.date]);
-      let html = '';
-      if (opt.head) html += opt.head;
-      html += '<div class="chips al-days"><button data-day="all" class="' + (st.day === 'all' ? 'cur' : '') + '">全部</button>' +
-        data.days.map((d, i) => '<button data-day="' + esc(d.date) + '" class="' + (st.day === d.date ? 'cur' : '') + '">Day' + (i + 1) + ' ' + esc((d.date || '').slice(5).replace('-', '/')) + '</button>').join('') + '</div>';
-      if (srcs.length > 1) html += '<div class="chips al-who"><button data-who="" class="' + (!st.who ? 'cur' : '') + '">所有人</button>' +
-        srcs.map((s) => '<button data-who="' + esc(s) + '" class="' + (st.who === s ? 'cur' : '') + '">' + esc(s) + '</button>').join('') + '</div>';
-      if (!items.length) html += '<div class="empty"><div class="big">🖼️</div>這天沒有照片</div>';
-      const flat = [];
-      days.forEach((d) => {
-        const list = byDay[d.date];
-        html += '<div class="dayhead"><b>' + esc(dayLabel(d.date, dayIdx[d.date])) + '</b><span>' + list.length + ' 張</span>' +
-          (opt.canDownload ? '<button class="btn small sec al-dlday" data-day="' + esc(d.date) + '">⬇ 整天</button>' : '') + '</div>';
-        segsOf(d, list).forEach((s) => {
-          html += '<div class="slot">' + esc(s.time) + (s.place ? ' ' + esc(s.place) : '') + '<i></i></div><div class="phg">' +
-            s.items.map((x) => { flat.push(x); return '<div data-i="' + (flat.length - 1) + '"><img loading="lazy" src="' + img(x.fid, 400) + '" alt=""><span class="who">' + esc(x.src) + '</span>' + (x.edited ? '<span class="ed">✨</span>' : '') + '</div>'; }).join('') + '</div>';
+    const st = { who: '' }, srcs = [...new Set(data.items.map((x) => x.src))];
+    const names = {}; data.days.forEach((d, i) => { names[d.date] = dayLabel(d.date, i); });
+    const first = data.items.length ? data.items[0].day : '', segs = {};
+    data.days.forEach((d) => { const l = data.items.filter((x) => x.day === d.date); if (l.length) segs[d.date] = segments(l, opt.stops || []); });
+    const mark = () => Object.values(segs).forEach((a) => a.forEach((s) => s.items.forEach((x) => { x._place = s.place || ''; })));
+    mark();
+    const draw = (keep) => {
+      const items = data.items.filter((x) => !st.who || x.src === st.who), y = scrollY; let prev = '';
+      items.forEach((x) => { const s = (segs[x.day] || []).find((q) => q.items.includes(x)), k = s ? x.day + s.time : ''; x._seg = s && k !== prev ? (x.t || '').slice(11, 16) + (s.place ? ' ' + s.place : '') : ''; prev = k; });
+      const has = new Set(items.map((x) => x.day)), days = data.days.filter((d) => has.has(d.date));
+      if (wall) wall.stop();
+      view.innerHTML = '<div class="ph-h"><div>' + (opt.head || items.length + ' 張' + (st.who ? '・只看 ' + esc(st.who) : '')) + '</div></div>' +
+        (items.length ? '<div class="ph-days"><div class="ph-ds">' + days.map((d) => '<button data-day="' + esc(d.date) + '">' + esc(names[d.date].split('・')[0] + ' ' + d.date.slice(5).replace('-', '/')) + '</button>').join('') + '</div>' + (opt.canDownload ? '<button id="ph_sel" class="ph-b">選取</button>' : '') + (opt.canDownload || srcs.length > 1 ? '<button class="ph-b ph-m" id="ph_more" aria-label="更多">' + TH.icon('ellipsis', 20) + '</button>' : '') + '</div><div class="pw"></div>' : '<div class="empty">這趟還沒有照片</div>') +
+        (data.pending ? '<div class="muted small" style="margin-top:12px">還有 ' + data.pending + ' 張正在上傳到雲端，晚一點再來看。</div>' : '');
+      if (!items.length) return;
+      document.documentElement.style.setProperty('--top', document.getElementById('top').offsetHeight + 'px');
+      const bar = view.querySelector('.ph-ds');
+      wall = TH.photos.wall(view.querySelector('.pw'), { items, canDownload: opt.canDownload, days: days.map((d) => ({ date: d.date, label: names[d.date] })),
+        onSelect(on) { const b = view.querySelector('#ph_sel'); if (b) b.textContent = on ? '取消' : '選取'; },
+        onDay(d) { bar.querySelectorAll('button').forEach((b) => { const on = b.dataset.day === d; b.classList.toggle('cur', on); if (on) bar.scrollLeft = b.offsetLeft - bar.clientWidth / 2 + b.offsetWidth / 2; }); } });
+      bar.onclick = (e) => { const b = e.target.closest('[data-day]'); if (b) wall.go(b.dataset.day); };
+      const sel = view.querySelector('#ph_sel'); if (sel) sel.onclick = () => wall.select();
+      const more = view.querySelector('#ph_more'); if (more) more.onclick = () => {
+        TH.sheet.open('<div class="title">相簿</div>' + (srcs.length > 1 ? '<div class="muted small" style="margin:12px 0 6px">誰拍的</div><div class="vchips">' + ['', ...srcs].map((s) => '<button data-who="' + esc(s) + '" aria-pressed="' + (st.who === s) + '">' + esc(s || '所有人') + '</button>').join('') + '</div>' : '') +
+          (opt.menu ? '<div style="margin-top:18px;display:grid;gap:10px">' + opt.menu.map((m, i) => '<button class="btn sec block" data-m="' + i + '">' + esc(m[0]) + '</button>').join('') + '</div>' : ''), (card) => {
+          card.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { st.who = b.dataset.who; TH.sheet.close(); draw(); scrollTo(0, 0); }));
+          card.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { TH.sheet.close(); opt.menu[b.dataset.m][1](); }));
         });
-      });
-      if (data.pending) html += '<div class="muted small" style="margin-top:12px">還有 ' + data.pending + ' 張正在上傳到雲端，晚一點再來看。</div>';
-      view.innerHTML = html;
-      view.querySelectorAll('[data-day]').forEach((b) => { if (b.tagName === 'BUTTON' && !b.classList.contains('al-dlday')) b.onclick = () => { st.day = b.dataset.day; draw(); }; });
-      view.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { st.who = b.dataset.who; draw(); }));
-      view.querySelectorAll('.phg [data-i]').forEach((c) => (c.onclick = () => viewer(flat, +c.dataset.i, opt.canDownload)));
-      view.querySelectorAll('.al-dlday').forEach((b) => (b.onclick = () => download(flat.filter((x) => x.day === b.dataset.day))));
-      if (opt.mount) opt.mount(view);
+      };
+      if (keep) scrollTo(0, y); else if (opt.day && opt.day !== 'all' && opt.day !== first) wall.go(opt.day);
     };
     draw();
+    /* 地點名稱晚一點才問到：只補文字，不重畫 */
+    if (opt.canDownload) (async () => { for (const a of Object.values(segs)) { await fillPlaces(a, true); if (!view.querySelector('.pw')) return; mark(); a.forEach((s) => { const x = s.place && s.items.find((q) => q._seg); if (!x || x._seg.includes(' ')) return; x._seg += ' ' + s.place; const t = view.querySelector('.pw-t[aria-label][data-i="' + data.items.filter((q) => !st.who || q.src === st.who).indexOf(x) + '"] em'); if (t) t.textContent = x._seg; }); } })();
   }
 
   /* ---------- 分享網址 ---------- */
@@ -251,13 +184,8 @@
       TH.setTitle(data.trip.name, '#/album');
       const album = { folder, name: data.trip.name, trip: data.trip };
       const stops = await stopsFor(album);
-      const head = '<div class="card"><div class="row"><div class="grow"><b>' + data.items.length + ' 張照片</b><div class="muted small">依拍攝時間排好、已自動修圖。點照片可以放大、左右滑。</div></div></div>' +
-        '<div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap">' + (data.canShare ? '<button class="btn small sec" id="al-share">🔗 分享網址</button>' : '') +
-        '<button class="btn small sec" id="al-reload">↻ 重新整理</button></div></div>';
-      renderTrip(view, data, { day, canDownload: data.canDownload, stops, head, mount(v) {
-        const s = v.querySelector('#al-share'); if (s) s.onclick = () => shareSheet(album);
-        v.querySelector('#al-reload').onclick = async () => { cache[folder] = null; TH.render(); };
-      } });
+      const menu = [['重新整理照片', () => { cache[folder] = null; TH.render(); }]]; if (data.canShare) menu.unshift(['分享網址', () => shareSheet(album)]);
+      renderTrip(view, data, { day, canDownload: data.canDownload, stops, menu });
     },
   });
 
@@ -274,7 +202,8 @@
         if (!j.ok) throw new Error(j.error || '讀取失敗');
         const data = j.data;
         TH.setTitle(data.trip.name, null);
-        renderTrip(view, data, { canDownload: false, head: '<div class="muted small" style="margin-bottom:8px">' + esc(data.trip.name) + '・' + data.items.length + ' 張照片（' + new Date(data.exp).toLocaleDateString() + ' 前可以看）</div>' });
+        view.classList.add('shared');
+        renderTrip(view, data, { canDownload: false, head: data.items.length + ' 張照片（' + new Date(data.exp).toLocaleDateString() + ' 前可以看）' });
       } catch (e) {
         view.innerHTML = '<div class="empty"><div class="big">🔒</div>' + esc(e.message) + '</div>';
       }
