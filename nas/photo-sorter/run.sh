@@ -81,7 +81,7 @@ publish() {
     && touch state/published_all && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張圖、$(find display -name '*.mp4' ! -path '*/@eaDir/*' | wc -l) 部影片）" || echo "展示版複製失敗，下次再試"
 }
 publish
-# 照片先上傳，影片再慢慢轉（每晚最多 4 小時，沒做完隔天接著做）
+# 照片先上傳，影片再慢慢轉（做到 18:00，沒做完隔天接著做）
 if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
   docker run --rm --name photo-sorter-video --memory 1536m -e TZ=Asia/Taipei \
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \

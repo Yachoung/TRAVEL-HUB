@@ -165,9 +165,9 @@ def run(cfg: dict, base: Path, minutes: float) -> dict:
 
 
 def minutes_left(now: float, minutes: float) -> float:
-    """run.sh 給的停止時間（白天跑的是 18:00）；沒給就照原本上限。"""
+    """白天跑的不限時數，做到 run.sh 給的停止時間（18:00）；沒給（晚上手動跑）就照原本上限。"""
     stop = os.environ.get("SORTER_STOP")
-    return min(minutes, (float(stop) - now) / 60) if stop else minutes
+    return (float(stop) - now) / 60 if stop else minutes
 
 
 def main(argv=None) -> int:
