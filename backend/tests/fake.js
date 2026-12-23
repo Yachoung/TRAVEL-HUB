@@ -11,12 +11,12 @@ module.exports = function (opt) {
   let files = 0, shared = 0; const store = {};
   const g = {
     SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => sheets[n] }) },
-    DriveApp: { Access: {}, Permission: {}, getFolderById: () => ({ getFilesByName: (n) => { let c = (opt.files || {})[n]; return { hasNext: () => c !== undefined, next: () => ({ getBlob: () => ({ getDataAsString: () => c }) }) }; }, createFile: (b) => { const n = 'F' + ++files; store[n] = b; return { setSharing() { shared++; }, getId: () => n }; } }), getFileById: (x) => ({ getBlob: () => ({ getContentType: () => store[x].t, getBytes: () => store[x].b }) }) },
+    DriveApp: opt.drive || { Access: {}, Permission: {}, getFolderById: () => ({ getFilesByName: (n) => { let c = (opt.files || {})[n]; return { hasNext: () => c !== undefined, next: () => ({ getBlob: () => ({ getDataAsString: () => c }) }) }; }, createFile: (b) => { const n = 'F' + ++files; store[n] = b; return { setSharing() { shared++; }, getId: () => n }; } }), getFileById: (x) => ({ getBlob: () => ({ getContentType: () => store[x].t, getBytes: () => store[x].b }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    Utilities: { formatDate: () => '2026-12', newBlob: (b, t) => ({ b, t }), base64Decode: (x) => x, base64Encode: (x) => x, getUuid: () => 'u-u' },
+    Utilities: { sleep() {}, formatDate: () => '2026-12', newBlob: (b, t) => ({ b, t }), base64Decode: (x) => x, base64Encode: (x) => x, base64EncodeWebSafe: (x) => x, getUuid: () => 'u-u' },
     UrlFetchApp: { fetch: opt.fetch, fetchAll: (l) => l.map((x) => opt.fetch(x.url, x)) },
-    CacheService: { getScriptCache: () => ({ get: () => null, put() {} }) } };
+    CacheService: { getScriptCache: () => ({ get: () => null, put() {}, putAll(o, t) { if (opt.ttl) opt.ttl.push(t); }, getAll: () => ({}) }) } };
   const src = fs.readFileSync(path.join(__dirname, '..', 'hub.js'), 'utf8');
   const hub = new Function(...Object.keys(g), src + '\nreturn HUB_EXPORT;')(...Object.values(g));
   const call = (api, args, token) => JSON.parse(JSON.stringify(hub.handle({ api, args: JSON.parse(JSON.stringify(args || {})), token: token || 'OWN' })));

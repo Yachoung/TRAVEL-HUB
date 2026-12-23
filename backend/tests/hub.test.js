@@ -96,3 +96,58 @@ test('匯入行程檔：只有擁有者可以，已經有的不覆蓋', () => {
   A.throws(() => f.call('trip.import', { name: 'a.json' }, 'ED'), /權限/); A.equal(f.call('trip.import', { name: 'a.json' }).saved, 1); A.equal(f.docs('stop').find((d) => d.id === id('stp', 1)).data.name, '圖書館');
   A.equal(f.call('trip.import', { name: 'a.json' }).saved, 0); A.throws(() => f.call('trip.import', { name: 'x' }), /找不到/);
 });
+
+const G_TEXT = '金刀比羅宮は香川県琴平町にある神社。' + '参道の石段は本宮まで785段あり、奥社まで登ると1368段になる。桜馬場は春に桜のトンネルとなる名所である。'.repeat(3) + '\n== 脚注 ==\n秘密の脚注';
+const guideFetch = (ai, seen) => (u, o) => ({ getResponseCode: () => 200, getContentText: () => { seen.push(u + ' ' + ((o && o.payload) || '')); return JSON.stringify(
+  /generativelanguage/.test(u) ? { candidates: [{ content: { parts: [{ text: JSON.stringify(ai) }] } }] }
+    : /wbgetentities/.test(u) ? { entities: { Q1: { sitelinks: { jawiki: { title: '金刀比羅宮' } } } } }
+      : /gsrsearch/.test(u) ? { query: { pages: [{ index: 1, title: '遠い神社', coordinates: [{ lat: 43, lon: 141 }] }] } }
+        : { query: { pages: [{ title: '金刀比羅宮', extract: G_TEXT }] } }); } });
+const withSheets = (f) => { f.sheets.guides = { rows: [['key', 'name', 'json', 'at']] }; const s = f.sheets.guides; s.getDataRange = () => ({ getValues: () => s.rows }); s.appendRow = (x) => s.rows.push(x); s.getRange = (r) => ({ setValues: (v) => { s.rows[r - 1] = v[0]; } }); return f; };
+test('景點特色：原文找不到的、有價錢的都丟掉；存起來下次不再問 AI', () => {
+  const seen = [], f = withSheets(fake({ fetch: guideFetch({ places: [{ i: 0, one: '海神總本宮', do: [
+    { t: '走', x: '沿石階走到本宮，共 785 階', min: 62, q: '参道の石段は本宮まで785段あり' }, { t: '看', x: '春天走進櫻馬場的櫻花隧道', min: 20, q: '桜馬場は春に桜のトンネル' },
+    { t: '吃', x: '吃參道的名產霜淇淋', min: 10, q: 'ソフトクリームが有名である' }, { t: '看', x: '門票 500 日圓的寶物館', min: 10, q: '参道の石段は本宮まで785段' }] }] }, seen) }));
+  const g = f.call('places.guide', { items: [{ id: 'a', name: '金刀比羅宮', wd: 'Q1' }] }).guides.a;
+  A.deepEqual(g.do.map((d) => d.x), ['沿石階走到本宮，共 785 階', '春天走進櫻馬場的櫻花隧道']); A.equal(g.do[0].min, 60); A.match(g.src[0].url, /ja\.wikipedia/);
+  A.ok(!seen.some((s) => /秘密の脚注/.test(s))); const n = seen.length; f.call('places.guide', { items: [{ id: 'b', name: '別名', wd: 'Q1' }] }); A.equal(seen.length, n);
+  A.throws(() => { f.sheets.tokens.rows.push(['VW', 'x', 'viewer', '', '']); f.call('places.guide', { items: [] }, 'VW'); }, /權限/);
+});
+test('景點特色：同名但離很遠的條目不用', () => {
+  const seen = [], f = withSheets(fake({ fetch: guideFetch({ places: [] }, seen) })), g = f.call('places.guide', { items: [{ id: 'a', name: '遠い神社', lat: 34, lng: 133 }] }).guides.a;
+  A.deepEqual(g.do, []); A.ok(!seen.some((s) => /generativelanguage/.test(s)));
+});
+test('附近點心和購物：歇業、評分低、評論少的不要', () => {
+  const P = (id, r, c, s) => ({ id, displayName: { text: id }, rating: r, userRatingCount: c, businessStatus: s, location: { latitude: 34, longitude: 133 }, primaryType: 'cafe' });
+  const f = fake({ fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ places: [P('好', 4.3, 200, 'OPERATIONAL'), P('歇', 4.8, 900, 'CLOSED_PERMANENTLY'), P('低', 3.1, 900, 'OPERATIONAL'), P('少', 5, 3, 'OPERATIONAL')] }) }) });
+  const r = f.call('places.around', { lat: 34, lng: 133 }); A.deepEqual(r.eat.map((p) => p.gid), ['好']); A.equal(r.shop.length, 1); A.throws(() => f.call('places.around', {}), /沒有位置/);
+});
+test('AI 太忙（503）會換下一個模型，額度用完（429）就停', () => {
+  const run = (code, times = 1) => { const seen = []; const f = withSheets(fake({ fetch: (u, o) => { if (!/generativelanguage/.test(u)) return guideFetch({}, [])(u, o); seen.push(u); return { getResponseCode: () => (seen.length <= times ? code : 200), getContentText: () => JSON.stringify(seen.length <= times ? { error: { message: 'busy' } } : { candidates: [{ content: { parts: [{ text: '{"places":[]}' }] } }] }) }; } })); try { f.call('places.guide', { items: [{ id: 'a', name: 'x', wd: 'Q1' }] }); } catch (e) { /* 429 */ } return seen.length; };
+  A.equal(run(503), 2); A.equal(run(429), 1); A.equal(run(503, 3), 4);
+});
+
+test('維基百科擋太快：不可以存成沒資料，下次要再試', () => {
+  let bad = true; const seen = [], ok = guideFetch({ places: [] }, seen);
+  const f = withSheets(fake({ fetch: (u, o) => (bad && /wikipedia|wikidata/.test(u) ? { getResponseCode: () => 429, getContentText: () => 'slow down' } : ok(u, o)) }));
+  const g = f.call('places.guide', { items: [{ id: 'a', name: '城', lat: 34, lng: 133 }] }).guides.a;
+  A.equal(g.retry, true); A.equal(f.sheets.guides.rows.length, 1); bad = false;
+  A.ok(!f.call('places.guide', { items: [{ id: 'a', name: '城', lat: 34, lng: 133 }] }).guides.a.retry); A.equal(f.sheets.guides.rows.length, 2);
+});
+
+test('景點特色：AI 回簡體會轉成繁體，簡體的「免费」也擋得到', () => {
+  const f = withSheets(fake({ fetch: guideFetch({ places: [{ i: 0, one: '四国最大城郭', do: [{ t: '走', x: '看连立式天守和城门', min: 30, q: '参道の石段は本宮まで785段あり' }, { t: '玩', x: '免费体验试穿铠甲', min: 20, q: '桜馬場は春に桜のトンネル' }] }] }, []) }));
+  const g = f.call('places.guide', { items: [{ id: 'a', name: '城', wd: 'Q1' }] }).guides.a;
+  A.deepEqual(g.do.map((d) => d.x), ['看連立式天守和城門']); A.equal(g.one, '四國最大城郭');
+});
+
+test('相簿：修圖前的版本給成員，分享網址拿不到；還在上傳時快取只留 10 分鐘', () => {
+  const it = (l) => { let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; };
+  const file = (n, body) => ({ getName: () => n, getId: () => 'ID_' + n, getLastUpdated: () => new Date(1), getBlob: () => ({ getDataAsString: () => JSON.stringify(body) }) });
+  const dir = (n, files, dirs) => ({ getName: () => n, getId: () => 'D' + n, setSharing() {}, getFiles: () => it(files), getFolders: () => it(dirs || []), getFilesByName: (x) => it(files.filter((f) => f.getName() === x)), getFoldersByName: (x) => it((dirs || []).filter((d) => d.getName() === x)) });
+  const run = (up) => { const ttl = [], root = dir('展示區', [file('index.json', { trips: [{ trip: 't', name: '測試', folder: 'K' }] })], [dir('K', [file('manifest.json', { trip: {}, days: [], items: [
+    { id: 'a', kind: 'photo', file: 'D1/a.jpg', before: 'D1/a__before.jpg', edited: true }, { id: 'b', kind: 'photo', file: 'D1/b.jpg' }] })], [dir('D1', up.map((n) => file(n)))])]);
+    const f = fake({ ttl, drive: { Access: {}, Permission: {}, getFolderById: () => root, getFoldersByName: () => it([root]) } }); f.sheets.shares = { rows: [] }; return { m: f.call('album.manifest', { folder: 'K' }), ttl }; };
+  let r = run(['a.jpg', 'a__before.jpg', 'b.jpg']); A.deepEqual(r.m.items.map((x) => [x.fid, x.bfid]), [['ID_a.jpg', 'ID_a__before.jpg'], ['ID_b.jpg', undefined]]); A.equal(r.ttl.pop(), 21600);
+  r = run(['a.jpg', 'b.jpg']); A.equal(r.m.items[0].bfid, undefined); A.equal(r.m.pending, 0); A.equal(r.ttl.pop(), 600);
+});

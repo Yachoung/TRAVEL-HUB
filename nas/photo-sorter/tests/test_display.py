@@ -25,6 +25,11 @@ assert r["photos"] == 2 and r["made"] == 2, r
 m = json.loads((tmp / "display" / "測試" / "manifest.json").read_text(encoding="utf-8"))
 a, b = m["items"]
 assert a["edited"] and a["file"] == "Day1 12-11 京都/12-11_100017_粗勇_IMG_1.jpg" and max(a["w"], a["h"]) == 2560, a
+bf = tmp / "display" / "測試" / a["before"]
+with Image.open(bf) as im, Image.open(tmp / "display" / "測試" / a["file"]) as ed:
+    assert max(im.size) == 1600 and not im.getexif().get_ifd(0x8825), "修圖前：小一點、沒有 GPS"
+assert "before" not in b
+stamp = bf.stat().st_mtime_ns; display.run_display(cfg, tmp, ps, True, log); assert bf.stat().st_mtime_ns == stamp, "第二晚要沿用"
 assert a["gps"] == [34.983333, 135.766667] and a["day"] == "2026-12-11", a
 assert not b["edited"] and (b["w"], b["h"]) == (600, 800), b            # 小圖不放大
 with Image.open(tmp / "display" / "測試" / a["file"]) as im:
@@ -34,7 +39,7 @@ with Image.open(tmp / "display" / "測試" / a["file"]) as im:
 (day / "12-11_100017_粗勇_IMG_1_edit.jpg").rename(day / "12-11_110017_粗勇_IMG_1_edit.jpg")
 r = display.run_display(cfg, tmp, ps, True, log)[0]
 m2 = json.loads((tmp / "display" / "測試" / "manifest.json").read_text(encoding="utf-8"))
-assert r["removed"] == 1 and r["skipped"] == 1, r
+assert r["removed"] == 2 and r["skipped"] == 1, r
 assert m2["items"][1]["id"] == a["id"] and m2["items"][1]["t"].startswith("2026-12-11T11:00:17"), m2["items"]
 assert not (tmp / "display" / "測試" / a["file"]).exists()
 shutil.rmtree(tmp)
