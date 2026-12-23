@@ -236,3 +236,11 @@ v1 已用京阪紅葉旅的真實照片（iPhone 16 Pro Max ×3、X-T5 ×3，含
 - `scan.sh NAS帳號 住家縣市英文`：讀指定帳號的 Synology Photos 個人空間和共用區 PhotoLibrary，找出外出旅遊的日期。照片資料夾掛成唯讀、容器不連網路，不影響每晚的整理。
 - 結果在 `scan/`：`旅程清單.txt`、`旅程明細.txt`、`歐洲照片檢查.txt`（diag.sh）、`scan_log.txt`（進度）。中斷後再執行會接著跑。
 - 測試：`python3 tests/test_trip_scan.py`。地名資料 `places.json.gz`：GeoNames（CC BY 4.0）、taiwan-atlas（MIT）。
+
+## 從手機備份匯入旅程（v3.1，每晚自動）
+- `trips.json` 有 `"phone": true` 的旅程：`run.sh --execute` 先跑 `phone_import.py`（備份掛唯讀、不連網路）決定要複製哪些，再由 NAS 本機複製到旅程資料夾（`cp --reflink=auto`）。備份的原檔不搬、不刪、不改。帳號和住家縣市讀 `scan/account.txt`（執行 `scan.sh` 時寫入，不進儲存庫）。
+- 不收：螢幕截圖、LINE／下載的圖、原況照片短片、在住家縣市拍的、旅程已經有的。複製過的記在 `scan/imported.list`，之後被連拍篩選刪掉也不會再回來。
+- `"exclude": ["IMG_1234"]`：不放進 App，檔案留著。
+- 影片：照片上傳後跑 `display_video.py`，轉 1080p H.264＋封面，每晚最多 4 小時，沒做完隔天接著做。第一次會用 pip 把 ffmpeg 裝到 `state/pylib`。報告 `logs/影片_最新.txt`、`logs/手機匯入.txt`、`scan/匯入報告.txt`。
+- 修圖每晚最多 2 小時或 2000 張，沒修到的先展示原圖。
+- 測試：`bash tests/test_phone.sh`（python 要有 Pillow、numpy、opencv、imageio-ffmpeg）。

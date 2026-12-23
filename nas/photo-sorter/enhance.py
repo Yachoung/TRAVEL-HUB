@@ -17,6 +17,7 @@ import datetime as dt
 import json
 import math
 import os
+import time
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -419,7 +420,7 @@ def _purge(old_root: Path):
 
 def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps, trips=()) -> list[dict]:
     std = load_standard()
-    cfg = {"max_per_run": 400, "quality": 92, **cfg_in}
+    cfg = {"max_per_run": 2000, "max_minutes": 120, "quality": 92, **cfg_in}
     by_folder = {t.folder: t for t in trips}
     state_file, old_root = state_dir / "retouch_state.json", state_dir / "old_edits"
     state = _json(state_file, {})
@@ -457,7 +458,11 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     from PIL import Image
     rows = []
     batch = todo[: cfg["max_per_run"]]
+    end = time.time() + cfg["max_minutes"] * 60
     for i, (p, r, size, old) in enumerate(batch):
+        if time.time() > end:                           # 新旅程一次進來很多張：做到時間到，其餘下次接著修
+            batch = batch[:i]
+            break
         tmp = p.with_name("." + p.stem + "_edit.jpg.part")
         try:
             trip = by_folder.get(p.parent.parent.name)
@@ -489,6 +494,8 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
             _save(state_file, state)
         if i % 50 == 49:
             log.info("修圖：%d/%d", i + 1, len(batch))
+    state["redo"] = sorted(redo)
+    _save(state_file, state)
     if len(todo) > len(batch):
         log.info("修圖：還有 %d 張留到下次", len(todo) - len(batch))
     return rows

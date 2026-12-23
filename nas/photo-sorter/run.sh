@@ -13,13 +13,39 @@ if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   tail -n 1 logs/update.txt
   exec bash ./run.sh "$@"
 fi
-# 舊版 update.sh 的清單沒有修圖標準檔：剛升級的那一次再抓一遍
-[ -f retouch_standard.json ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
+# 舊版 update.sh 的清單沒有新加的檔案：剛升級的那一次再抓一遍
+[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1
 fi
 # 記憶體上限 1.5 GB（平常約 1 GB）：萬一失控只會停掉這次整理，不拖垮 NAS；原檔不受影響，隔天會再跑
+VOL=${SORTER_VOL:-/volume1}
+# 從自己的手機備份把旅程照片、影片複製進旅程資料夾（備份唯讀、不連網路；失敗不影響後面的整理）
+phone_import() {
+  local u home s d k n=0 bad=0 t
+  [ -f scan/account.txt ] || { echo "還沒執行過 Trip scan，跳過手機備份匯入"; return 0; }
+  { read -r u; read -r home; } < scan/account.txt
+  case "$u" in ""|*/*|.*) return 0 ;; esac
+  [ -d "$VOL/homes/$u/Photos" ] || { echo "找不到手機備份，跳過"; return 0; }
+  rm -f scan/import_plan.bin
+  docker run --rm --name phone-import --network none --memory 1g -e TZ=Asia/Taipei \
+    -v "$PWD":/app:ro -v "$PWD/scan":/scan -v "$VOL/homes/$u/Photos":/me:ro -v "$VOL/photo":/photo:ro \
+    photo-sorter:1 nice -n 10 python /app/phone_import.py --home "$home" || return 0
+  [ -f scan/import_plan.bin ] || return 0
+  while IFS= read -r -d '' s && IFS= read -r -d '' d && IFS= read -r -d '' k; do
+    case "/$s/$d/" in *"/../"*) continue ;; esac
+    if [ ! -e "$VOL/photo/$d" ]; then
+      t="$VOL/photo/${d%/*}/.${d##*/}.part"
+      mkdir -p "$VOL/photo/${d%/*}"
+      if cp --reflink=auto --preserve=timestamps -- "$VOL/homes/$u/Photos/$s" "$t" && mv -n -- "$t" "$VOL/photo/$d"; then n=$((n+1)); else rm -f -- "$t"; bad=$((bad+1)); continue; fi
+    fi
+    printf '%s\0' "$k" >> scan/imported.list
+  done < scan/import_plan.bin
+  echo "手機備份匯入：複製 $n 個、失敗 $bad 個"
+}
+if [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]]; then phone_import > logs/手機匯入.txt 2>&1; tail -n 1 logs/手機匯入.txt; fi
+
 # 展示版先做在 display_work，做完由 NAS 本機複製到 display。
 # 容器直接寫的檔案，Cloud Sync 收不到通知、不會上傳（12/23 歐洲照片沒進 App 的原因）
 EXEC=; [[ " $* " == *" --execute "* ]] && EXEC=1
@@ -35,12 +61,21 @@ fi
 docker run --rm --name photo-sorter-run --memory 1536m \
   -e TZ=Asia/Taipei \
   -v "$PWD":/app "${MOUNT[@]}" \
-  -v /volume1/photo:/photo \
+  -v "$VOL/photo":/photo \
   photo-sorter:1 python /app/photo_sorter.py --config /app/config.json "$@"
 RC=$?
 # 有總表才複製：萬一展示版沒做出來，不會把已經上傳的清掉
-if [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ]; then
+publish() {
+  [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ] || return 0
   rsync -a --delete --delete-after --exclude '@eaDir' --exclude '.*' display_work/ display/ \
-    && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張）" || echo "展示版複製失敗，下次再試"
+    && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張圖、$(find display -name '*.mp4' ! -path '*/@eaDir/*' | wc -l) 部影片）" || echo "展示版複製失敗，下次再試"
+}
+publish
+# 照片先上傳，影片再慢慢轉（每晚最多 4 小時，沒做完隔天接著做）
+if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
+  docker run --rm --name photo-sorter-video --memory 1536m -e TZ=Asia/Taipei \
+    -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
+    photo-sorter:1 nice -n 10 python /app/display_video.py --config /app/config.json
+  publish
 fi
 exit $RC

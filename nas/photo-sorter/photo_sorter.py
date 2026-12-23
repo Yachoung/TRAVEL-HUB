@@ -54,7 +54,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "3.0.1"
+VERSION = "3.1.0"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -114,6 +114,8 @@ class Trip:
     default_source: str = ""                          # 讀不到相機時（影片、沒有 EXIF 的 IMG_ 照片）標成誰拍的
     camera_clock: dict = field(default_factory=dict)  # 只在這趟有效：相機型號（部分文字）→ 時鐘是哪個時區
     portrait: bool = False                            # True＝臉部精修（唇、眼下、眉毛）；同行都是大人的旅程才開
+    phone: bool = False                               # True＝從自己的手機備份帶照片、影片進來（phone_import.py，只複製）
+    exclude: set = field(default_factory=set)         # 不要放進 App 的原名，例：IMG_1234（不刪檔案）
     hold: bool = False                                # True＝只能試跑，--execute 會跳過這趟（等使用者看過報告）
 
     def day_folder(self, d: dt.date) -> str:
@@ -137,7 +139,8 @@ def load_trips(path: Path):
                     start=dt.date.fromisoformat(t["start"]), end=dt.date.fromisoformat(t["end"]),
                     tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
                     file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), default_source=t.get("default_source", ""),
-                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)), portrait=bool(t.get("portrait", False)))
+                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)), portrait=bool(t.get("portrait", False)),
+                    phone=bool(t.get("phone", False)), exclude=set(t.get("exclude", [])))
         for d in t.get("days", []):
             trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]
         trips.append(trip)

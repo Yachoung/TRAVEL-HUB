@@ -29,6 +29,27 @@ DAY_DATE_RE = re.compile(r"^Day\d+\s+(\d{1,2})-(\d{1,2})")
 DUP_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
 
 
+VIDEO_CACHE = "video_cache.json"     # display_video.py 做好的影片展示版
+
+
+def load_json(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+def save_json(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def core_id(ps, stem: str) -> str:
+    return DUP_SUFFIX_RE.sub("", ps.core_name(stem))
+
+
 def _gps(exif) -> list | None:
     try:
         g = exif.get_ifd(0x8825)
@@ -101,6 +122,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
         meta_cache = json.loads(cache_file.read_text(encoding="utf-8"))
     except Exception:
         meta_cache = {}
+    videos = load_json((state_dir or display_root) / VIDEO_CACHE)
     photos, keep_files = [], set()
     made = skipped = errors = befores = 0
     days = []
@@ -115,10 +137,20 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
             m = ps.PREFIX_RE.match(p.stem)
             local = ps.prefix_time(p.stem, trip)
             src, core = m.group(4), ps.core_name(p.stem)
+            if core_id(ps, p.stem) in trip.exclude:      # 使用者說不要放進 App 的：檔案留著，只是不展示
+                continue
             entry = {"id": photo_id(src, core), "day": date, "t": local.isoformat() if local else None,
                      "src": src, "orig": f"{trip.folder}/{day_dir.name}/{name}"}
             if ext in VID_EXT:
-                entry.update(kind="video", file=None)       # 影片之後由影片模組處理
+                entry.update(kind="video", file=None)       # 還沒轉好的先沒有檔案（display_video.py 每晚接著做）
+                v = videos.get(f"{trip.folder}/{day_dir.name}/{p.stem}.mp4", {})
+                mp4, pst = f"{day_dir.name}/{p.stem}.mp4", f"{day_dir.name}/{p.stem}__poster.jpg"
+                if v.get("src") == f"{name}|{p.stat().st_size}" and "w" in v and (out_trip / mp4).exists():
+                    entry.update(file=mp4, w=v["w"], h=v["h"], dur=v["dur"])
+                    keep_files.add(out_trip / mp4)
+                    if (out_trip / pst).exists():
+                        entry["poster"] = pst
+                        keep_files.add(out_trip / pst)
                 photos.append(entry)
                 continue
             if ext not in IMG_EXT:
@@ -178,7 +210,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
             for dirpath, _, filenames in os.walk(out_trip):
                 for fn in filenames:
                     f = Path(dirpath) / fn
-                    if fn.endswith(".jpg") and f not in keep_files:
+                    if fn.endswith((".jpg", ".mp4")) and f not in keep_files:
                         f.unlink()
                         removed += 1
             for dirpath, dirnames, filenames in sorted(os.walk(out_trip), reverse=True):

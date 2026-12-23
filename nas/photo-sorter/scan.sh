@@ -22,6 +22,8 @@ if [ -z "$U" ] || [ ! -d "$VOL/homes/$U/Photos" ]; then
   fail "找不到「$1」的個人照片空間。帳號要跟登入 NAS 的一樣（大小寫也是）。有照片空間的帳號：$(cd "$VOL/homes" && for d in */; do [ -d "$d/Photos" ] && printf '%s ' "${d%/}"; done)"
 fi
 [ -n "$HOME_COUNTY" ] || fail "指令最後要加住家縣市，例：Taipei"
+# 每晚整理用這個知道要讀誰的手機備份（只放在 NAS 上，不進公開儲存庫）
+printf '%s\n%s\n' "$U" "$HOME_COUNTY" > account.txt
 docker image inspect photo-sorter:1 >/dev/null 2>&1 || fail "NAS 上沒有照片整理的執行環境（photo-sorter:1），把這段傳給 Claude"
 docker ps --format '{{.Names}}' | grep -qx trip-scan && { echo "上一次還在跑，這次不重複執行"; exit 1; }
 MORE=(); ROOTS=(/me)
