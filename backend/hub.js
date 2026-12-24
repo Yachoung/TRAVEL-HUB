@@ -146,10 +146,13 @@ var HUB_EXPORT = (function () {
     var it = folder.getFilesByName(name);
     return it.hasNext() ? JSON.parse(it.next().getBlob().getDataAsString('UTF-8')) : null;
   }
+  /* 相簿名稱一律帶年份（使用者 12/24）：「京阪紅葉旅」→「2026 京阪紅葉旅」。已經有年份的不動 */
+  function yearName_(name, start) { name = String(name || ''); var y = String(start || '').slice(0, 4); return /^\d{4}$/.test(y) && !/^(19|20)\d\d/.test(name) ? y + ' ' + name : name; }
   function albumIndex_() {
     var cache = CacheService.getScriptCache(), c = cache.get('album_index');
     if (c) return JSON.parse(c);
     var idx = readJsonFile_(displayFolder_(), 'index.json') || { trips: [] };
+    idx.trips.forEach(function (t) { t.name = yearName_(t.name, t.start); });
     cache.put('album_index', JSON.stringify(idx), 600);
     return idx;
   }
@@ -265,7 +268,7 @@ var HUB_EXPORT = (function () {
     if (!who.trip) return true;                       // 擁有者、全部旅程的成員
     if (t.hubTrip && t.hubTrip === who.trip) return true;
     var tr = readDocs_().rows.filter(function (r) { return r[0] === who.trip; })[0];
-    try { return !!tr && JSON.parse(tr[3]).data.name === t.name; } catch (e) { return false; }
+    try { var d = JSON.parse(tr[3]).data; return yearName_(d.name, d.start) === yearName_(t.name, t.start); } catch (e) { return false; }
   }
   /** 給前端的清單：還沒上傳到 Drive 的（沒有 fid）先不給；分享網址不給位置 */
   /* 使用者 12/24 說是截圖、不要放相簿的：NAS 隔天整理時會從清單拿掉（trips.json exclude），在那之前先不給 */
@@ -273,6 +276,7 @@ var HUB_EXPORT = (function () {
   function albumOut_(m, withGps, canShare) {
     if (!m) throw new Error('這趟旅程的照片還在整理或上傳中');
     m.items = m.items.filter(function (x) { return !ALBUM_SKIP[x.id]; });
+    if (m.trip) m.trip.name = yearName_(m.trip.name, m.trip.start);
     var fm = withGps && m.items.some(function (x) { return x.nf != null; }) ? faceMap_() : null;   // 人物只給成員，分享網址沒有
     /* 收起來的：使用者按的優先，其次是程式建議（太短、重複…的影片）。只有可以編輯的成員拿得到（標 hide），其他人和分享網址完全看不到 */
     var hm = hideMap_(m.trip.folder), hid = function (x) { var v = hm[x.id]; return v ? v === 'hide' : !!x.hint; }, see = function (x) { return canShare || !hid(x); };
@@ -732,7 +736,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 41 }; },
+    'ping': function () { return { pong: true, version: 42 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');

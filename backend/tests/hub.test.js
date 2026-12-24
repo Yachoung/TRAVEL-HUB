@@ -246,3 +246,15 @@ test('照片附近的地名：問過就永久記住，額度滿了不要存成�
   A.deepEqual(f.call('album.placeNames', { pts: [[48.13512, 11.57618]] }).names, ['聖彼得教堂']); A.equal(n, 2); A.ok(b.store['album-places.json']);
   full = true; A.deepEqual(f.call('album.placeNames', { pts: [[1, 1]] }).names, ['']); full = false; A.equal(JSON.parse(b.store['album-places.json'])['1.000,1.000'], undefined);
 });
+test('相簿名稱帶年份；只被邀請進某一趟的人看得到那一趟、看不到別趟', () => {
+  const it = (l) => { let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; };
+  const J = (n, o) => ({ getName: () => n, getLastUpdated: () => new Date(1), getBlob: () => ({ getDataAsString: () => JSON.stringify(o) }) });
+  const T = [['K', '京阪紅葉旅', '2026-12-05'], ['E', '2026 奧地利', '2026-02-16']];
+  const dir = (t) => ({ getName: () => t[0], getFilesByName: () => it([J('manifest.json', { trip: { folder: t[0], name: t[1], start: t[2] }, days: [], items: [] })]), getFolders: () => it([]) });
+  const root = { getId: () => 'R', setSharing() {}, getFilesByName: (n) => it(n === 'index.json' ? [J(n, { trips: T.map((t) => ({ trip: t[0], folder: t[0], name: t[1], start: t[2] })) })] : []), getFoldersByName: (n) => it(T.filter((t) => t[0] === n).map(dir)) };
+  const f = fake({ drive: { Access: {}, Permission: {}, getFolderById: () => root, getFoldersByName: () => it([root]) } });
+  A.deepEqual(f.call('album.trips').trips.map((t) => t.name), ['2026 京阪紅葉旅', '2026 奧地利']); A.equal(f.call('album.manifest', { folder: 'K' }).trip.name, '2026 京阪紅葉旅');
+  f.sheets.docs.rows.push(['trp_a', 'trip', '', JSON.stringify({ id: 'trp_a', kind: 'trip', data: { name: '2026 京阪紅葉旅', start: '2026-12-05' } }), '1', '']);
+  f.sheets.tokens.rows.push(['FR', 'per_y', 'viewer', 'trp_a', '']);
+  A.deepEqual(f.call('album.trips', {}, 'FR').trips.map((t) => t.folder), ['K']); A.throws(() => f.call('album.manifest', { folder: 'E' }, 'FR'));
+});
