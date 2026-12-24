@@ -92,7 +92,7 @@
       raf = 0; if (!box.isConnected) return removeEventListener('scroll', onScroll);
       const y = topY() + 24; let lo = 0, hi = tiles.length - 1;
       while (lo < hi) { const m = (lo + hi) >> 1; if (tiles[m].getBoundingClientRect().bottom < y) lo = m + 1; else hi = m; }
-      const x = o.items[lo]; if (!x) return;
+      const x = tiles[lo] && o.items[tiles[lo].dataset.i]; if (!x) return;
       const ty = topY(), inside = g.getBoundingClientRect().top < ty - 30 && !heads.some((h) => { const r = h.getBoundingClientRect(); return r.top < ty + 46 && r.bottom > ty; });
       lab.classList.toggle('on', inside); lab.firstChild.textContent = when(x) + (x._place ? '　' + x._place : '');
       if (x.day !== curDay) { curDay = x.day; if (o.onDay) o.onDay(curDay); }
@@ -124,7 +124,7 @@
       if (a && sel) { const l = by[a.dataset.all], all = l.every((i) => sel.has(i)); l.forEach((i) => (all ? sel.delete(i) : sel.add(i))); return showSel(); }
       if (!t || Date.now() - (P._pinched || 0) < 350) return; const i = +t.dataset.i;
       if (sel) { if (sel.has(i)) sel.delete(i); else sel.add(i); return showSel(); }
-      P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, album: o.album, from: t, onClose(n, ch) { if (ch && o.onHide) return o.onHide(); const q = tiles[n], r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
+      P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, album: o.album, from: t, onClose(n, ch) { if (ch && o.onHide) return o.onHide(); const q = box.querySelector('.pw-t[data-i="' + n + '"]'), r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
     };
     paint(); watch(); tick();
     return {

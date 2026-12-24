@@ -97,6 +97,15 @@ if __name__=='__main__':
     again('#/album/K',MAN,'no',300);g.wait_for_timeout(900);assert '沒有權限' in g.inner_text('#view') and tiles()==0
     again('#/album/K',MAN,'net',300);g.wait_for_timeout(900);assert g.locator('#al_re').count()==1,'沒權限之後不可以再看到舊的'
     again('#/album/K',MAN,'ok',50);g.wait_for_timeout(600);g.evaluate("TH.settings.set({token:'ED'})");again('#/album/K',MAN,'net',300);g.wait_for_timeout(900);assert tiles()==0,'換了權杖不可以用舊的'
+    # 12/24 使用者回報：10 天以上的旅程，清單檔的天數順序是 Day1、Day10、Day2…，日期、地點標籤都標到別張
+    D3=[('2026-12-05','Day1 12-05'),('2026-12-14','Day10 12-14'),('2026-12-06','Day2 12-06')];LL={'2026-12-05':[35.0,135.7],'2026-12-06':[34.7,135.5],'2026-12-14':[34.4,133.2]}
+    BAD=dict(MAN,trip=dict(MAN['trip'],start='2026-12-05'),days=[dict(date=a,folder=b_) for a,b_ in D3],items=sorted([dict(IT[0],id=f'{a}{k}',day=a,t=f'{a}T{9+k//30:02d}:{k%30*2:02d}:00',src='X-T5' if k%2 else 'iPhone',**({} if k%2 else {'gps':LL[a]})) for a,_ in D3 for k in range(40)],key=lambda x:x['t']))
+    again('#/album',MAN,'ok',50);g.evaluate("async L=>{const t=await TH.docs.save('trip',{name:'別的名字',start:'2026-12-05'});let i=0;for(const d of [1,2,10])await TH.docs.save('stop',{name:'景點'+d,day:d,order:1,lat:L[i][0],lng:L[i++][1]},{trip:t.id})}",[LL['2026-12-05'],LL['2026-12-06'],LL['2026-12-14']])
+    again('#/album/K',BAD,'ok',50);g.wait_for_timeout(900)
+    assert [x.split('（')[0] for x in g.locator('.pw-d b').all_inner_texts()]==['Day1・12/5','Day2・12/6','Day10・12/14'],g.locator('.pw-d b').all_inner_texts()
+    for d,n_ in (('2026-12-06',2),('2026-12-14',10)):
+        g.click(f'.ph-days [data-day="{d}"]');g.wait_for_timeout(200);g.evaluate("scrollBy(0,500)");g.wait_for_timeout(400);w=g.inner_text('.pw-lab');assert f'景點{n_}' in w and d[5:].lstrip('0').replace('-0','/').replace('-','/') in w,w
+    shot('16_order');assert g.evaluate("[...document.querySelectorAll('.pw-t em')].length")==3
     assert not g.errs,g.errs;b.close()
     # 影片：照時間排進照片裡、有長度、按了才播放、換張就停、一起選時不當照片下載
     V=[dict(id='v0',kind='video',day='2026-12-05',t='2026-12-05T08:05:00',src='iPhone',fid='F2',vid='VID0',dur=12.4,w=1920,h=1080),dict(id='v1',kind='video',day='2026-12-05',t='2026-12-05T08:28:00',src='iPhone',fid='F5',vid='VID1',dur=95,w=1080,h=1920)]

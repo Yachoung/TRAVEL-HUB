@@ -28,7 +28,7 @@
   async function stopsFor(album) {
     try {
       const trips = await TH.docs.list('trip');
-      const t = trips.find((x) => x.id === album.hubTrip) || trips.find((x) => x.data.name === album.trip.name);
+      const t = trips.find((x) => x.id === album.hubTrip) || trips.find((x) => x.data.name === album.trip.name) || trips.find((x) => album.trip.start && x.data.start === album.trip.start);
       if (!t) return [];
       return (await TH.docs.list('stop', { trip: t.id })).filter((s) => s.data.lat != null && s.data.day > 0).map((s) => ({
         name: s.data.name, ll: [s.data.lat, s.data.lng], date: tripDate(t.data.start, s.data.day),
@@ -41,25 +41,40 @@
     return d.toISOString().slice(0, 10);
   }
 
-  /* 一天的照片切成段：間隔超過 45 分鐘就另一段；段名＝最近的行程景點（500 公尺內） */
+  /* 每張照片在哪裡：自己有位置就用自己的；相機拍的沒有位置，借時間最近（30 分鐘內）那張手機照片的 */
+  function locate(items) {
+    const own = items.filter((x) => x.gps && x.t).map((x) => [Date.parse(x.t), x.gps]);
+    let k = 0;
+    return items.map((x) => {
+      if (x.gps) return x.gps;
+      if (!x.t || !own.length) return null;
+      const t = Date.parse(x.t);
+      while (k + 1 < own.length && Math.abs(own[k + 1][0] - t) <= Math.abs(own[k][0] - t)) k++;
+      return Math.abs(own[k][0] - t) <= 1800000 ? own[k][1] : null;
+    });
+  }
+  /* 一天的照片切成段：隔超過 45 分鐘、走到另一個行程景點（400 公尺內最近的），或離開超過 600 公尺，就另一段。
+   * 連續 3 張以上才算真的換地方（邊走邊拍、位置飄掉不算） */
   function segments(items, stops) {
-    const segs = [];
-    let cur = null, last = null;
-    items.forEach((x) => {
-      const t = x.t ? Date.parse(x.t) : 0;
-      if (!cur || (t && last && t - last > GAP_MIN * 60000)) { cur = { items: [] }; segs.push(cur); }
+    if (!items.length) return [];
+    const day = items[0].day, own = stops.filter((st) => st.date === day), near = own.concat(stops.filter((st) => !st.date));
+    const lls = locate(items), at = lls.map((ll) => {
+      if (!ll) return '';
+      let best = null; near.forEach((st) => { const d = km(ll, st.ll); if (d < 0.4 && (!best || d < best.d)) best = { d, name: st.name }; });
+      return best ? best.name : '';
+    });
+    const segs = []; let cur = null, last = null;
+    const same = (i) => !lls[i] || !cur.at || (at[i] ? at[i] === cur.place : !cur.place && km(lls[i], cur.at) < 0.6);
+    const settle = (i) => { let n = 0; for (let k = i; k < items.length && n < 3; k++) { if (!lls[k]) continue; if (at[k] !== at[i] || km(lls[k], lls[i]) > 0.6) return false; n++; } return true; };
+    items.forEach((x, i) => {
+      const t = x.t ? Date.parse(x.t) : 0, gap = t && last && t - last > GAP_MIN * 60000;
+      if (!cur || gap || (!same(i) && settle(i))) { cur = { items: [], place: '', at: null, pts: [], time: hhmm(x.t) }; segs.push(cur); }
+      if (lls[i] && !cur.at) { cur.at = lls[i]; cur.place = at[i]; }
+      if (lls[i]) cur.pts.push(lls[i]);
       cur.items.push(x); if (t) last = t;
     });
     segs.forEach((s) => {
-      s.time = hhmm(s.items[0].t);
-      const pts = s.items.filter((x) => x.gps).map((x) => x.gps);
-      if (!pts.length) return;
-      const c = [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
-      s.ll = c; s.key = c[0].toFixed(3) + ',' + c[1].toFixed(3);
-      const day = s.items[0].day;
-      let best = null;
-      stops.filter((st) => !st.date || st.date === day).forEach((st) => { const d = km(c, st.ll); if (d < 0.5 && (!best || d < best.d)) best = { d, name: st.name }; });
-      if (best) s.place = best.name;
+      if (s.pts.length) { const mid = (k) => s.pts.map((p) => p[k]).sort((a, b) => a - b)[s.pts.length >> 1]; s.ll = [mid(0), mid(1)]; s.key = s.ll[0].toFixed(3) + ',' + s.ll[1].toFixed(3); }   // 用中位數：一兩張位置飄掉不影響
     });
     return segs;
   }
@@ -117,8 +132,11 @@
   let wall = null;
   function renderTrip(view, data, opt) {
     if (data.videos && data.videos.length) { data.items = data.items.concat(data.videos).sort((a, b) => ((a.t || '') < (b.t || '') ? -1 : (a.t || '') > (b.t || '') ? 1 : 0)); data.videos = null; }   // 影片照時間排進照片裡
+    /* 日期照先後排：清單檔是照資料夾名字排的，10 天以上會變成 Day1、Day10、Day2… */
+    const T = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+    data.days = data.days.slice().sort((a, b) => T(a.date || '9', b.date || '9'));
     const st = { hid: false, who: '', face: { names: [], all: false } }, srcs = [...new Set(data.items.map((x) => x.src))];
-    const names = {}; data.days.forEach((d, i) => { names[d.date] = dayLabel(d.date, i); });
+    const names = {}; data.days.forEach((d, i) => { const n = /^Day(\d+)/.exec(d.folder || ''); names[d.date] = dayLabel(d.date, n ? n[1] - 1 : i); });
     const first = data.items.length ? data.items[0].day : '', segs = {};
     data.days.forEach((d) => { const l = data.items.filter((x) => x.day === d.date); if (l.length) segs[d.date] = segments(l, opt.stops || []); });
     const mark = () => Object.values(segs).forEach((a) => a.forEach((s) => s.items.forEach((x) => { x._place = s.place || ''; })));

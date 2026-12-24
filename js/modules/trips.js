@@ -160,5 +160,5 @@
     id: 'trips', title: '我的旅程', tab: '旅程', icon: '🧳',
     render: (view, args) => (args[0] ? detail(view, args[0]) : list(view)),
   });
-  TH.events.on('sync.pulled', () => { if (/^#\/?(trips)?/.test(location.hash || '#/trips')) TH.render(); });
+  TH.events.on('sync.pulled', () => { if (/^#\/?(trips|$)/.test(location.hash || '#/trips')) TH.render(); });
 })();

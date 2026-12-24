@@ -156,6 +156,12 @@ var HUB_EXPORT = (function () {
   /* ---------- 照片的 Drive 編號（fid）----------
    * 一趟有上千張，每次重新數一遍要一兩分鐘，手機等不到（12/24 使用者「Load failed」）。
    * 所以：數過的存成私人資料夾的檔案，只數還缺的那幾天；一次最多數 budget 毫秒，沒數完記住位置，下次接著數。 */
+  function jsonStore_(name) {
+    var id = PropertiesService.getScriptProperties().getProperty('HUB_FOLDER'), hub = null, f = null, d = null;
+    if (id) { try { hub = DriveApp.getFolderById(id); var it = hub.getFilesByName(name); if (it.hasNext()) { f = it.next(); d = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } } catch (e) {} }
+    d = d || {};
+    return { d: d, save: function () { if (!hub) return; try { var t = JSON.stringify(d); if (f) f.setContent(t); else f = hub.createFile(name, t, 'application/json'); } catch (e) {} } };
+  }
   function albumStoreName_(folderName) { return 'album-ids ' + folderName + '.json'; }
   function albumStore_(folderName) {
     var f = null, hub = null, id = PropertiesService.getScriptProperties().getProperty('HUB_FOLDER'), d = null;
@@ -262,8 +268,11 @@ var HUB_EXPORT = (function () {
     try { return !!tr && JSON.parse(tr[3]).data.name === t.name; } catch (e) { return false; }
   }
   /** 給前端的清單：還沒上傳到 Drive 的（沒有 fid）先不給；分享網址不給位置 */
+  /* 使用者 12/24 說是截圖、不要放相簿的：NAS 隔天整理時會從清單拿掉（trips.json exclude），在那之前先不給 */
+  var ALBUM_SKIP = { '3aa7ebed75f7': 1, '88208a01bc9e': 1, 'a6cea986e608': 1 };
   function albumOut_(m, withGps, canShare) {
     if (!m) throw new Error('這趟旅程的照片還在整理或上傳中');
+    m.items = m.items.filter(function (x) { return !ALBUM_SKIP[x.id]; });
     var fm = withGps && m.items.some(function (x) { return x.nf != null; }) ? faceMap_() : null;   // 人物只給成員，分享網址沒有
     /* 收起來的：使用者按的優先，其次是程式建議（太短、重複…的影片）。只有可以編輯的成員拿得到（標 hide），其他人和分享網址完全看不到 */
     var hm = hideMap_(m.trip.folder), hid = function (x) { var v = hm[x.id]; return v ? v === 'hide' : !!x.hint; }, see = function (x) { return canShare || !hid(x); };
@@ -332,6 +341,7 @@ var HUB_EXPORT = (function () {
     'g.text': { per: 'month', max: 4000 },      // Text Search（Pro 每月免費 5,000）
     'g.details': { per: 'month', max: 800 },    // Place Details 含評論（Enterprise+Atmosphere 每月免費 1,000）
     'g.nearby': { per: 'month', max: 800 },     // Nearby Search 含評分（Enterprise 每月免費 1,000）
+    'g.placename': { per: 'month', max: 2500 }, // Nearby Search 只要名字（Pro 每月免費 5,000）
     'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
     'serp': { per: 'day', max: 20 },            // SerpApi 確認價格（和機票雷達共用每月 250 次）
@@ -722,7 +732,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 40 }; },
+    'ping': function () { return { pong: true, version: 41 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1521,24 +1531,29 @@ var HUB_EXPORT = (function () {
      *  只快取 6 小時（Google 規定地點資料不能長期存）；每次最多 20 段。 */
     'album.placeNames': function (a, who) {
       need_(who, 'viewer');
-      var cache = CacheService.getScriptCache(), out = [];
-      (a.pts || []).slice(0, 20).forEach(function (p) {
-        var lat = Math.round(Number(p[0]) * 1000) / 1000, lng = Math.round(Number(p[1]) * 1000) / 1000;
-        var ck = 'pn_' + lat + '_' + lng, hit = cache.get(ck);
-        if (hit !== null) { out.push(hit); return; }
-        var name = '';
-        try {
-          use_('g.nearby');
-          var j = gplaces_('places:searchNearby', {
-            includedTypes: ['tourist_attraction', 'place_of_worship', 'park', 'museum', 'shopping_mall', 'train_station', 'amusement_park', 'market', 'zoo', 'aquarium', 'restaurant'],
-            maxResultCount: 1, rankPreference: 'DISTANCE', languageCode: 'zh-TW',
-            locationRestriction: { circle: { center: { latitude: Number(p[0]), longitude: Number(p[1]) }, radius: 200 } }
-          }, 'places.displayName');
-          name = (((j.places || [])[0] || {}).displayName || {}).text || '';
-        } catch (e) { name = ''; }
-        cache.put(ck, name, 21600);
-        out.push(name);
+      /* 問過的永久存在私人資料夾 album-places.json（之前只記 6 小時，照片一多就把每月額度用完，後面的都沒有地名） */
+      var st = jsonStore_('album-places.json'), d = st.d, changed = false;
+      var out = (a.pts || []).slice(0, 20).map(function (p) {
+        var la = Number(p[0]), lo = Number(p[1]), k = la.toFixed(3) + ',' + lo.toFixed(3);
+        if (!isFinite(la) || !isFinite(lo)) return '';
+        if (d[k] != null) return d[k];
+        var name = null;
+        [250, 800].some(function (r) {   // 先找旁邊有名的；沒有再放大，至少知道在哪一帶。不找餐廳（會跳出沒去過的店名）
+          try {
+            use_('g.placename');
+            var j = gplaces_('places:searchNearby', {
+              includedTypes: ['tourist_attraction', 'historical_landmark', 'church', 'park', 'museum', 'shopping_mall', 'train_station', 'airport', 'amusement_park', 'market', 'zoo', 'aquarium'],
+              maxResultCount: 1, rankPreference: 'POPULARITY', languageCode: 'zh-TW',
+              locationRestriction: { circle: { center: { latitude: la, longitude: lo }, radius: r } }
+            }, 'places.displayName');
+            name = (((j.places || [])[0] || {}).displayName || {}).text || '';
+          } catch (e) { return true; }   // 額度用完或連不上：不存，下次再問
+          return !!name;
+        });
+        if (name === null) return '';
+        d[k] = name; changed = true; return name;
       });
+      if (changed) st.save();
       return { names: out };
     },
     /** 分享網址：只能看、不能下載，可設到期日、可作廢（規則書 8-2） */

@@ -239,3 +239,10 @@ test('照片到齊、只差影片：打開不用等，影片傳好了會自己�
     A.equal(r.videos[0].vid, 'ID_v'); A.equal(r.pendingVideos, 0);
   });
 });
+test('照片附近的地名：問過就永久記住，額度滿了不要存成空白', () => {
+  let n = 0, full = false; const b = bigDrive({}, 0, () => ({}));
+  const f = fake({ drive: b.drive, hubFolder: 'HUB', fetch: () => { n++; if (full) throw new Error('連不上'); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ places: n % 2 ? [] : [{ displayName: { text: '聖彼得教堂' } }] }) }; } });
+  A.deepEqual(f.call('album.placeNames', { pts: [[48.1351, 11.5762]] }).names, ['聖彼得教堂']); A.equal(n, 2);
+  A.deepEqual(f.call('album.placeNames', { pts: [[48.13512, 11.57618]] }).names, ['聖彼得教堂']); A.equal(n, 2); A.ok(b.store['album-places.json']);
+  full = true; A.deepEqual(f.call('album.placeNames', { pts: [[1, 1]] }).names, ['']); full = false; A.equal(JSON.parse(b.store['album-places.json'])['1.000,1.000'], undefined);
+});

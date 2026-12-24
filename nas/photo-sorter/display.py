@@ -29,6 +29,7 @@ DAY_DATE_RE = re.compile(r"^Day\d+\s+(\d{1,2})-(\d{1,2})")
 DUP_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
 
 
+SHOT_NAME_RE = re.compile(r"screen\s?shot|螢幕(截圖|快照)|截圖", re.I)
 VIDEO_CACHE = "video_cache.json"     # display_video.py 做好的影片展示版
 
 
@@ -96,6 +97,19 @@ def _make(src: Path, dst: Path, cfg) -> tuple[int, int, list | None]:
     return img.size[0], img.size[1], gps
 
 
+def _is_shot(path: Path) -> bool:
+    """iPhone 截圖會在照片說明寫 Screenshot；檔名寫截圖的也算"""
+    from PIL import Image
+    if SHOT_NAME_RE.search(path.name):
+        return True
+    try:
+        with Image.open(path) as im:
+            note = (im.getexif().get_ifd(0x8769) or {}).get(37510) or b""
+    except Exception:
+        return False
+    return b"Screenshot" in (note if isinstance(note, bytes) else str(note).encode())
+
+
 def _day_date(folder: str, trip) -> str | None:
     for d, name in trip.days.items():
         if name == folder:
@@ -125,9 +139,11 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
     videos = load_json((state_dir or display_root) / VIDEO_CACHE)
     people = load_json((state_dir or display_root) / "people_out.json")      # people.py：每張有幾張臉、哪些組
     photos, keep_files = [], set()
-    made = skipped = errors = befores = 0
+    made = skipped = errors = befores = shots = 0
     days = []
-    for day_dir in sorted((d for d in lib.iterdir() if d.is_dir() and not ps.SKIP_DIR_RE.match(d.name)), key=lambda d: d.name):
+    # 照日期排，不是照名字（名字會排成 Day1、Day10、Day2…）
+    for day_dir in sorted((d for d in lib.iterdir() if d.is_dir() and not ps.SKIP_DIR_RE.match(d.name)),
+                          key=lambda d: (_day_date(d.name, trip) or "9999", d.name)):
         date = _day_date(day_dir.name, trip)
         days.append({"folder": day_dir.name, "date": date})
         files = {p.name: p for p in day_dir.iterdir() if p.is_file() and ps.PREFIX_RE.match(p.stem)}
@@ -157,6 +173,12 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                 photos.append(entry)
                 continue
             if ext not in IMG_EXT:
+                continue
+            sk = f"shot|{trip.folder}/{day_dir.name}/{name}|{p.stat().st_size}"
+            if sk not in meta_cache:
+                meta_cache[sk] = _is_shot(p)
+            if meta_cache[sk]:                           # 螢幕截圖（裁過的也算）：檔案留著，只是不展示
+                shots += 1
                 continue
             edit = next((files[n] for n in (f"{p.stem}_edit.jpg", f"{p.stem}_edit{p.suffix}") if n in files), None)
             use = edit or p
