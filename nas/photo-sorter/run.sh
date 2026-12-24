@@ -54,6 +54,7 @@ phone_import() {
 }
 # 家人的旅行照片（使用者 12/24）：本人在自己的個人空間建了「同意旅行整理」資料夾才會讀，刪掉資料夾就停。
 #   ① 候選照片先複製到那個資料夾，本人把不要的移到「不要」資料夾（不要用刪除：Synology Photos App 刪除時可能連手機裡那張一起刪）
+#   想省事：本人改建「旅行照片直接進相簿」資料夾（裡面不用放東西），就不用挑，直接進相簿，不要的之後在 App 按移除
 #   ② 本人在裡面建「可以了」資料夾，下一次執行才把留下來的放進旅程相簿；沒按「可以了」就不會進相簿
 family_copy() { # 來源 目的
   local t="${2%/*}/.${2##*/}.part"
@@ -62,16 +63,19 @@ family_copy() { # 來源 目的
   rm -f -- "$t"; return 1
 }
 family_import() {
-  local me home c who slot s d k n bad skip
+  local direct me home c who slot s d k n bad skip
   [ -f scan/account.txt ] || return 0
   { read -r me; read -r home; } < scan/account.txt
-  for c in "$VOL"/homes/*/Photos/同意旅行整理; do
+  # 展示區快滿時先不加新的（滿了連原本的都傳不上去）。免費 15 GB，留一點給那個帳號的其他東西
+  if [ "$(du -sm display 2>/dev/null | cut -f1)" -gt "${SORTER_DISPLAY_MB:-13500}" ] 2>/dev/null; then echo "雲端空間快滿了，家人的照片先不加"; return 0; fi
+  for c in "$VOL"/homes/*/Photos/{同意旅行整理,旅行照片直接進相簿}; do
     [ -d "$c" ] && [ ! -L "$c" ] || continue
-    who=${c#"$VOL"/homes/}; who=${who%%/*}
+    who=${c#"$VOL"/homes/}; who=${who%%/*}; direct=
+    if [ "${c##*/}" = 旅行照片直接進相簿 ]; then direct=1; elif [ -d "${c%/*}/旅行照片直接進相簿" ]; then continue; fi
     [ "$who" = "$me" ] && continue
     slot="scan/family/$who"; mkdir -p "$slot"; chmod 700 scan/family "$slot"
     # 先處理本人已經看過、說可以的；這次新找到的要等下次，不會沒看過就進相簿
-    if [ -d "$c/可以了" ]; then
+    if [ -z "$direct" ] && [ -d "$c/可以了" ]; then
       n=0; bad=0; skip=0
       while IFS= read -r -d '' d; do
         case "/$d/" in *"/../"*) continue ;; esac
@@ -90,9 +94,14 @@ family_import() {
     n=0; bad=0
     while IFS= read -r -d '' s && IFS= read -r -d '' d && IFS= read -r -d '' k; do
       case "/$s/$d/" in *"/../"*) continue ;; esac
+      if [ -n "$direct" ]; then
+        family_copy "$VOL/homes/$who/Photos/$s" "$VOL/photo/$d" || { bad=$((bad+1)); continue; }
+        n=$((n+1)); printf '%s\0' "$k" >> "$slot/imported.list"; continue
+      fi
       if family_copy "$VOL/homes/$who/Photos/$s" "$c/$d"; then n=$((n+1)); else bad=$((bad+1)); continue; fi
       printf '%s\0' "$d" >> "$slot/offered.list"; printf '%s\0' "$k" >> "$slot/imported.list"
     done < "$slot/import_plan.bin"
+    [ -n "$direct" ] && { echo "$who：直接放進相簿 $n 個、失敗 $bad 個"; continue; }
     [ "$n" -gt 0 ] && mkdir -p "$c/不要" && chown -R --reference="$c" "$c" 2>/dev/null
     echo "$who：這次新放 $n 個給本人挑、失敗 $bad 個"
   done

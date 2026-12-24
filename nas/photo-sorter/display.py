@@ -127,6 +127,73 @@ def _day_date(folder: str, trip) -> str | None:
     return None
 
 
+def _alike(a: Path, b: Path) -> list | None:
+    """兩張是不是拍同一幅畫、同一個東西而且角度差不多：[清楚度 a, 清楚度 b]；不是就 None"""
+    import cv2
+    import numpy as np
+
+    def load(p):
+        g = cv2.imdecode(np.frombuffer(p.read_bytes(), np.uint8), cv2.IMREAD_GRAYSCALE)
+        k = 800 / max(g.shape)
+        return cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else g
+    A, B = load(a), load(b)
+    sift = cv2.SIFT_create(nfeatures=1200)
+    (ka, da), (kb, db) = sift.detectAndCompute(A, None), sift.detectAndCompute(B, None)
+    if da is None or db is None or len(ka) < 40 or len(kb) < 40:
+        return None
+    good = [m[0] for m in cv2.BFMatcher().knnMatch(da, db, k=2) if len(m) == 2 and m[0].distance < .75 * m[1].distance]
+    if len(good) < 40:
+        return None
+    H, mask = cv2.findHomography(np.float32([ka[m.queryIdx].pt for m in good]), np.float32([kb[m.trainIdx].pt for m in good]), cv2.RANSAC, 4.0)
+    if H is None or int(mask.sum()) < 40:
+        return None
+    (ha, wa), (hb, wb) = A.shape, B.shape
+    q = cv2.perspectiveTransform(np.float32([[[0, 0], [wa, 0], [wa, ha], [0, ha]]]), H)[0]
+    if not cv2.isContourConvex(q):
+        return None
+    inter, _ = cv2.intersectConvexConvex(q, np.float32([[0, 0], [wb, 0], [wb, hb], [0, hb]]))
+    if inter < .5 * (cv2.contourArea(q) + wb * hb - inter):      # 取景差太多（一張拍整面牆、一張拍局部）：兩張都留
+        return None
+    sharp = lambda g: round(float(cv2.Laplacian(g, cv2.CV_64F).var()), 1)
+    return [sharp(A), sharp(B)]
+
+
+def hide_alike(photos: list, out_trip: Path, family: set, cache: dict, log) -> int:
+    """家人和自己拍到同一幅畫、同一道菜：只留最清楚的一張，其他先收起來（使用者 2026-12-24）。有人的照片都留；檔案不刪。"""
+    if not family:
+        return 0
+    T = lambda e: dt.datetime.fromisoformat(e["t"])
+    c = [e for e in photos if e["kind"] == "photo" and e.get("file") and e.get("nf") == 0 and e["t"] and not e.get("hint")]
+    like, score = {}, {}
+    for i, a in enumerate(c):
+        for b in c[i + 1:]:
+            if (T(b) - T(a)).total_seconds() > 600:
+                break
+            if a["src"] == b["src"] or not ({a["src"], b["src"]} & family):
+                continue
+            if a.get("gps") and b.get("gps") and abs(a["gps"][0] - b["gps"][0]) + abs(a["gps"][1] - b["gps"][1]) > .002:
+                continue
+            k = f"alike|{a['id']}|{b['id']}"
+            if k not in cache:
+                try:
+                    cache[k] = _alike(out_trip / a["file"], out_trip / b["file"])
+                except Exception as e:
+                    log.warning("比不了 %s／%s：%s", a["file"], b["file"], e)
+                    continue
+            if cache[k]:
+                like.setdefault(a["id"], set()).add(b["id"])
+                like.setdefault(b["id"], set()).add(a["id"])
+                score[a["id"]], score[b["id"]] = cache[k]
+    kept, n = set(), 0
+    for e in sorted((e for e in c if e["id"] in like), key=lambda e: (-score[e["id"]], e["id"])):
+        if like[e["id"]] & kept:
+            e["hint"] = "跟另一張很像"
+            n += 1
+        else:
+            kept.add(e["id"])
+    return n
+
+
 def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool, log, state_dir: Path = None) -> dict:
     lib = out_root / trip.folder
     out_trip = display_root / trip.folder
@@ -245,6 +312,11 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
             if (e["t"], e["dur"]) in seen:
                 e["hint"] = "重複"
             seen.add((e["t"], e["dur"]))
+    if execute:
+        fam = (state_dir or display_root).parent / "scan" / "family"
+        n = hide_alike(photos, out_trip, {ps.clean(p.name) for p in fam.iterdir() if p.is_dir()} if fam.is_dir() else set(), meta_cache, log)
+        if n:
+            log.info("「%s」跟別人很像的照片先收起來 %d 張（沒有刪）", trip.name, n)
     removed = 0
     if execute:
         # 清掉沒有對應原檔的舊展示版（被改名、刪除的）

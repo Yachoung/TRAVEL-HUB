@@ -64,7 +64,7 @@ def same_picture(a: Path, b: Path) -> bool:
     return abs(r1 - r2) <= .02 * max(r1, r2) and bin(h1 ^ h2).count("1") <= 24
 
 
-CONSENT = "同意旅行整理"
+CONSENT = {"同意旅行整理", "旅行照片直接進相簿"}
 
 
 def local_day(plc):
@@ -81,7 +81,7 @@ def month_dirs(me: Path, trips) -> list:
             d += dt.timedelta(1)
     out = []
     for y, m in sorted(want):
-        out += [p for p in me.glob(f"**/{y}/{m}") if p.is_dir() and CONSENT not in p.parts and "@eaDir" not in p.parts]
+        out += [p for p in me.glob(f"**/{y}/{m}") if p.is_dir() and not CONSENT & set(p.parts) and "@eaDir" not in p.parts]
     return out
 
 

@@ -121,4 +121,8 @@ mkdir "$C/可以了"; bash "$A/run.sh" --execute > /dev/null 2>&1; cat "$A/logs/
 [ "$(ls "$D" | grep wife | tr '\n' ' ')" = "6-20_100500_wife_IMG_7001.jpg 6-20_100700_wife_IMG_7003.jpg " ] || { ls "$D"; exit 1; }
 [ ! -d "$C/可以了" ]; grep -q wife "$A/display/2024東京/manifest.json"; [ "$sumw" = "$(cd "$W/iPhone" && find . -type f -exec md5sum {} + | sort | md5sum)" ]
 rm -rf "$C"; cp "$W/iPhone/2024/06/IMG_7001.jpg" "$W/iPhone/2024/06/IMG_7008.jpg"; bash "$A/run.sh" --execute > /dev/null 2>&1; [ ! -d "$C" ]; [ ! -s "$A/logs/家人匯入.txt" ]   # 收回同意：不再讀
+# 省事版：建一個資料夾就直接進相簿；空間快滿時先不加
+mkdir "$W/旅行照片直接進相簿"; SORTER_DISPLAY_MB=-1 bash "$A/run.sh" --execute > /dev/null 2>&1; grep -q "快滿" "$A/logs/家人匯入.txt"
+python3 -c "import os;exec(open(os.environ['T']+'/pic.py').read());pic(T/'vol/homes/wife/Photos/iPhone/2024/06/IMG_7010.jpg','2024:06:20 15:00:00',seed=80)"
+bash "$A/run.sh" --execute > /dev/null 2>&1; cat "$A/logs/家人匯入.txt" | tail -1; ls "$D" | grep -q wife_IMG_7010; [ -z "$(ls -A "$W/旅行照片直接進相簿")" ]
 echo "手機匯入＋影片 全部通過"
