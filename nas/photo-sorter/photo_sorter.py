@@ -806,8 +806,9 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
                     other, dist = hit
                     note = f"畫面跟 {other} 相同（差異 {dist}/256），是下載或修圖過的副本，保留已整理的那張"
                     if execute and delete_dups:
-                        path.unlink()
-                        note += "，已刪除收件夾這份"
+                        import cull
+                        cull.to_trash(path, state_dir)
+                        note += "，收件夾這份移到待刪照片，30 天後刪除"
                     elif not execute:
                         note += "，執行時會刪除收件夾這份" if delete_dups else "，執行時保留"
                     rows.append(Row("略過-重複", rel, dest_name=other, time_source="沒有拍攝時間，用畫面比對", note=note))

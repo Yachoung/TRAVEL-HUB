@@ -393,8 +393,10 @@ def run_clock_check(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[d
                        now="", shift=None, how=f"跟 {keep.name} 是同一張（差異 {diff}），留有拍攝資料／畫質較好的那份")
             if execute:
                 try:
-                    gone.unlink()
+                    import cull
+                    cull.to_trash(gone, state_dir)
                     row["status"] = "已刪除重複"
+                    row["how"] += "；移到待刪照片，30 天後刪除"
                 except OSError as e:
                     row["status"] = "重複-刪除失敗"
                     row["how"] += f"（{e}）"
