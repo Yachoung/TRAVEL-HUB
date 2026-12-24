@@ -107,6 +107,7 @@
       "id": "2024-seoul",
       "name": "2024 韓國首爾",
       "folder": "2024首爾",
+      "exclude": ["IMG_5990"],
       "start": "2024-11-10",
       "end": "2024-11-17",
       "timezone": "Asia/Seoul",

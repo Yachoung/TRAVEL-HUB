@@ -129,13 +129,13 @@
   }
 
   /* ---------- 一趟旅程的回顧（成員或分享網址共用）：照片牆和看大圖在 photos.js ---------- */
-  let wall = null;
+  let wall = null, view0 = null;   // view0：現在的篩選狀態，背景更新重畫時沿用
   function renderTrip(view, data, opt) {
     if (data.videos && data.videos.length) { data.items = data.items.concat(data.videos).sort((a, b) => ((a.t || '') < (b.t || '') ? -1 : (a.t || '') > (b.t || '') ? 1 : 0)); data.videos = null; }   // 影片照時間排進照片裡
     /* 日期照先後排：清單檔是照資料夾名字排的，10 天以上會變成 Day1、Day10、Day2… */
     const T = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     data.days = data.days.slice().sort((a, b) => T(a.date || '9', b.date || '9'));
-    const st = { hid: false, who: '', face: { names: [], all: false } }, srcs = [...new Set(data.items.map((x) => x.src))];
+    const st = view0 = opt.st || { hid: false, who: '', face: { names: [], all: false } }, srcs = [...new Set(data.items.map((x) => x.src))];
     const names = {}; data.days.forEach((d, i) => { const n = /^Day(\d+)/.exec(d.folder || ''); names[d.date] = dayLabel(d.date, n ? n[1] - 1 : i); });
     const first = data.items.length ? data.items[0].day : '', segs = {};
     data.days.forEach((d) => { const l = data.items.filter((x) => x.day === d.date); if (l.length) segs[d.date] = segments(l, opt.stops || []); });
@@ -167,14 +167,14 @@
       if (!items.length) return;
       document.documentElement.style.setProperty('--top', document.getElementById('top').offsetHeight + 'px');
       const bar = view.querySelector('.ph-ds');
-      wall = TH.photos.wall(view.querySelector('.pw'), { items, canDownload: opt.canDownload, folder: faces ? opt.folder : '', canEdit: data.canShare, album: opt.folder, onHide() { saved.del(opt.folder); draw(true); }, days: days.map((d) => ({ date: d.date, label: names[d.date] })),
+      wall = TH.photos.wall(view.querySelector('.pw'), { items, canDownload: opt.canDownload, folder: faces ? opt.folder : '', canEdit: data.canShare, album: opt.folder, onHide() { saved.del(opt.folder); const c = cache[opt.folder], by = {}; data.items.forEach((x) => (by[x.id] = x)); if (c) [...c.d.items, ...(c.d.videos || [])].forEach((x) => { if (by[x.id]) x.hide = by[x.id].hide; }); draw(true); }, days: days.map((d) => ({ date: d.date, label: names[d.date] })),
         onSelect(on) { const b = view.querySelector('#ph_sel'); if (b) b.textContent = on ? '取消' : '選取'; },
         onDay(d) { bar.querySelectorAll('button').forEach((b) => { const on = b.dataset.day === d; b.classList.toggle('cur', on); if (on) bar.scrollLeft = b.offsetLeft - bar.clientWidth / 2 + b.offsetWidth / 2; }); } });
       bar.onclick = (e) => { const b = e.target.closest('[data-day]'); if (b) wall.go(b.dataset.day); };
       const sel = view.querySelector('#ph_sel'); if (sel) sel.onclick = () => wall.select();
       if (keep) scrollTo(0, y); else if (opt.day && opt.day !== 'all' && opt.day !== first) wall.go(opt.day);
     };
-    draw();
+    draw(!!opt.st);
     /* 地點名稱晚一點才問到：只補文字，不重畫 */
     if (opt.canDownload) (async () => { for (const a of Object.values(segs)) { await fillPlaces(a, true); if (!view.querySelector('.pw')) return; mark(); a.forEach((s) => { const x = s.place && s.items.find((q) => q._seg); if (!x || x._seg.includes(' ')) return; x._seg += ' ' + s.place; const t = view.querySelector('.pw-t[aria-label][data-i="' + data.items.filter(shown).indexOf(x) + '"] em'); if (t) t.textContent = x._seg; }); } })();
   }
@@ -241,13 +241,13 @@
     async trip(view, folder, day) {
       TH.setTitle('相簿', '#/album');
       const me = ++turn, here = () => me === turn && location.hash.startsWith('#/album/');
-      const show = async (data) => {
+      const show = async (data, st) => {
         TH.setTitle(data.trip.name, '#/album');
         const album = { folder, name: data.trip.name, trip: data.trip };
         const stops = await stopsFor(album);
         if (!here()) return;
         const menu = [['重新整理照片', async () => { cache[folder] = null; await saved.del(folder); TH.render(); }]]; if (data.canShare) menu.unshift(['分享網址', () => shareSheet(album)]);
-        renderTrip(view, data, { day, folder, canDownload: data.canDownload, stops, menu });
+        renderTrip(view, data, { day, folder, canDownload: data.canDownload, stops, menu, st });
       };
       const mem = cache[folder];
       if (mem && Date.now() - mem.at < KEEP) return show(mem.d);
@@ -261,11 +261,12 @@
         return;
       }
       await show(old);
-      /* 背景對一次：沒變就不動畫面；有變而且人還在最上面才重畫，正在看照片、選照片就不打斷 */
+      /* 背景對一次：沒變就不動畫面；有變就留在原位置、原篩選重畫（移除的照片才會馬上不見）；正在看大圖、選照片、開選單就等關掉再畫 */
       fetchTrip(folder, null).then(async (d) => {
         if (d.more || sig(d) === was || !here()) return;
-        const busy = scrollY > 200 || document.getElementById('album-viewer') || document.body.classList.contains('pw-selecting') || !document.getElementById('sheet').hidden;
-        if (busy) TH.toast('相簿有更新，回到相簿首頁再點進來就看得到'); else await show(d);
+        const busy = () => document.getElementById('album-viewer') || document.body.classList.contains('pw-selecting') || !document.getElementById('sheet').hidden;
+        while (busy()) { await new Promise((r) => setTimeout(r, 500)); if (!here()) return; }
+        await show(d, view0);
       }).catch(async (e) => {
         if (isNet(e)) return;   // 沒網路：繼續看手機裡的
         cache[folder] = null; await saved.del(folder); if (here()) failed(view, e);
