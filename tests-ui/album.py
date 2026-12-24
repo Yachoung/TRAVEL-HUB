@@ -82,6 +82,21 @@ if __name__=='__main__':
     g.evaluate("""M=>{let n=0;const f=TH.api;window._bad=true;TH.api=async(a,x)=>{if(a!=='album.manifest')return f(a,x);if(window._bad)throw new TypeError('Load failed');n++;await new Promise(r=>setTimeout(r,700));const k=Math.min(M.items.length,n*80);return {...JSON.parse(JSON.stringify(M)),items:M.items.slice(0,k),pending:M.items.length-k,more:k<M.items.length}}}""",MAN)
     g.evaluate("TH.go('#/album/K')");g.wait_for_selector('#al_re');assert 'Load failed' not in g.inner_text('#view');shot('13_failed')
     g.evaluate("window._bad=false");g.click('#al_re');g.wait_for_function("/正在整理照片/.test(document.querySelector('#view').innerText)");shot('14_counting');g.wait_for_selector('.pw-t');assert g.locator('.pw-t').count()==len(IT)
+    # 手機存上次的清單：重新打開先顯示舊的，背景再更新；正在看照片不打斷；沒網路也看得到；沒權限就刪掉
+    mock="""([M,mode,ms])=>{window._n=0;const f=TH.api;TH.api=async(a,x)=>{if(a==='album.placeNames')return{names:x.pts.map(()=>'')};if(a!=='album.manifest'&&a!=='album.trips')return f(a,x);window._n++;await new Promise(r=>setTimeout(r,ms));if(mode==='net')throw new TypeError('Load failed');if(mode==='no')throw new Error('沒有權限');return a==='album.trips'?{trips:[{folder:'K',name:'京阪紅葉旅',start:'2026-12-05',end:'2026-12-13',photos:M.items.length,covers:['F1']}]}:JSON.parse(JSON.stringify(M))}}"""
+    n=len(IT);MORE=dict(MAN,items=IT+[dict(IT[-1],id='new',fid='F999')])
+    def again(h,m,mode,ms): g.goto('about:blank');g.goto('http://127.0.0.1:8765/');g.evaluate(mock,[m,mode,ms]);g.evaluate("h=>{TH.go(h)}",h)
+    tiles=lambda:g.locator('.pw-t').count()
+    again('#/album/K',MAN,'ok',1500);g.wait_for_timeout(700);assert tiles()==n,'沒有先顯示存的';g.evaluate("document.querySelector('.pw-t')._same=1");g.wait_for_timeout(1500);assert g.evaluate("document.querySelector('.pw-t')._same")==1,'沒變卻重畫'
+    g.evaluate("TH.go('#/album')");g.wait_for_timeout(1800);assert g.locator('.cover').count()==1;g.evaluate("window._n=0;TH.go('#/album/K')");g.wait_for_timeout(400);assert tiles()==n and g.evaluate("window._n")==0,'10 分鐘內不該再問'
+    again('#/album',MAN,'net',300);g.wait_for_timeout(800);assert g.locator('.cover').count()==1,'沒網路首頁也要在'
+    again('#/album/K',MORE,'ok',1500);g.wait_for_timeout(600);g.click('.pw-t[data-i="3"]');g.wait_for_timeout(1600);assert g.locator('#album-viewer').count()==1 and tiles()==n;shot('15_updated');g.click('.av-x')
+    g.evaluate("TH.go('#/album')");g.wait_for_timeout(300);g.evaluate("TH.go('#/album/K')");g.wait_for_timeout(500);assert tiles()==n+1
+    again('#/album/K',MAN,'ok',600);g.wait_for_timeout(300);assert tiles()==n+1;g.wait_for_timeout(1000);assert tiles()==n,'在最上面要自動更新'
+    again('#/album/K',MAN,'net',300);g.wait_for_timeout(900);assert tiles()==n,'沒網路要留著'
+    again('#/album/K',MAN,'no',300);g.wait_for_timeout(900);assert '沒有權限' in g.inner_text('#view') and tiles()==0
+    again('#/album/K',MAN,'net',300);g.wait_for_timeout(900);assert g.locator('#al_re').count()==1,'沒權限之後不可以再看到舊的'
+    again('#/album/K',MAN,'ok',50);g.wait_for_timeout(600);g.evaluate("TH.settings.set({token:'ED'})");again('#/album/K',MAN,'net',300);g.wait_for_timeout(900);assert tiles()==0,'換了權杖不可以用舊的'
     assert not g.errs,g.errs;b.close()
     # 影片：照時間排進照片裡、有長度、按了才播放、換張就停、一起選時不當照片下載
     V=[dict(id='v0',kind='video',day='2026-12-05',t='2026-12-05T08:05:00',src='iPhone',fid='F2',vid='VID0',dur=12.4,w=1920,h=1080),dict(id='v1',kind='video',day='2026-12-05',t='2026-12-05T08:28:00',src='iPhone',fid='F5',vid='VID1',dur=95,w=1080,h=1920)]
