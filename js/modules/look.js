@@ -14,7 +14,7 @@
   /** 小縮圖：手繪素材放在同一個米色底上，顏色才不會亂；沒有素材就用原本的圖示 */
   L.thumb = (x, size) => { const a = L.art(x); return a && A.BY[a].cat !== 'background' ? '<span class="th art"><img src="' + A.url(a) + '" alt="" loading="lazy"></span>' : a ? '<img class="th" src="' + A.url(a) + '" alt="">' : '<span class="th ic">' + icon(L.icon(x), size || 22) + '</span>'; };
   /** 水彩背景：有對得上的地方才用 */
-  const BG = [[/四國|四国|松山城|道後|瀨戶內|瀬戸内/, 'seto-castle'], [/內藏山|晨靜樹木園|南怡島/, 'maple-pavilion'], [/首爾|景福宮|昌德宮|德壽宮|韓國/, 'seoul-palace'], [/越南|會安|來遠橋/, 'hoi-an'], [/川越/, 'old-town-clock'], [/淺草|浅草/, 'asakusa'], [/東北|松島/, 'pine-isles'], [/哈修塔特|哈爾施塔特/, 'lake-town'], [/國王湖/, 'lake-chapel'], [/新天鵝堡|福森/, 'alps-valley'], [/庫倫洛夫|布拉格|捷克/, 'red-roofs'], [/奧地利|薩爾斯堡/, 'lake-town'], [/德國|慕尼黑/, 'alps-valley'], [/嵐山|竹林/, 'bamboo'], [/祇園|清水寺|高台寺/, 'gion'], [/紅葉|永觀堂|真如堂|東福寺/, 'maple-garden'], [/鴨川/, 'river'], [/大阪城/, 'osaka-castle']];
+  const BG = [[/四國|四国|松山城|道後|瀨戶內|瀬戸内/, 'seto-castle'], [/內藏山|晨靜樹木園|南怡島/, 'maple-pavilion'], [/首爾|青瓦台|北村韓屋|景福宮|昌德宮|德壽宮|韓國/, 'seoul-palace'], [/越南|會安|來遠橋/, 'hoi-an'], [/川越/, 'old-town-clock'], [/淺草|浅草/, 'asakusa'], [/東北|松島/, 'pine-isles'], [/哈修塔特|哈爾施塔特/, 'lake-town'], [/國王湖/, 'lake-chapel'], [/新天鵝堡|福森/, 'alps-valley'], [/庫倫洛夫|布拉格|捷克/, 'red-roofs'], [/奧地利|薩爾斯堡/, 'lake-town'], [/德國|慕尼黑/, 'alps-valley'], [/嵐山|竹林/, 'bamboo'], [/祇園|清水寺|高台寺/, 'gion'], [/紅葉|永觀堂|真如堂|東福寺/, 'maple-garden'], [/鴨川/, 'river'], [/大阪城/, 'osaka-castle']];
   L.bg = (txt) => { const f = BG.find((q) => q[0].test(txt || '')); return f ? A.url('bg-' + f[1]) : ''; };
   const rank = (x) => { const i = SC.findIndex((q) => q[0] === cat(x)); return i < 0 ? 99 : i; };
   const sights = (list) => list.filter((s) => L.kind(s.data) === 'sight');
