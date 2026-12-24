@@ -24,12 +24,15 @@ for n in ("Day10 12-20 x", "Day2 12-12 y"):
                                                        "end": "2026-12-20", "timezone": "Asia/Tokyo"}]}), encoding="utf-8")
 cfg = {"output_root": str(tmp / "photo"), "trips_file": str(tmp / "trips.json"), "display_root": str(tmp / "display")}
 log = logging.getLogger("t")
+(tmp / "state").mkdir()
+(tmp / "state" / "retouch_state.json").write_text(json.dumps({"done": {"測試/Day1 12-11 京都/12-11_100500_媽媽_IMG_2.jpg": [1, 0, "不用修", ""]}}), encoding="utf-8")
 r = display.run_display(cfg, tmp, ps, True, log)[0]
 assert r["photos"] == 2 and r["made"] == 2, r
 m = json.loads((tmp / "display" / "測試" / "manifest.json").read_text(encoding="utf-8"))
 assert [d["date"] for d in m["days"]] == ["2026-12-11", "2026-12-12", "2026-12-20"], m["days"]
 assert (day / "12-11_100600_iPhone_IMG_9.jpg").exists(), "截圖的原檔不可以刪"
 a, b = m["items"]
+assert m["rt"] == 1 and "chk" not in a and b["chk"] == 1, (a, b)
 assert a["edited"] and a["file"] == "Day1 12-11 京都/12-11_100017_粗勇_IMG_1.jpg" and max(a["w"], a["h"]) == 2560, a
 bf = tmp / "display" / "測試" / a["before"]
 with Image.open(bf) as im, Image.open(tmp / "display" / "測試" / a["file"]) as ed:

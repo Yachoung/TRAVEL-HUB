@@ -284,6 +284,7 @@ var HUB_EXPORT = (function () {
     var items = m.items.filter(function (x) { return x.kind === 'photo' && x.fid && see(x); }).map(function (x) {
       var o = { id: x.id, day: x.day, t: x.t, src: x.src, fid: x.fid, w: x.w, h: x.h, edited: !!x.edited };
       if (withGps && x.gps) o.gps = x.gps;
+      if (m.rt) o.chk = x.chk ? 1 : 0;           // 修圖檢查過沒有
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
       if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x); o.nf = x.nf; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
       return mark(o, x);
@@ -736,7 +737,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 42 }; },
+    'ping': function () { return { pong: true, version: 43 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');

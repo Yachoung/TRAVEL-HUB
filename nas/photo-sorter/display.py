@@ -138,6 +138,8 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
         meta_cache = {}
     videos = load_json((state_dir or display_root) / VIDEO_CACHE)
     people = load_json((state_dir or display_root) / "people_out.json")      # people.py：每張有幾張臉、哪些組
+    # 修圖檢查過的（不管有沒有修）：App 才分得出「檢查過不用修」和「還沒輪到」
+    checked = load_json((state_dir or display_root) / "retouch_state.json").get("done", {})
     photos, keep_files = [], set()
     made = skipped = errors = befores = shots = 0
     days = []
@@ -212,6 +214,8 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                 made += 1
                 continue
             entry.update(kind="photo", file=rel, edited=edit is not None, w=w, h=h)
+            if entry["orig"] in checked:
+                entry["chk"] = 1
             if edit is not None and cfg.get("before", True):      # 修圖前的對照版（小一點），App 可以切換比較
                 brel = f"{day_dir.name}/{p.stem}__before.jpg"
                 bdst = out_trip / brel
@@ -254,6 +258,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                     os.rmdir(dirpath)
         manifest = {
             "version": 1,
+            "rt": 1,
             "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
             "trip": {"id": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
                      "end": trip.end.isoformat(), "timezone": trip.tz.key},

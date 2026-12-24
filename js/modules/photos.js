@@ -173,7 +173,7 @@
       pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) { b.classList.remove('on'); p.firstChild.classList.remove('cmp'); } });
       $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; src(); hideBtn();
       if (o.canDownload) $('.av-dl').lastChild.textContent = isV(x) ? '下載影片' : '下載這張';
-      $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + (x.hint ? '・程式先收起來：' + esc(x.hint) : '') + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? '這張沒有修圖' : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
+      $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + (x.hint ? '・程式先收起來：' + esc(x.hint) : '') + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? (x.chk === 1 ? '檢查過，這張不用修' : x.chk === 0 ? '還沒輪到修圖，會自動補上' : '這張沒有修圖') : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
       const a = Math.max(0, idx - 14), f = $('.av-f'); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" src="' + url(q.fid, 160) + '"></button>').join('');
       const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
     }
