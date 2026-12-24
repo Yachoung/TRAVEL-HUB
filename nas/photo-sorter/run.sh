@@ -52,7 +52,55 @@ phone_import() {
   done < scan/import_plan.bin
   echo "手機備份匯入：複製 $n 個、失敗 $bad 個"
 }
-if [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]]; then phone_import > logs/手機匯入.txt 2>&1; tail -n 1 logs/手機匯入.txt; fi
+# 家人的旅行照片（使用者 12/24）：本人在自己的個人空間建了「同意旅行整理」資料夾才會讀，刪掉資料夾就停。
+#   ① 候選照片先複製到那個資料夾，本人在 Synology Photos 刪掉不要的（刪的是複本，原檔不動）
+#   ② 本人在裡面建「可以了」資料夾，下一次執行才把留下來的放進旅程相簿；沒按「可以了」就不會進相簿
+family_copy() { # 來源 目的
+  local t="${2%/*}/.${2##*/}.part"
+  [ -e "$2" ] && return 0
+  mkdir -p "${2%/*}" && cp --reflink=auto --preserve=timestamps -- "$1" "$t" && mv -n -- "$t" "$2" && return 0
+  rm -f -- "$t"; return 1
+}
+family_import() {
+  local me home c who slot s d k n bad skip
+  [ -f scan/account.txt ] || return 0
+  { read -r me; read -r home; } < scan/account.txt
+  for c in "$VOL"/homes/*/Photos/同意旅行整理; do
+    [ -d "$c" ] && [ ! -L "$c" ] || continue
+    who=${c#"$VOL"/homes/}; who=${who%%/*}
+    [ "$who" = "$me" ] && continue
+    slot="scan/family/$who"; mkdir -p "$slot"; chmod 700 scan/family "$slot"
+    # 先處理本人已經看過、說可以的；這次新找到的要等下次，不會沒看過就進相簿
+    if [ -d "$c/可以了" ]; then
+      n=0; bad=0; skip=0
+      while IFS= read -r -d '' d; do
+        case "/$d/" in *"/../"*) continue ;; esac
+        [ -f "$c/$d" ] || { skip=$((skip+1)); continue; }
+        if family_copy "$c/$d" "$VOL/photo/$d"; then n=$((n+1)); else bad=$((bad+1)); printf '%s\0' "$d" >> "$slot/offered.retry"; fi
+      done < <(cat "$slot/offered.list" 2>/dev/null)
+      rm -f "$slot/offered.list"; [ -f "$slot/offered.retry" ] && mv "$slot/offered.retry" "$slot/offered.list"
+      find "$c/可以了" -mindepth 1 -maxdepth 1 -name '@eaDir' -exec rm -rf {} + 2>/dev/null; [ "$bad" = 0 ] && rmdir "$c/可以了" 2>/dev/null
+      echo "$who：放進相簿 $n 個、本人不要的 $skip 個、失敗 $bad 個"
+    fi
+    rm -f "$slot/import_plan.bin"
+    docker run --rm --name phone-import --network none --memory 1g -e TZ=Asia/Taipei \
+      -v "$PWD":/app:ro -v "$PWD/$slot":/scan -v "$VOL/homes/$who/Photos":/me:ro -v "$VOL/photo":/photo:ro \
+      photo-sorter:1 nice -n 10 python /app/phone_import.py --family "$who" --home "$home" || continue
+    [ -f "$slot/import_plan.bin" ] || continue
+    n=0; bad=0
+    while IFS= read -r -d '' s && IFS= read -r -d '' d && IFS= read -r -d '' k; do
+      case "/$s/$d/" in *"/../"*) continue ;; esac
+      if family_copy "$VOL/homes/$who/Photos/$s" "$c/$d"; then n=$((n+1)); else bad=$((bad+1)); continue; fi
+      printf '%s\0' "$d" >> "$slot/offered.list"; printf '%s\0' "$k" >> "$slot/imported.list"
+    done < "$slot/import_plan.bin"
+    [ "$n" -gt 0 ] && chown -R --reference="$c" "$c" 2>/dev/null
+    echo "$who：這次新放 $n 個給本人挑、失敗 $bad 個"
+  done
+}
+if [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]]; then
+  phone_import > logs/手機匯入.txt 2>&1; tail -n 1 logs/手機匯入.txt
+  family_import > logs/家人匯入.txt 2>&1
+fi
 
 # 展示版先做在 display_work，做完由 NAS 本機複製到 display。
 # 容器直接寫的檔案，Cloud Sync 收不到通知、不會上傳（12/23 歐洲照片沒進 App 的原因）

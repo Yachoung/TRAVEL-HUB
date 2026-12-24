@@ -3,7 +3,7 @@
 # 用法：PATH=有 Pillow、numpy、opencv、imageio-ffmpeg 的 python:$PATH bash tests/test_phone.sh
 set -e
 SRC=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-export SORTER_VOL=$T/vol SORTER_UPDATED=1 T
+export SORTER_VOL=$T/vol SORTER_UPDATED=1 T SELF=$SRC/tests/test_phone.sh
 A=$T/vol/docker/photo-sorter; ME=$T/vol/homes/alice/Photos; PH=$T/vol/photo
 mkdir -p "$T/bin" "$A/scan" "$A/logs" "$A/state" "$ME/iPhone/2024/06" "$PH/收件夾"
 cp "$SRC"/{*.py,*.gz,run.sh,retouch_standard.json} "$A/"
@@ -15,6 +15,8 @@ cat > "$T/bin/docker" <<'D'
 A=$SORTER_VOL/docker/photo-sorter
 echo "$*" >> "$T/calls"
 case "$*" in
+  *--family*) [[ "$*" == *"/homes/wife/Photos:/me:ro"* && "$*" == *"/photo:/photo:ro"* && "$*" == *"--network none"* ]] || exit 9
+     exec python3 "$A/phone_import.py" --me "$SORTER_VOL/homes/wife/Photos" --photo "$SORTER_VOL/photo" --out "$A/scan/family/wife" --family wife --home Taoyuan --min-age 0 ;;
   *phone_import.py*) [[ "$*" == *"/Photos:/me:ro"* && "$*" == *"/photo:/photo:ro"* && "$*" == *"--network none"* ]] || exit 9
      exec python3 "$A/phone_import.py" --me "$SORTER_VOL/homes/alice/Photos" --photo "$SORTER_VOL/photo" --out "$A/scan" --home "${@: -1}" --min-age 0 ;;
   *people.py*) exit 0 ;;
@@ -64,6 +66,12 @@ hdr = ["-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast", "-x
        "-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-tag:v", "hvc1"]
 vid("IMG_0100.MOV", *hdr); vid("IMG_0101.MOV", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-vf", "transpose=1,scale=-2:1280")
 P
+python3 - <<'P'
+import os,re
+from pathlib import Path
+t=open(os.environ['SELF'],encoding='utf-8').read();i=t.index('import os, subprocess, sys\n');j=t.index('pic(me / "IMG_0001.jpg"')
+Path(os.environ['T'],'pic.py').write_text(t[i:j].replace('; lib.mkdir(parents=True)',''),encoding='utf-8')
+P
 export SORTER_FFMPEG=$(python3 -c "import imageio_ffmpeg as i; print(i.get_ffmpeg_exe())")
 sum0=$(cd "$ME" && find . -type f -exec md5sum {} + | sort | md5sum)
 bash "$A/run.sh" --execute > "$T/o1" 2>&1; grep -q "還沒執行過" "$A/logs/手機匯入.txt"          # 沒有帳號檔：跳過、照常整理
@@ -89,4 +97,27 @@ bash "$A/run.sh" --execute > "$T/o3" 2>&1; [ ! -e "$D/6-20_100000_iPhone_IMG_000
 grep -q "這次做好 0 部" "$A/logs/影片_最新.txt"; [ -f "$A/display/2024東京/Day2 06-20 深大寺・吉祥寺/6-20_120000_iPhone_IMG_0100.mp4" ]
 sed -i 's/"IMG_0009"/"IMG_0009","IMG_0101"/' "$A/trips.json"; bash "$A/run.sh" --execute > /dev/null 2>&1   # 之後才說不要：App 拿掉、檔案留著
 [ ! -e "$A/display/2024東京/Day2 06-20 深大寺・吉祥寺/6-20_120000_iPhone_IMG_0101.mp4" ]; [ -e "$D/6-20_120000_iPhone_IMG_0101.mov" ]
+# ── 家人：本人同意才讀、先給本人挑、說可以才進相簿
+nowife() { if ls "$D" | grep -q wife; then echo "不該進相簿"; exit 1; fi; }
+W=$T/vol/homes/wife/Photos; C=$W/同意旅行整理; mkdir -p "$W/iPhone/2024/06" "$W/iPhone/2024/01"
+python3 - <<'P'
+import os, shutil
+from pathlib import Path
+src = open(Path(os.environ["T"]) / "pic.py").read(); exec(src)
+W = T / "vol/homes/wife/Photos/iPhone/2024"; me = T / "vol/homes/alice/Photos/iPhone/2024/06"
+pic(W / "06/IMG_7001.jpg", "2024:06:20 10:05:00", seed=71); pic(W / "06/IMG_7002.jpg", "2024:06:20 10:06:00", seed=72); pic(W / "06/IMG_7003.jpg", "2024:06:20 10:07:00", seed=73)
+pic(W / "06/IMG_7004.jpg", "2024:06:20 13:00:00", seed=4, q=60, size=(160, 120))      # 先生傳給她的同一張（檔名、大小都不同）：不重複收
+pic(W / "06/IMG_7005.jpg", "2024:06:08 10:00:00", seed=75)                            # 旅行前的私人照片
+pic(W / "01/IMG_7006.jpg", "2024:06:20 10:08:00", seed=76)                            # 別的月份的資料夾：根本不開
+P
+sumw=$(cd "$W/iPhone" && find . -type f -exec md5sum {} + | sort | md5sum)
+bash "$A/run.sh" --execute > /dev/null 2>&1; [ ! -d "$A/scan/family" ]; nowife              # 沒同意：完全不讀
+mkdir "$C"; bash "$A/run.sh" --execute > "$T/o5" 2>&1; cat "$A/logs/家人匯入.txt"
+G="$C/2024東京/Day2 06-20 深大寺・吉祥寺"; [ "$(ls "$G" | tr '\n' ' ')" = "6-20_100500_wife_IMG_7001.jpg 6-20_100600_wife_IMG_7002.jpg 6-20_100700_wife_IMG_7003.jpg " ] || { ls "$G"; exit 1; }
+nowife; if grep -q "2024/01" "$A/scan/family/wife/scan_cache.json"; then echo "讀到別的月份"; exit 1; fi                            # 還沒說可以：相簿沒有
+rm "$G/6-20_100600_wife_IMG_7002.jpg"; bash "$A/run.sh" --execute > /dev/null 2>&1; nowife; [ ! -e "$G/6-20_100600_wife_IMG_7002.jpg" ]
+mkdir "$C/可以了"; bash "$A/run.sh" --execute > /dev/null 2>&1; cat "$A/logs/家人匯入.txt"
+[ "$(ls "$D" | grep wife | tr '\n' ' ')" = "6-20_100500_wife_IMG_7001.jpg 6-20_100700_wife_IMG_7003.jpg " ] || { ls "$D"; exit 1; }
+[ ! -d "$C/可以了" ]; grep -q wife "$A/display/2024東京/manifest.json"; [ "$sumw" = "$(cd "$W/iPhone" && find . -type f -exec md5sum {} + | sort | md5sum)" ]
+rm -rf "$C"; cp "$W/iPhone/2024/06/IMG_7001.jpg" "$W/iPhone/2024/06/IMG_7008.jpg"; bash "$A/run.sh" --execute > /dev/null 2>&1; [ ! -d "$C" ]; [ ! -s "$A/logs/家人匯入.txt" ]   # 收回同意：不再讀
 echo "手機匯入＋影片 全部通過"

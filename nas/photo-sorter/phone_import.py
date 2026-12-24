@@ -9,6 +9,9 @@
   - 螢幕截圖、LINE 或下載的圖、原況照片的短片、在住家縣市拍的都不收。
   - 旅程資料夾（和還沒整理的來源資料夾）已經有的不重複收。
   - 複製過的記在 imported.list：之後被連拍篩選刪掉的，不會隔天又跑回來。
+
+家人的照片（--family，使用者 2026-12-24）：要本人同意才讀。本人在自己的 Synology Photos 個人空間建「同意旅行整理」資料夾，
+程式才會看，而且只看旅程那幾個月的資料夾；候選照片先複製到那個資料夾給本人挑，本人建「可以了」之後才進相簿（流程在 run.sh）。
 """
 from __future__ import annotations
 
@@ -61,11 +64,34 @@ def same_picture(a: Path, b: Path) -> bool:
     return abs(r1 - r2) <= .02 * max(r1, r2) and bin(h1 ^ h2).count("1") <= 24
 
 
-def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache: Path, say, min_age=600):
+CONSENT = "同意旅行整理"
+
+
+def month_dirs(me: Path, trips) -> list:
+    """家人的備份只開旅程那幾個月的資料夾（Synology Photos 照 年/月 放）。看不出年月的資料夾不讀。"""
+    want = set()
+    for t in trips:
+        d = t.start - dt.timedelta(1)
+        while d <= t.end + dt.timedelta(1):
+            want.add((f"{d.year}", f"{d.month:02d}"))
+            d += dt.timedelta(1)
+    out = []
+    for y, m in sorted(want):
+        out += [p for p in me.glob(f"**/{y}/{m}") if p.is_dir() and CONSENT not in p.parts and "@eaDir" not in p.parts]
+    return out
+
+
+def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache: Path, say, min_age=600, family: str = ""):
     trips = [t for t in trips if t.phone and not t.hold]
-    items, _ = ts.scan([me], cache, say)
+    items, _ = ts.scan(month_dirs(me, trips) if family else [me], cache, say)
     out, stat = [], {t.id: Counter() for t in trips}
     have = {t.id: existing(t, photo, cams) for t in trips}
+    when = {t.id: defaultdict(list) for t in trips}                     # 家人：同一秒拍的再比畫面（互傳的、相機傳到手機的，檔名會不一樣）
+    if family:
+        for t in trips:
+            for v in have[t.id][0].values():
+                for t2, p2 in v:
+                    when[t.id][t2.replace(microsecond=0)].append(p2)
     now = time.time()
     for it in items:
         d = dt.date.fromisoformat(it["t"][:10])
@@ -106,12 +132,16 @@ def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache
                 break
             kind = (p2.suffix.lower() in ps.VIDEO_EXT) == it["video"]
             dup = kind and (abs((t2 - local).total_seconds()) <= 2 or same_picture(p, p2))
+        if family and not dup:
+            dup = any(same_picture(p, p2) for s in (-1, 0, 1) for p2 in when[t.id].get(local + dt.timedelta(seconds=s), ()))
         if dup:
             c["已經有了"] += 1
             continue
         src, stem = ps.source_label(p, p.parent, info, cams)
         if src == "未知":
             src = ps.clean(t.default_source) or "iPhone"
+        if family and (src == "iPhone" or info.make.lower().startswith("apple")):
+            src = ps.clean(family)                                      # 誰拍的：用本人的帳號名稱，連拍篩選才不會跟別人的混在一起
         dst = Path(t.folder) / plc.day_folder / ps.new_name(plc.local, src, stem, p.suffix)
         by[core].append((plc.local, p))
         exact.add((local, st.st_size))
@@ -128,6 +158,7 @@ def main(argv=None) -> int:
     ap.add_argument("--home", required=True)
     ap.add_argument("--trips", default=str(Path(__file__).with_name("trips.json")))
     ap.add_argument("--min-age", type=int, default=600)
+    ap.add_argument("--family", default="", help="家人的帳號名稱（本人同意過的）")
     a = ap.parse_args(argv)
     from PIL import Image
     Image.MAX_IMAGE_PIXELS = None
@@ -141,12 +172,12 @@ def main(argv=None) -> int:
     led = out / "imported.list"
     done = set(led.read_text(encoding="utf-8").split("\0")) if led.exists() else set()
     rows, stat, trips = plan(Path(a.me), Path(a.photo), trips, cams, places, places.home_county(a.home), done,
-                             out / "scan_cache.json", say, a.min_age)
+                             out / "scan_cache.json", say, a.min_age, a.family)
     with open(out / "import_plan.part", "wb") as f:
         for r in rows:
             f.write(b"".join(x.encode("utf-8") + b"\0" for x in r))
     (out / "import_plan.part").replace(out / "import_plan.bin")
-    L = [f"從手機備份匯入（只複製，備份裡的原檔沒有動）{dt.datetime.now():%Y/%m/%d %H:%M}", ""]
+    L = [f"{a.family + '：' if a.family else ''}從手機備份匯入（只複製，備份裡的原檔沒有動）{dt.datetime.now():%Y/%m/%d %H:%M}", ""]
     for t in trips:
         c = stat[t.id]
         L.append(f"{t.name}：這次照片 {c.pop('照片', 0)} 張、影片 {c.pop('影片', 0)} 部" + ("（" + "、".join(f"{k} {v}" for k, v in c.items()) + "）" if c else ""))
