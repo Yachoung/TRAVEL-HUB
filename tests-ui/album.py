@@ -77,6 +77,11 @@ if __name__=='__main__':
     # 分享網址：沒有選取、下載、修圖前
     M=dict(MAN,canDownload=False,exp=1900000000000,items=[{k:v for k,v in x.items() if k!='bfid'} for x in IT]);g.route('**/lh3.googleusercontent.com/**',lambda r:r.fulfill(body=PIC[0],content_type='image/svg+xml'))
     g.evaluate("M=>{window.fetch=async()=>({json:async()=>({ok:true,data:M})});TH.go('#/s/x')}",M);g.wait_for_timeout(700);assert g.locator('#ph_sel').count()==0;g.click('.pw-t[data-i="0"]');g.wait_for_timeout(400);assert g.locator('.av-dl,.av-ba button').count()==0;assert '還沒上傳' not in g.inner_text('#album-viewer');g.click('.av-x')
+    # 照片很多：後端分幾次數，畫面有進度；連不上時講人話、可以重試
+    b.close();b,g=start(p);shot=lambda n:g.screenshot(path=O+n+'.png')
+    g.evaluate("""M=>{let n=0;const f=TH.api;window._bad=true;TH.api=async(a,x)=>{if(a!=='album.manifest')return f(a,x);if(window._bad)throw new TypeError('Load failed');n++;await new Promise(r=>setTimeout(r,700));const k=Math.min(M.items.length,n*80);return {...JSON.parse(JSON.stringify(M)),items:M.items.slice(0,k),pending:M.items.length-k,more:k<M.items.length}}}""",MAN)
+    g.evaluate("TH.go('#/album/K')");g.wait_for_selector('#al_re');assert 'Load failed' not in g.inner_text('#view');shot('13_failed')
+    g.evaluate("window._bad=false");g.click('#al_re');g.wait_for_function("/正在整理照片/.test(document.querySelector('#view').innerText)");shot('14_counting');g.wait_for_selector('.pw-t');assert g.locator('.pw-t').count()==len(IT)
     assert not g.errs,g.errs;b.close()
     # 影片：照時間排進照片裡、有長度、按了才播放、換張就停、一起選時不當照片下載
     V=[dict(id='v0',kind='video',day='2026-12-05',t='2026-12-05T08:05:00',src='iPhone',fid='F2',vid='VID0',dur=12.4,w=1920,h=1080),dict(id='v1',kind='video',day='2026-12-05',t='2026-12-05T08:28:00',src='iPhone',fid='F5',vid='VID1',dur=95,w=1080,h=1920)]

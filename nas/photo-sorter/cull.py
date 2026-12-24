@@ -3,7 +3,7 @@
 連拍篩選（photo-sorter v2）
 
 在旅程每天資料夾裡，把「同一個人、幾秒內連拍、畫面幾乎一樣」的照片分成一組，
-每組只留分數最高的 N 張（預設 2），其餘刪除；留下的若有閉眼或臉糊、而同組有好的，也刪。
+每組只留分數最高的 N 張（預設 2），其餘移到「待刪照片」，30 天後才真的刪；留下的若有閉眼或臉糊、而同組有好的，也一樣。
 單張照片（不是連拍）不刪，只在報告列「建議檢查」。
 
 判斷方式（跟《旅行影集做法》同一套）：
@@ -17,11 +17,14 @@
 """
 from __future__ import annotations
 
+import datetime
+import filecmp
 import io
 import json
 import math
 import os
 import re
+import shutil
 import urllib.request
 import zipfile
 from dataclasses import dataclass, field
@@ -45,6 +48,62 @@ DEFAULTS = {
     "global_blur_ratio": 0.35,
     "analyze_px": 1600,
 }
+
+
+# ───────────── 待刪照片（使用者 12/24：連拍不要直接刪，30 天後才刪）─────────────
+TRASH_NAME = "待刪照片"     # 放在 docker/photo-sorter 底下，不會出現在 Synology Photos
+TRASH_DAYS = 30
+TRASH_NOTE = """這裡是照片整理篩掉的照片（連拍、同一張的重複副本）。
+每個日期資料夾會在 30 天後自動刪除。
+
+想留下某一張：
+1. 把它搬回 photo 裡原本的旅程資料夾（這裡的資料夾名稱跟原本一樣）。
+2. 檔名最後加上 _keep，例如 12-11_105955_iPhone_IMG_5563_keep.jpg，下次就不會再被篩掉。
+"""
+
+
+def to_trash(path: Path, state_dir: Path, today: Optional[datetime.date] = None) -> Path:
+    """移到待刪區。先複製、逐位元比對相同，才刪原本那份；中間出錯就丟例外，原本那份不動。"""
+    root = Path(state_dir).parent / TRASH_NAME
+    day = (today or datetime.date.today()).isoformat()
+    folder = root / day / path.parent.parent.name / path.parent.name
+    folder.mkdir(parents=True, exist_ok=True)
+    note = root / "說明.txt"
+    if not note.exists():
+        note.write_text(TRASH_NOTE, encoding="utf-8")
+    dst, n = folder / path.name, 2
+    while dst.exists():
+        dst = folder / f"{path.stem}_{n}{path.suffix}"
+        n += 1
+    tmp = folder / f".{dst.name}.part"
+    try:
+        shutil.copy2(path, tmp)
+        if not filecmp.cmp(path, tmp, shallow=False):
+            raise OSError("複製後內容不同")
+        os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
+    path.unlink()
+    return dst
+
+
+def purge_trash(state_dir: Path, log, today: Optional[datetime.date] = None) -> int:
+    """刪掉滿 30 天的日期資料夾。只認 YYYY-MM-DD 這種名字，其他東西一律不碰。"""
+    root = Path(state_dir).parent / TRASH_NAME
+    limit = (today or datetime.date.today()) - datetime.timedelta(days=TRASH_DAYS)
+    n = 0
+    for d in sorted(root.iterdir()) if root.is_dir() else []:
+        if d.is_symlink() or not d.is_dir() or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d.name):
+            continue
+        try:
+            if datetime.date.fromisoformat(d.name) <= limit:
+                shutil.rmtree(d)
+                n += 1
+        except (ValueError, OSError) as e:
+            log.warning("待刪照片：%s 沒清掉（%s）", d.name, e)
+    if n:
+        log.info("待刪照片：清掉 %d 個滿 %d 天的資料夾", n, TRASH_DAYS)
+    return n
 
 
 # ───────────── 模型 ─────────────
@@ -270,6 +329,8 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
              planned: Optional[dict] = None):
     """planned：試跑時「預計會歸進來」的檔案 {資料夾: [(新檔名, 收件夾裡的路徑)]}，一起分組判斷但不會刪。"""
     cfg = {**DEFAULTS, **(cfg_in or {})}
+    if execute:
+        purge_trash(state_dir, log)
     if not cfg["enabled"]:
         return []
     cache_file = state_dir / "cull_cache.json"
@@ -331,11 +392,12 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
                     continue  # 單張好照片不列
                 if act == "delete" and execute:
                     try:
-                        p.path.unlink()
+                        to_trash(p.path, state_dir)
                         cache.pop(str(p.path), None)
                         status = "連拍-已刪除"
+                        why += "；移到待刪照片，30 天後刪除"
                     except Exception as e:
-                        status, why = "錯誤", f"刪除失敗：{e}"
+                        status, why = "錯誤", f"移到待刪照片失敗，照片沒動：{e}"
                 else:
                     status = {"delete": "連拍-會刪除" if not execute else "連拍-已刪除",
                               "keep": "連拍-保留", "check": "單張-建議檢查"}[act]

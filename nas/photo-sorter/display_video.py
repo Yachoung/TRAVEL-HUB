@@ -196,7 +196,7 @@ def run(cfg: dict, base: Path, minutes: float) -> dict:
     log.info("影片展示版：要做 %d 部", len(todo))
     for i, (p, dst, rel, key) in enumerate(todo, 1):
         if time.time() > end:
-            log.info("今晚時間到，剩 %d 部下次接著做", len(todo) - i + 1)
+            log.info("時間到，剩 %d 部下次接著做", len(todo) - i + 1)
             break
         res["left"] -= 1
         try:
@@ -220,6 +220,12 @@ def run(cfg: dict, base: Path, minutes: float) -> dict:
     return res
 
 
+def minutes_left(now: float, minutes: float) -> float:
+    """白天跑的不限時數，做到 run.sh 給的停止時間（18:00）；沒給（晚上手動跑）就照原本上限。"""
+    stop = os.environ.get("SORTER_STOP")
+    return (float(stop) - now) / 60 if stop else minutes
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(Path(__file__).with_name("config.json")))
@@ -236,7 +242,7 @@ def main(argv=None) -> int:
     except OSError:
         log.error("照片整理還在跑，這次不做影片")
         return 2
-    r = run(cfg, base, a.minutes)
+    r = run(cfg, base, minutes_left(time.time(), a.minutes))
     text = f"影片展示版 {dt.datetime.now():%Y/%m/%d %H:%M}：這次做好 {r['made']} 部（{r['mb']:.0f} MB）、之前做好 {r['ready']} 部、失敗 {r['failed']} 部、還剩 {r['left']} 部\n"
     if r["made"] or r["failed"] or r.get("checked"):
         display.run_display(cfg, base, ps, True, log)     # 清單檔補上影片

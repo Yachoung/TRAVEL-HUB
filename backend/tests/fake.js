@@ -8,6 +8,7 @@ module.exports = function (opt) {
     getDataRange: () => ({ getValues: () => rows }), appendRow: (x) => rows.push(x) });
   const sheets = { docs: mk([['id', 'kind', 'trip', 'json', 'updated', 'deleted']]), tokens: mk([['t'], ['ED', 'per_wife', 'editor', '', '']]) };
   const props = { OWNER_TOKEN: 'OWN', GOOGLE_MAPS_KEY: 'k', SERPAPI_KEY: 'k', GEMINI_KEY: 'k' };
+  if (opt.hubFolder) props.HUB_FOLDER = opt.hubFolder;
   let files = 0, shared = 0; const store = {};
   const g = {
     SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => sheets[n] }) },

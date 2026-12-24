@@ -5,6 +5,7 @@ SRC=$(cd "$(dirname "$0")/.." && pwd); T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 mkdir "$T/bin" "$T/nas"
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
+[ "$1" = ps ] && { echo "$BUSY"; exit 0; }
 [ "$1" = image ] && exit 0
 [[ "$*" == *display_video.py* || "$*" == *phone_import.py* || "$*" == *people.py* ]] && exit 0
 echo "$*" >> calls.txt
@@ -22,4 +23,6 @@ bash run.sh --execute > /dev/null; [ "$(cat display/index.json)" = 22 ]; [ -f "d
 ino=$(stat -c %i "$D1/a.jpg"); bash run.sh --execute > /dev/null; [ "$(stat -c %i "$D1/a.jpg")" = "$ino" ]     # 之後：沒變的不重傳
 echo 'rm -r "display_work/新旅程"; CODE=1' > act.sh; if bash run.sh --execute > /dev/null; then exit 1; fi; [ ! -e "display/新旅程" ]   # 刪除跟著刪、錯誤碼保留
 echo 'rm -rf display_work/*' > act.sh; bash run.sh --execute > /dev/null; [ -f "$D1/a.jpg" ]                  # 沒做出來就不清空
+n=$(wc -l < calls.txt); BUSY=abc bash run.sh --execute | grep -q 還在跑; [ "$(wc -l < calls.txt)" = "$n" ]          # 上一次還在跑：不重複開
+grep -q -- '--cpu-shares 128' calls.txt
 echo "展示版複製 全部通過"

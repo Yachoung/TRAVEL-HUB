@@ -10,6 +10,7 @@ cp "$SRC"/{*.py,*.gz,run.sh,retouch_standard.json} "$A/"
 sed -i "s#^export PATH=.*#export PATH=$T/bin:\$PATH#" "$A/run.sh"
 cat > "$T/bin/docker" <<'D'
 #!/bin/bash
+[ "$1" = ps ] && { echo "$BUSY"; exit 0; }
 [ "$1" = image ] && exit 0
 A=$SORTER_VOL/docker/photo-sorter
 echo "$*" >> "$T/calls"
