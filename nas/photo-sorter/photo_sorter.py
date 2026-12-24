@@ -54,7 +54,7 @@ try:
 except Exception:
     HEIF_OK = False
 
-VERSION = "3.3.0"
+VERSION = "3.3.1"
 
 IMAGE_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png", ".dng", ".raf", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v"}
@@ -1026,9 +1026,11 @@ def main(argv=None) -> int:
     if enh_cfg.get("enabled") and not args.no_enhance:
         try:
             import enhance
-            erows = enhance.run_enhance(day_folders, enh_cfg, state_dir, Path(cfg.get("model_dir", base / "models")),
-                                        execute, log, sys.modules[__name__],
-                                        trips=load_trips((base / cfg.get("trips_file", "trips.json")).resolve())[1])
+            tfile, mdir = (base / cfg.get("trips_file", "trips.json")).resolve(), Path(cfg.get("model_dir", base / "models"))
+            if execute:
+                erows = enhance.run_isolated(day_folders, enh_cfg, state_dir, mdir, log, tfile)
+            else:
+                erows = enhance.run_enhance(day_folders, enh_cfg, state_dir, mdir, False, log, sys.modules[__name__], trips=load_trips(tfile)[1])
             etext = enhance.format_report(erows)
             (log_dir / "修圖_最新.txt").write_text(f"修圖（{mode}）{stamp}\n" + etext, encoding="utf-8")
             log.info(etext.splitlines()[0])

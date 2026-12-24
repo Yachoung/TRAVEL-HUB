@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
 import math
 import os
-import time
 import shutil
+import subprocess
+import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -208,7 +211,37 @@ def tone(img, f: dict, p: dict, strip: int = 512):
 
 # ───────────── 臉 ─────────────
 
+BIG_FACE = 700                                          # 臉寬超過這個（像素）就縮小算
+
+
 def retouch_face(img, pts, target: float, c: dict, makeup: bool):
+    """大頭照：臉很大時整張臉用原尺寸算會吃 1.7～3 GB（12/24 修到一半被停掉的原因）。
+    縮小算出「改了多少」，再放大加回原尺寸，原本的細節不變。"""
+    w, h = np.ptp(pts[:33, 0]), np.ptp(pts[:33, 1])
+    k = BIG_FACE / max(w, 1)
+    if k >= 1:
+        return _retouch_face(img, pts, target, c, makeup)
+    H, W = img.shape[:2]
+    x0, x1 = int(max(0, pts[:, 0].min() - w * .55)), int(min(W, pts[:, 0].max() + w * .55))
+    y0, y1 = int(max(0, pts[:, 1].min() - h * .75)), int(min(H, pts[:, 1].max() + h * .65))
+    src = img[y0:y1, x0:x1]
+    small = cv2.resize(src, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    sx, sy = small.shape[1] / src.shape[1], small.shape[0] / src.shape[0]
+    new = small.copy()
+    r = _retouch_face(new, ((pts - [x0, y0]) * [sx, sy]).astype(np.float32), target, c, makeup)
+    if r is None:
+        return None
+    d = new.astype(np.float32) - small
+    h1, w1 = src.shape[:2]
+    for a in range(0, h1, 256):                         # 一條一條放大，記憶體不會跟著照片變大
+        b = min(a + 256, h1)
+        mx, my = np.meshgrid((np.arange(w1, dtype=np.float32) + .5) * sx - .5, (np.arange(a, b, dtype=np.float32) + .5) * sy - .5)
+        q = cv2.remap(d, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        src[a:b] = np.clip(src[a:b] + q + .5, 0, 255).astype(np.uint8)
+    return r
+
+
+def _retouch_face(img, pts, target: float, c: dict, makeup: bool):
     """直接改 img。target＝這種環境的臉部亮度目標；makeup＝唇、眼下、眉毛要不要動。"""
     w, h = np.ptp(pts[:33, 0]), np.ptp(pts[:33, 1])
     H, W = img.shape[:2]
@@ -418,7 +451,7 @@ def _purge(old_root: Path):
             pass
 
 
-def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps, trips=()) -> list[dict]:
+def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps, trips=(), on_row=None) -> list[dict]:
     std = load_standard()
     cfg = {"max_per_run": 5000, "max_minutes": 300, "quality": 92, **cfg_in}
     by_folder = {t.folder: t for t in trips}
@@ -438,6 +471,16 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
         if execute:
             _save(state_file, state)
     redo, done = set(state["redo"]), state["done"]
+    hurt = state.setdefault("hurt", {})                 # 修到這張時整個被停掉（記憶體不夠）：[檔案大小, 次數]，兩次就跳過
+    now = state_dir / "retouch_now.txt"
+    if execute and now.exists():
+        r = now.read_text(encoding="utf-8")
+        size = next((p.stat().st_size for p in photos if rel(p) == r), None)
+        if size is not None and r not in done:
+            hurt[r] = [size, hurt[r][1] + 1 if hurt.get(r, [0])[0] == size else 1]
+            log.warning("修圖：上次修到 %s 時中斷（第 %d 次）", r, hurt[r][1])
+        _save(state_file, state)
+        now.unlink()
     todo = []
     for p in photos:
         r, size, e = rel(p), p.stat().st_size, _edit_of(p)
@@ -445,7 +488,10 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
             continue
         if e and r not in redo:
             continue                                    # 家人手動修的
+        if hurt.get(r, [0, 0])[0] == size and hurt[r][1] >= 2:
+            continue                                    # 用原檔展示
         todo.append((p, r, size, e))
+    todo.sort(key=lambda t: t[1] in hurt)               # 出過事的排最後，不擋到別張
     if not execute:
         log.info("修圖：%d 張會照新標準修（其中 %d 張換掉舊修圖版；試跑不動檔案）", len(todo), sum(1 for t in todo if t[3]))
         return [dict(status="試跑-會檢查", folder=p.parent.name, file=p.name, actions="", verdict="") for p, *_ in todo]
@@ -466,6 +512,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
             batch = batch[:i]
             break
         tmp = p.with_name("." + p.stem + "_edit.jpg.part")
+        now.write_text(r, encoding="utf-8")
         try:
             trip = by_folder.get(p.parent.parent.name)
             im, rgb, icc = _load(p)
@@ -491,16 +538,68 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
             log.warning("修圖失敗 %s：%s", p, e)
             tmp.unlink(missing_ok=True)
             rows.append(dict(status="錯誤", folder=p.parent.name, file=p.name, actions=str(e), verdict=""))
-        if i % 10 == 9 or i == len(batch) - 1:
-            state["redo"] = sorted(redo)
-            _save(state_file, state)
+        if on_row:
+            on_row(rows[-1])
+        state["redo"] = sorted(redo)                    # 每張都記：中斷時才不會把剛修好的誤認成「家人手動修的」
+        _save(state_file, state)
         if i % 50 == 49:
             log.info("修圖：%d/%d", i + 1, len(batch))
     state["redo"] = sorted(redo)
     _save(state_file, state)
+    now.unlink(missing_ok=True)
     if len(todo) > len(batch):
         log.info("修圖：還有 %d 張留到下次", len(todo) - len(batch))
     return rows
+
+
+def run_isolated(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, log, trips_file: Path, chunk=400) -> list[dict]:
+    """正式執行用：修圖放在另一個程式裡，一次最多 chunk 張就換新的。萬一被系統停掉，只停那個程式，
+    這邊接著重開，做不完也一定會繼續做展示版和報告（12/24 整個停掉，修好的 2,850 張都沒上傳）。"""
+    cfg = {"max_per_run": 5000, "max_minutes": 300, **cfg_in}
+    end, left, rows, dead = time.time() + cfg["max_minutes"] * 60, cfg["max_per_run"], [], 0
+    job, res = state_dir / "retouch_job.json", state_dir / "retouch_rows.jsonl"
+    while left > 0 and time.time() < end and dead < 10:
+        res.unlink(missing_ok=True)
+        n = min(chunk, left)
+        _save(job, dict(days=[str(d) for d in day_folders], state=str(state_dir), model=str(model_dir), trips=str(trips_file), rows=str(res),
+                        cfg={**cfg_in, "max_per_run": n, "max_minutes": max(0, (end - time.time()) / 60)}))
+        rc = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(job)]).returncode
+        got = [json.loads(x) for x in res.read_text(encoding="utf-8").splitlines() if x.endswith("}")] if res.exists() else []
+        rows += got
+        left -= len(got)
+        if rc == 0 and len(got) < n:                    # 都做完了，或時間到了
+            break
+        if rc != 0:
+            dead += 1
+            log.warning("修圖程式中斷（代碼 %d），接著做下一批", rc)
+    for f in (job, res):
+        f.unlink(missing_ok=True)
+    for r, (_, k) in _json(state_dir / "retouch_state.json", {}).get("hurt", {}).items():
+        if k >= 2:
+            rows.append(dict(status="錯誤", folder=r.split("/")[1], file=r.split("/")[-1], actions="修這張會中斷，先用原檔", verdict=""))
+    return rows
+
+
+def _worker(job: Path) -> int:
+    import photo_sorter as ps
+    try:                                                # 記憶體不夠時，先停這個，不要停到主程式
+        Path("/proc/self/oom_score_adj").write_text("1000")
+    except OSError:
+        pass
+    j = json.loads(job.read_text(encoding="utf-8"))
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", stream=sys.stdout)
+    logs = Path(j["state"]).parent / "logs"
+    if logs.is_dir():
+        h = logging.FileHandler(logs / "修圖紀錄.log", encoding="utf-8")
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        logging.getLogger().addHandler(h)
+    with open(j["rows"], "a", encoding="utf-8") as f:
+        def on_row(r):
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+            f.flush()
+        run_enhance([Path(d) for d in j["days"]], j["cfg"], Path(j["state"]), Path(j["model"]), True, logging.getLogger("retouch"), ps,
+                    trips=ps.load_trips(Path(j["trips"]))[1], on_row=on_row)
+    return 0
 
 
 def format_report(rows: list[dict]) -> str:
@@ -516,3 +615,7 @@ def format_report(rows: list[dict]) -> str:
         if r["status"] in ("已修圖", "錯誤") or r["status"].startswith("放棄"):
             lines.append(f"   {r['status']}｜{r['folder']}／{r['file']}｜{r['actions']}")
     return "\n".join(lines) + "\n"
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--worker"]:
+    sys.exit(_worker(Path(sys.argv[2])))

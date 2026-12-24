@@ -59,4 +59,43 @@ done = {x["file"] for x in run()}; assert done == {f"{name(i)}.jpg" for i in (1,
 assert all(ed(i).read_bytes() == b for i, b in hand.items()), "手動修的不能動"
 # 30 天後才清舊檔
 d = st / "old_edits" / f"{dt.date.today() - dt.timedelta(days=40)}"; d.mkdir(); run(); assert not d.exists() and any((st / "old_edits").iterdir())
+
+# 修到一半被系統停掉：別張照樣做完；同一張停兩次就跳過，之後也不再試；修好的都有記到
+E.load_standard = lambda: std
+day2 = tmp / "photo" / "測試" / "Day2 12-12 大阪"; day2.mkdir(); st2 = tmp / "state2"; st2.mkdir()
+for i in range(1, 8): Image.fromarray(warm).save(day2 / f"12-12_1200{i:02d}_粗勇_IMG_{i}.jpg", quality=95)
+class Killed(BaseException): pass
+real, bad = E.enhance, {"n": 0}
+def boom(img, *a):
+    if Path(st2 / "retouch_now.txt").read_text(encoding="utf-8").endswith("IMG_3.jpg"): bad["n"] += 1; raise Killed
+    return real(img, *a)
+E.enhance = boom
+class RC:
+    def __init__(self, c): self.returncode = c
+def fake(cmd):
+    try: return RC(E._worker(Path(cmd[-1])))
+    except Killed: return RC(-9)
+sys.modules["enhance"], E.subprocess = E, type("S", (), {"run": staticmethod(fake)})
+iso = lambda: E.run_isolated([day2], {}, st2, tmp, log, tmp / "trips.json", chunk=2)
+r = iso(); ok = [x for x in r if x["status"] == "已修圖"]
+assert len(ok) == 6 and bad["n"] == 2 and len(list(day2.glob("*_edit.jpg"))) == 6, (r, bad)
+assert sum("中斷" in x["actions"] for x in r) == 1 and len(json.loads((st2 / "retouch_state.json").read_text(encoding="utf-8"))["done"]) == 6
+assert not [x for x in iso() if x["status"] == "已修圖"] and bad["n"] == 2 and not list(st2.glob("retouch_[jrn]o*"))
+E.enhance = real
+# 大頭照：記憶體不跟著臉變大，亮度結果跟小圖一致
+import resource
+p = np.zeros((106, 2), np.float32)
+def el2(x, y, a, b, n, e=2 * np.pi): t = np.linspace(0, e, n); return np.stack([.5 + x * .4 + a * .4 * np.cos(t), .5 + (y + b * np.sin(t)) * .54], 1)
+p[:33] = el2(0, 0, .5, .5, 33, np.pi)
+for s, q in ((slice(33, 43), el2(-.2, -.1, .09, .03, 10)), (slice(87, 97), el2(.2, -.1, .09, .03, 10)), (slice(43, 52), el2(-.2, -.2, .12, .02, 9)),
+             (slice(97, 106), el2(.2, -.2, .12, .02, 9)), (slice(52, 72), el2(0, .28, .15, .05, 20)), (slice(72, 87), el2(0, .08, .08, .08, 15))): p[s] = q
+face = np.full((1500, 1500, 3), (110, 150, 205), np.uint8); face[:, :750] = (face[:, :750] * .6).astype(np.uint8)
+import cv2
+rs = []
+for n in (1500, 5000):
+    im = cv2.resize(face, (n, n)); m0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    r = E.retouch_face(im, p * n, 65, std["face"], True); rs.append((r, cv2.resize(im, (500, 500), interpolation=cv2.INTER_AREA).astype(int)))
+    used = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - m0) / 1024
+assert used < 450, used
+assert abs(rs[0][0][1] - rs[1][0][1]) < 1 and np.abs(rs[0][1] - rs[1][1]).mean() < 1, (rs[0][0], rs[1][0], np.abs(rs[0][1] - rs[1][1]).mean())
 print("自動修圖 全部通過")
