@@ -16,13 +16,19 @@ ex.get_ifd(0x8825).update({1: "N", 2: (34.0, 59.0, 0.0), 3: "E", 4: (135.0, 46.0
 Image.fromarray(big).save(day / "12-11_100017_粗勇_IMG_1.jpg", exif=ex.tobytes())
 Image.fromarray(big[:, :, ::-1]).save(day / "12-11_100017_粗勇_IMG_1_edit.jpg")
 Image.fromarray(big[:800, :600]).save(day / "12-11_100500_媽媽_IMG_2.jpg")
+sx = Image.Exif(); sx.get_ifd(0x8769)[37510] = b"ASCII\0\0\0Screenshot"
+Image.fromarray(big[:900, :700]).save(day / "12-11_100600_iPhone_IMG_9.jpg", exif=sx.tobytes())      # 截圖：不展示
+for n in ("Day10 12-20 x", "Day2 12-12 y"):
+    (day.parent / n).mkdir()
 (tmp / "trips.json").write_text(json.dumps({"trips": [{"id": "t", "name": "測試", "folder": "測試", "start": "2026-12-11",
-                                                       "end": "2026-12-12", "timezone": "Asia/Tokyo"}]}), encoding="utf-8")
+                                                       "end": "2026-12-20", "timezone": "Asia/Tokyo"}]}), encoding="utf-8")
 cfg = {"output_root": str(tmp / "photo"), "trips_file": str(tmp / "trips.json"), "display_root": str(tmp / "display")}
 log = logging.getLogger("t")
 r = display.run_display(cfg, tmp, ps, True, log)[0]
 assert r["photos"] == 2 and r["made"] == 2, r
 m = json.loads((tmp / "display" / "測試" / "manifest.json").read_text(encoding="utf-8"))
+assert [d["date"] for d in m["days"]] == ["2026-12-11", "2026-12-12", "2026-12-20"], m["days"]
+assert (day / "12-11_100600_iPhone_IMG_9.jpg").exists(), "截圖的原檔不可以刪"
 a, b = m["items"]
 assert a["edited"] and a["file"] == "Day1 12-11 京都/12-11_100017_粗勇_IMG_1.jpg" and max(a["w"], a["h"]) == 2560, a
 bf = tmp / "display" / "測試" / a["before"]

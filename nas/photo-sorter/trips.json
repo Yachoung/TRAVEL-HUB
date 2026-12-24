@@ -21,6 +21,7 @@
   "trips": [
     {
       "id": "2026-kyoto-osaka",
+      "exclude": ["IMG_4188"],
       "name": "京阪紅葉旅",
       "folder": "2026京都大阪",
       "portrait": true,
@@ -49,6 +50,7 @@
     },
     {
       "id": "2026-austria-czech",
+      "exclude": ["IMG_3175", "IMG_4147"],
       "name": "2026 奧地利・德國・捷克",
       "folder": "2026奧德捷",
       "start": "2026-02-16",
