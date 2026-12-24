@@ -112,6 +112,7 @@
       (todo.length && d.stage !== 'review' ? '<button class="note amber" data-go="#/before/' + id + '/book">' + icon('ticket', 22) + '<span><b>' + todo.length + ' 個要先訂</b><br>' + esc(todo.map((x) => x.data.name).join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : '') +
       '<div class="tl2">' + tools(t) + '</div>' + days +
       (d.appUrl ? '<a class="vcard pad lnb" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">' + icon('external-link', 20) + '打開這趟的旅行 App' + icon('chevron-right', 20) + '</a>' : '') +
+      (/^https:\/\//.test(d.docUrl || '') ? '<a class="vcard pad lnb" href="' + esc(d.docUrl) + '" target="_blank" rel="noopener">' + icon('file-text', 20) + '<span class="grow">原始行程檔<br><small class="muted">' + esc(d.docName || '') + '</small></span>' + icon('chevron-right', 20) + '</a>' : '') +
       '<section><h2 class="sec">成員</h2><div class="vcard pad">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
         '<div class="list-item"><div class="grow"><b>' + esc(m.data.name) + '</b>' + (m.data.virtual ? ' <span class="tag">虛擬成員</span>' : '') +
         '<div class="muted small">每日步數上限 ' + Number(m.data.stepLimit || 18000).toLocaleString() + ' 步</div></div>' +

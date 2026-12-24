@@ -10,16 +10,16 @@
   L.kind = (x) => { const c = cat(x); return /交通/.test(c) ? 'move' : c === '住宿' ? 'hotel' : X.CATS[c][0] === '吃喝' && c !== '市場' ? 'food' : c === '伴手禮' || c === '藥妝' || c === '百貨・商場' ? 'shop' : 'sight'; };
   L.sceneOf = (x, t) => { if (x.art) return src(x.art); const f = SC.find((q) => q[0] === cat(x)); return f ? src(t && eu(t) && !/museum/.test(f[1]) ? 'alps' : f[1]) : ''; };
   /** 手繪素材（素材庫有才用）。回傳編號，沒有就空字串 */
-  L.art = (x) => A.find(x, cat(x));
+  L.art = (x) => { const a = A.find(x, cat(x)); return x.art || !/^(pagoda|tahoto|stone-pagoda|torii|gate|castle|shrine)$/.test(a) || x.lng == null || x.lng > 129 ? a : ''; };   // 日本樣子的塔、鳥居、城不拿去畫韓國、越南的寺廟
   /** 小縮圖：手繪素材放在同一個米色底上，顏色才不會亂；沒有素材就用原本的圖示 */
   L.thumb = (x, size) => { const a = L.art(x); return a && A.BY[a].cat !== 'background' ? '<span class="th art"><img src="' + A.url(a) + '" alt="" loading="lazy"></span>' : a ? '<img class="th" src="' + A.url(a) + '" alt="">' : '<span class="th ic">' + icon(L.icon(x), size || 22) + '</span>'; };
   /** 水彩背景：有對得上的地方才用 */
-  const BG = [[/哈修塔特|哈爾施塔特/, 'lake-town'], [/國王湖/, 'lake-chapel'], [/新天鵝堡|福森/, 'alps-valley'], [/庫倫洛夫|布拉格|捷克/, 'red-roofs'], [/奧地利|薩爾斯堡/, 'lake-town'], [/德國|慕尼黑/, 'alps-valley'], [/嵐山|竹林/, 'bamboo'], [/祇園|清水寺|高台寺/, 'gion'], [/紅葉|永觀堂|真如堂|東福寺/, 'maple-garden'], [/鴨川/, 'river'], [/大阪城/, 'osaka-castle']];
+  const BG = [[/四國|四国|松山城|道後|瀨戶內|瀬戸内/, 'seto-castle'], [/內藏山|晨靜樹木園|南怡島/, 'maple-pavilion'], [/首爾|景福宮|昌德宮|德壽宮|韓國/, 'seoul-palace'], [/越南|會安|來遠橋/, 'hoi-an'], [/川越/, 'old-town-clock'], [/淺草|浅草/, 'asakusa'], [/東北|松島/, 'pine-isles'], [/哈修塔特|哈爾施塔特/, 'lake-town'], [/國王湖/, 'lake-chapel'], [/新天鵝堡|福森/, 'alps-valley'], [/庫倫洛夫|布拉格|捷克/, 'red-roofs'], [/奧地利|薩爾斯堡/, 'lake-town'], [/德國|慕尼黑/, 'alps-valley'], [/嵐山|竹林/, 'bamboo'], [/祇園|清水寺|高台寺/, 'gion'], [/紅葉|永觀堂|真如堂|東福寺/, 'maple-garden'], [/鴨川/, 'river'], [/大阪城/, 'osaka-castle']];
   L.bg = (txt) => { const f = BG.find((q) => q[0].test(txt || '')); return f ? A.url('bg-' + f[1]) : ''; };
   const rank = (x) => { const i = SC.findIndex((q) => q[0] === cat(x)); return i < 0 ? 99 : i; };
   const sights = (list) => list.filter((s) => L.kind(s.data) === 'sight');
   /** 旅程封面：地名有專屬插畫就用；沒有就看必去是什麼 */
-  L.cover = (t, stops) => { const w = L.bg([t.name, t.city, t.country].join(' ')) || (/京都/.test(t.city || '') ? A.url('bg-gion') : /大阪/.test(t.city || '') ? A.url('bg-osaka-castle') : ''); if (w) return w; if (eu(t)) return src('alps'); const s = [t.city, t.name].join(' '); if (/京都|大阪|北海道|札幌|小樽|函館|旭川|富良野|青森|長野|奈良|金澤|鎌倉/.test(s)) return DD.scene(t, t.city); const m = sights(stops || []).filter((q) => q.data.must).sort((a, b) => rank(a.data) - rank(b.data))[0]; return (m && L.sceneOf(m.data, t)) || DD.scene(t, t.city); };
+  L.cover = (t, stops) => { const w = L.bg([t.name, t.city, t.country].join(' ')) || (/京都/.test(t.city || '') ? A.url('bg-gion') : /大阪/.test(t.city || '') ? A.url('bg-osaka-castle') : ''); if (w) return w; const j = [t.name, t.city].join(' '); if (/北海道|札幌|小樽|函館|旭川|富良野/.test(j)) return A.url('bg-snow-town'); if (/東京/.test(j)) return A.url('bg-asakusa'); if (eu(t)) return src('alps'); const s = [t.city, t.name].join(' '); if (/京都|大阪|北海道|札幌|小樽|函館|旭川|富良野|青森|長野|奈良|金澤|鎌倉/.test(s)) return DD.scene(t, t.city); const m = sights(stops || []).filter((q) => q.data.must).sort((a, b) => rank(a.data) - rank(b.data))[0]; return (m && L.sceneOf(m.data, t)) || DD.scene(t, t.city); };
   /** 這天的主題和插畫：先看必去，再看景點，都沒有就寫經過哪裡 */
   L.day = (o, day) => {
     const list = o.stops.filter((s) => s.data.day === day).sort((a, b) => a.data.order - b.data.order), all = sights(list), must = all.filter((s) => s.data.must), pick = must.concat(all.filter((s) => !s.data.must)).slice(0, 2);
