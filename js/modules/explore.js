@@ -166,11 +166,11 @@
   }
 
   function card(p) {
-    const d = p.data, ic = TH.icon, img = d.img || ((d.shots || [])[0] ? TH.fileUrl(d.shots[0]) : ''), sc = TH.look.sceneOf(d);
+    const d = p.data, ic = TH.icon, img = d.img || ((d.shots || [])[0] ? TH.fileUrl(d.shots[0]) : ''), art = TH.look.art(d), sc = art ? '' : TH.look.sceneOf(d);
     const fresh = d.status === '待確認' && d.source === 'shortcut', costs = d.costs || (d.cost ? [d.cost] : []);
     const facts = [d.dwell && d.dwell.text && d.dwell.max != null && TH.dwellZh ? '停留 ' + TH.dwellZh(d.dwell) : '', ...costs.map((x) => (x.label ? x.label + ' ' : '') + TH.costText(x)), ...(d.tags || []).filter((t) => t !== '捷徑')].filter(Boolean);
     return '<div class="vcard pcd">' + (fresh ? '<div class="note amber sm">' + ic('sparkles', 18) + '<span>捷徑自動加入，地點對嗎？</span><button data-ok="' + esc(p.id) + '">對</button><button data-del="' + esc(p.id) + '">刪除</button></div>' : '') +
-      '<div class="pt">' + (img || sc ? '<img class="th" src="' + esc(img || sc) + '" alt="" referrerpolicy="no-referrer">' : '<span class="th ic">' + ic(TH.look.icon(d), 24) + '</span>') + '<div class="grow"><small>' + esc([d.type, d.city, d.area].filter(Boolean).join('，')) + '</small><b>' + esc(d.name) + '</b></div></div>' +
+      '<div class="pt">' + (img || sc ? '<img class="th" src="' + esc(img || sc) + '" alt="" referrerpolicy="no-referrer">' : TH.look.thumb(d, 24)) + '<div class="grow"><small>' + esc([d.type, d.city, d.area].filter(Boolean).join('，')) + '</small><b>' + esc(d.name) + '</b></div></div>' +
       (d.note ? '<p class="nt">' + esc(d.note) + '</p>' : '') + (facts.length ? '<div class="tgs">' + facts.map((x) => '<span class="vt">' + esc(x) + '</span>').join('') + '</div>' : '') +
       ((d.shots || []).length > 1 ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
       '<div class="pa">' + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<button data-edit="' + esc(p.id) + '">' + ic('pencil', 18) + '修改</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
