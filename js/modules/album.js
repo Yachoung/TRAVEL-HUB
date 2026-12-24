@@ -84,21 +84,31 @@
     let d = await ask(), fail = 0;
     for (let i = 0; d.more && i < 20; i++) {
       const el = view && view.querySelector('.empty'), all = d.items.length + (d.pending || 0);
-      if (!el) break;
-      el.textContent = '第一次打開比較久，正在整理照片 ' + d.items.length + '／' + all;
+      if (view && !el) break;   // 已經離開這一頁
+      if (el) el.textContent = '第一次打開比較久，正在整理照片 ' + d.items.length + '／' + all;
       try { d = await ask(); fail = 0; } catch (e) { if (++fail > 1) throw e; }
     }
     return d;
   }
-  async function load(folder, view) {
-    if (cache[folder]) return cache[folder];
+  /* 上次看過的清單存在手機：打開先顯示，再到背景跟後端對一次。換了權杖就不用舊的；後端說沒有權限就刪掉 */
+  const KEEP = 600000;   // 這次開 App 內，10 分鐘內看過的不再問
+  async function owner() { const x = await TH.settings.all(), t = x.backendUrl + '|' + x.token; let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h; }
+  const saved = {
+    async get(k) { try { const v = await TH.meta.get('album:' + k); return v && v.who === await owner() ? JSON.parse(v.d) : null; } catch (e) { return null; } },
+    async set(k, d) { try { const t = JSON.stringify(d); await TH.meta.set('album:' + k, { who: await owner(), d: t }); } catch (e) { /* 手機空間不夠：不存也能用 */ } },
+    async del(k) { try { await TH.meta.set('album:' + k, null); } catch (e) { /* 沒存過 */ } },
+  };
+  const sig = (d) => JSON.stringify(d.trips ? [d.trips, d.canShare] : [d.trip, d.days, d.items, d.videos, d.pending, d.pendingVideos, d.canDownload, d.canShare]);
+  const isNet = (e) => e instanceof TypeError || /Load failed|Failed to fetch|NetworkError/i.test(e.message);
+  let turn = 0;   // 每次畫相簿加 1：背景回來時已經換頁就不要動畫面
+  async function fetchTrip(folder, view) {
     const d = await loadAll(() => TH.api('album.manifest', { folder }), view);
-    if (!d.more) cache[folder] = d;
+    if (!d.more) { await saved.set(folder, d); cache[folder] = { d, at: Date.now(), sig: sig(d) }; }
     return d;
   }
   /* 連不上時 iPhone 只會說「Load failed」，換成看得懂的話，並給重試鈕 */
   function failed(view, e, icon) {
-    const net = e instanceof TypeError || /Load failed|Failed to fetch|NetworkError/i.test(e.message);
+    const net = isNet(e);
     view.innerHTML = '<div class="empty"><div class="big">' + (icon || '🖼️') + '</div>' + esc(net ? '等太久或網路不穩，這次沒有讀到。' : e.message) + (net ? '<div style="margin-top:16px"><button class="btn sec" id="al_re">再試一次</button></div>' : '') + '</div>';
     const b = view.querySelector('#al_re'); if (b) b.onclick = () => TH.render();
   }
@@ -179,11 +189,18 @@
         return;
       }
       if (parts[0]) return this.trip(view, parts[0], parts[1]);
-      view.innerHTML = '<div class="empty">讀取相簿中…</div>';
+      const me = ++turn, old = await saved.get('trips');
+      if (old) this.home(view, old); else view.innerHTML = '<div class="empty">讀取相簿中…</div>';
       let r;
       try { r = await TH.api('album.trips'); } catch (e) {
-        failed(view, e); return;
+        if (!isNet(e)) await saved.del('trips');
+        if (me === turn && location.hash === '#/album' && !(old && isNet(e))) failed(view, e);
+        return;
       }
+      await saved.set('trips', r);
+      if (me === turn && location.hash === '#/album' && !(old && sig(old) === sig(r))) this.home(view, r);
+    },
+    home(view, r) {
       if (!r.trips.length) { view.innerHTML = '<div class="empty"><div class="big">🖼️</div>還沒有整理好的旅行照片。照片傳到 NAS 收件夾後，隔天早上就會出現在這裡。</div>'; return; }
       view.innerHTML = '<h2>旅行相簿</h2>' + r.trips.map((t) => {
         const c = t.covers || [];
@@ -197,15 +214,36 @@
     },
     async trip(view, folder, day) {
       TH.setTitle('相簿', '#/album');
-      view.innerHTML = '<div class="empty">讀取照片中…</div>';
-      let data;
-      try { data = await load(folder, view); } catch (e) { failed(view, e); return; }
-      if (!location.hash.startsWith('#/album/')) return;   // 等的時候已經離開
-      TH.setTitle(data.trip.name, '#/album');
-      const album = { folder, name: data.trip.name, trip: data.trip };
-      const stops = await stopsFor(album);
-      const menu = [['重新整理照片', () => { cache[folder] = null; TH.render(); }]]; if (data.canShare) menu.unshift(['分享網址', () => shareSheet(album)]);
-      renderTrip(view, data, { day, canDownload: data.canDownload, stops, menu });
+      const me = ++turn, here = () => me === turn && location.hash.startsWith('#/album/');
+      const show = async (data) => {
+        TH.setTitle(data.trip.name, '#/album');
+        const album = { folder, name: data.trip.name, trip: data.trip };
+        const stops = await stopsFor(album);
+        if (!here()) return;
+        const menu = [['重新整理照片', async () => { cache[folder] = null; await saved.del(folder); TH.render(); }]]; if (data.canShare) menu.unshift(['分享網址', () => shareSheet(album)]);
+        renderTrip(view, data, { day, canDownload: data.canDownload, stops, menu });
+      };
+      const mem = cache[folder];
+      if (mem && Date.now() - mem.at < KEEP) return show(mem.d);
+      const old = mem ? mem.d : await saved.get(folder), was = mem ? mem.sig : old && sig(old);
+      if (!here()) return;
+      if (!old) {
+        view.innerHTML = '<div class="empty">讀取照片中…</div>';
+        let data;
+        try { data = await fetchTrip(folder, view); } catch (e) { if (here()) failed(view, e); return; }
+        if (here()) await show(data);
+        return;
+      }
+      await show(old);
+      /* 背景對一次：沒變就不動畫面；有變而且人還在最上面才重畫，正在看照片、選照片就不打斷 */
+      fetchTrip(folder, null).then(async (d) => {
+        if (d.more || sig(d) === was || !here()) return;
+        const busy = scrollY > 200 || document.getElementById('album-viewer') || document.body.classList.contains('pw-selecting') || !document.getElementById('sheet').hidden;
+        if (busy) TH.toast('相簿有更新，回到相簿首頁再點進來就看得到'); else await show(d);
+      }).catch(async (e) => {
+        if (isNet(e)) return;   // 沒網路：繼續看手機裡的
+        cache[folder] = null; await saved.del(folder); if (here()) failed(view, e);
+      });
     },
   });
 
