@@ -53,7 +53,7 @@ phone_import() {
   echo "手機備份匯入：複製 $n 個、失敗 $bad 個"
 }
 # 家人的旅行照片（使用者 12/24）：本人在自己的個人空間建了「同意旅行整理」資料夾才會讀，刪掉資料夾就停。
-#   ① 候選照片先複製到那個資料夾，本人在 Synology Photos 刪掉不要的（刪的是複本，原檔不動）
+#   ① 候選照片先複製到那個資料夾，本人把不要的移到「不要」資料夾（不要用刪除：Synology Photos App 刪除時可能連手機裡那張一起刪）
 #   ② 本人在裡面建「可以了」資料夾，下一次執行才把留下來的放進旅程相簿；沒按「可以了」就不會進相簿
 family_copy() { # 來源 目的
   local t="${2%/*}/.${2##*/}.part"
@@ -93,7 +93,7 @@ family_import() {
       if family_copy "$VOL/homes/$who/Photos/$s" "$c/$d"; then n=$((n+1)); else bad=$((bad+1)); continue; fi
       printf '%s\0' "$d" >> "$slot/offered.list"; printf '%s\0' "$k" >> "$slot/imported.list"
     done < "$slot/import_plan.bin"
-    [ "$n" -gt 0 ] && chown -R --reference="$c" "$c" 2>/dev/null
+    [ "$n" -gt 0 ] && mkdir -p "$c/不要" && chown -R --reference="$c" "$c" 2>/dev/null
     echo "$who：這次新放 $n 個給本人挑、失敗 $bad 個"
   done
 }

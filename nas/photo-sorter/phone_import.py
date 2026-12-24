@@ -67,6 +67,10 @@ def same_picture(a: Path, b: Path) -> bool:
 CONSENT = "同意旅行整理"
 
 
+def local_day(plc):
+    return plc.local.date()
+
+
 def month_dirs(me: Path, trips) -> list:
     """家人的備份只開旅程那幾個月的資料夾（Synology Photos 照 年/月 放）。看不出年月的資料夾不讀。"""
     want = set()
@@ -123,6 +127,9 @@ def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache
             w = places.find(*it["g"])
             if w["cc"] == "TW" and w["area"] == home:
                 c["在家附近拍的"] += 1
+                continue
+            if family and w["cc"] == "TW" and str(t.tz) != "Asia/Taipei" and local_day(plc) not in (t.start, t.end):
+                c["國外旅程但人在台灣"] += 1                              # 家人沒去這趟
                 continue
         by, exact = have[t.id]
         local = plc.local.replace(microsecond=0)

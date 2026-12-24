@@ -109,13 +109,14 @@ pic(W / "06/IMG_7001.jpg", "2024:06:20 10:05:00", seed=71); pic(W / "06/IMG_7002
 pic(W / "06/IMG_7004.jpg", "2024:06:20 13:00:00", seed=4, q=60, size=(160, 120))      # 先生傳給她的同一張（檔名、大小都不同）：不重複收
 pic(W / "06/IMG_7005.jpg", "2024:06:08 10:00:00", seed=75)                            # 旅行前的私人照片
 pic(W / "01/IMG_7006.jpg", "2024:06:20 10:08:00", seed=76)                            # 別的月份的資料夾：根本不開
+pic(W / "06/IMG_7009.jpg", "2024:06:21 10:00:00", pos=(25.04, 121.56), seed=79, off="+08:00")   # 那幾天人在台北（沒去這趟）
 P
 sumw=$(cd "$W/iPhone" && find . -type f -exec md5sum {} + | sort | md5sum)
 bash "$A/run.sh" --execute > /dev/null 2>&1; [ ! -d "$A/scan/family" ]; nowife              # 沒同意：完全不讀
 mkdir "$C"; bash "$A/run.sh" --execute > "$T/o5" 2>&1; cat "$A/logs/家人匯入.txt"
 G="$C/2024東京/Day2 06-20 深大寺・吉祥寺"; [ "$(ls "$G" | tr '\n' ' ')" = "6-20_100500_wife_IMG_7001.jpg 6-20_100600_wife_IMG_7002.jpg 6-20_100700_wife_IMG_7003.jpg " ] || { ls "$G"; exit 1; }
 nowife; if grep -q "2024/01" "$A/scan/family/wife/scan_cache.json"; then echo "讀到別的月份"; exit 1; fi                            # 還沒說可以：相簿沒有
-rm "$G/6-20_100600_wife_IMG_7002.jpg"; bash "$A/run.sh" --execute > /dev/null 2>&1; nowife; [ ! -e "$G/6-20_100600_wife_IMG_7002.jpg" ]
+[ -d "$C/不要" ]; mv "$G/6-20_100600_wife_IMG_7002.jpg" "$C/不要/"; bash "$A/run.sh" --execute > /dev/null 2>&1; nowife; [ ! -e "$G/6-20_100600_wife_IMG_7002.jpg" ]
 mkdir "$C/可以了"; bash "$A/run.sh" --execute > /dev/null 2>&1; cat "$A/logs/家人匯入.txt"
 [ "$(ls "$D" | grep wife | tr '\n' ' ')" = "6-20_100500_wife_IMG_7001.jpg 6-20_100700_wife_IMG_7003.jpg " ] || { ls "$D"; exit 1; }
 [ ! -d "$C/可以了" ]; grep -q wife "$A/display/2024東京/manifest.json"; [ "$sumw" = "$(cd "$W/iPhone" && find . -type f -exec md5sum {} + | sort | md5sum)" ]
