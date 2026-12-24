@@ -227,3 +227,15 @@ test('相簿還在上傳：缺的那天 10 分鐘後才再數，其他天不動'
     A.throws(() => f.call('album.scan', {}, 'ED'), /權限/); A.equal(f.call('album.scan').trips[0].ready, 4);
   });
 });
+test('照片到齊、只差影片：打開不用等，影片傳好了會自己出現', () => {
+  const days = { D1: Array.from({ length: 900 }, (_, i) => 'a' + i + '.jpg') };
+  const items = days.D1.map((n) => ({ id: n, kind: 'photo', file: 'D1/' + n })).concat({ id: 'v', kind: 'video', file: 'D1/v.mp4', poster: 'D1/a0.jpg' });
+  const b = bigDrive(days, 30, () => ({ trip: {}, days: [], items: items.map((x) => ({ ...x })) })), f = fake({ drive: b.drive, hubFolder: 'HUB' });
+  withClock(b.clock, () => {
+    f.call('album.scan'); b.lists.D1.push(b.file('v.mp4', 'ID_v')); let n = b.clock.reads;
+    b.clock.t += 11 * 60000; let r = f.call('album.manifest', { folder: 'K' }); A.equal(b.clock.reads, n); A.equal(r.more, false); A.equal(r.pendingVideos, 1);
+    b.clock.t += 3 * 3600000;
+    for (let i = 0; i < 6; i++) { const t0 = b.clock.t; r = f.call('album.manifest', { folder: 'K' }); A.equal(r.more, false); A.ok(b.clock.t - t0 < 7000); }
+    A.equal(r.videos[0].vid, 'ID_v'); A.equal(r.pendingVideos, 0);
+  });
+});

@@ -168,16 +168,16 @@ var HUB_EXPORT = (function () {
       try { var t = JSON.stringify(d); if (f) f.setContent(t); else f = hub.createFile(albumStoreName_(folderName), t, 'application/json'); } catch (e) {}
     } };
   }
-  var ALBUM_BUDGET = 15000, ALBUM_AGAIN = 600000, ALBUM_FULL = 86400000;   // 一次最多數 15 秒；還缺的每 10 分鐘再看；全部到齊的一天重看一次
+  var ALBUM_BUDGET = 15000, ALBUM_AGAIN = 600000, ALBUM_LATER = 10800000, ALBUM_FULL = 86400000;   // 一次最多數 15 秒；缺照片的每 10 分鐘再看；只缺影片或封面的 3 小時；全部到齊的一天重看一次
   /** 補上還沒有編號的。回 true＝還沒數完，要再呼叫一次 */
   function albumScan_(root, m, st, budget) {
-    var t0 = Date.now(), d = st.d, need = {}, days = {}, changed = false, left = function () { return Date.now() - t0 < budget; };
+    var t0 = Date.now(), d = st.d, need = {}, pic = {}, days = {}, changed = false, left = function () { return Date.now() - t0 < budget; };
     m.items.forEach(function (x) { [x.file, x.before, x.poster].forEach(function (p) {
-      if (!p) return; var k = p.split('/')[0]; days[k] = 1; if (!d.ids[p]) need[k] = (need[k] || 0) + 1;
+      if (!p) return; var k = p.split('/')[0]; days[k] = 1; if (!d.ids[p]) { need[k] = (need[k] || 0) + 1; if (x.kind === 'photo' && p === x.file) pic[k] = 1; }
     }); });
     var due = Object.keys(days).filter(function (k) {
       var s = d.days[k]; if (!s || s.tok) return true;
-      return t0 - s.at > (need[k] ? ALBUM_AGAIN : ALBUM_FULL);
+      return t0 - s.at > (pic[k] ? ALBUM_AGAIN : need[k] ? ALBUM_LATER : ALBUM_FULL);
     }).sort(function (a, b) { return (need[b] || 0) - (need[a] || 0); });
     if (!due.length) return false;
     var miss = due.some(function (k) { return need[k]; }), dirs = null, more = false;
@@ -215,10 +215,12 @@ var HUB_EXPORT = (function () {
       for (var i = 0; i < parts; i++) { if (!got[key + '_' + i]) { txt = ''; break; } txt += got[key + '_' + i]; }
       if (txt) return JSON.parse(txt);
     }
-    var m = JSON.parse(mf.getBlob().getDataAsString('UTF-8')), st = albumStore_(folderName), busy = 'album_scan_' + key, more = true;
+    var m = JSON.parse(mf.getBlob().getDataAsString('UTF-8')), st = albumStore_(folderName), busy = 'album_scan_' + key, more = m.items.some(function (x) { return x.kind === 'photo' && x.file && !st.d.ids[x.file]; });
     if (!cache.get(busy)) {   // 兩支手機同時打開時，只讓一支去數
       cache.put(busy, '1', 60);
-      try { more = albumScan_(root, m, st, budget || ALBUM_BUDGET); } finally { if (cache.remove) cache.remove(busy); }
+      /* 照片都到齊、只差影片（要傳好幾天）：不讓人等，每次順便數 6 秒，沒數完下次接著 */
+      var lack = m.items.some(function (x) { return x.kind === 'photo' && x.file && !st.d.ids[x.file]; });
+      try { more = albumScan_(root, m, st, budget || (lack ? ALBUM_BUDGET : 6000)) && lack; } finally { if (cache.remove) cache.remove(busy); }
     }
     var ids = st.d.ids;
     m.items.forEach(function (x) { if (x.file) x.fid = ids[x.file] || ''; if (x.before && ids[x.before]) x.bfid = ids[x.before]; if (x.poster && ids[x.poster]) x.pfid = ids[x.poster]; });
