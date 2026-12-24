@@ -268,6 +268,11 @@ def run(cfg_all: dict, base: Path, minutes: float, model=None) -> dict:
     fixed = {g for g, p in photos.items() if len(p) >= cfg["min_photos"] or (g in fixed and p)}
     save()
     out = {k: {"nf": n} for k, n in done.items()}
+    size = defaultdict(list)
+    for f in faces:
+        size[f["k"]].append(f["box"][2])
+    for k, w in size.items():                                  # 主要的人：臉至少有最大那張的一半大，背景路人不算（App 分合照／一個人）
+        out[k]["nm"] = sum(1 for x in w if x >= .5 * max(w))
     by = defaultdict(list)
     for f in faces:
         if f["g"] in fixed:

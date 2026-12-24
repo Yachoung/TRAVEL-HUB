@@ -286,7 +286,7 @@ var HUB_EXPORT = (function () {
       if (withGps && x.gps) o.gps = x.gps;
       if (m.rt) o.chk = x.chk ? 1 : 0;           // 修圖檢查過沒有
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
-      if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x); o.nf = x.nf; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
+      if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x); o.nf = x.nf; if (x.nm != null) o.nm = x.nm; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
       return mark(o, x);
     });
     // 影片分開給：舊版 App 只認得 items，不會把影片當照片畫壞。封面和影片都傳好才給

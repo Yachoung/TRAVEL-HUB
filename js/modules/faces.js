@@ -4,7 +4,6 @@
 (function () {
   'use strict';
   const esc = (s) => TH.esc(s), F = (TH.faces = {});
-  const NONE = (F.NONE = '*none*');   // 沒有人的風景照
   const url = (fid, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w' + w;
 
   /* 大頭照：從展示版裁出來（不另外存臉的照片） */
@@ -16,15 +15,18 @@
     return '<span class="fc" style="--p:' + px + 'px"><img alt="" loading="lazy" src="' + url(f.fid, need > 1400 ? 2000 : need > 700 ? 1200 : 700) + '" style="width:' + (W * k).toFixed(1) + 'px;left:' + (-l * k).toFixed(1) + 'px;top:' + (-t * k).toFixed(1) + 'px"></span>';
   }
 
-  F.has = (items) => items.some((x) => (x.who && x.who.length) || x.ask);
+  F.has = (items) => items.some((x) => x.nf != null);
+  /* 照片裡有幾個主要的人（nm：背景路人不算；舊清單沒有就用全部的臉） */
+  const KIND = { group: '合照', solo: '一個人', view: '風景' };
+  const kindOf = (x) => (x.kind === 'video' || x.nf == null ? '' : x.nf === 0 ? 'view' : (x.nm == null ? x.nf : x.nm) > 1 ? 'group' : 'solo');
   /* st：{ names:[], all:false }。影片還不會認人，選了人就先不顯示影片 */
-  F.on = (st) => !!(st && st.names.length);
+  F.on = (st) => !!(st && (st.names.length || st.kind));
   F.match = function (st, x) {
     if (!F.on(st)) return true; if (x.kind === 'video') return false;
-    if (st.names[0] === NONE) return x.nf === 0;
+    if (st.kind && kindOf(x) !== st.kind) return false; if (!st.names.length) return true;
     const w = x.who || []; return st.all ? st.names.every((n) => w.includes(n)) : st.names.some((n) => w.includes(n));
   };
-  F.label = (st) => (!F.on(st) ? '' : st.names[0] === NONE ? '沒有人的風景照' : st.names.join(st.all ? '＋' : '、') + (st.all && st.names.length > 1 ? ' 一起' : ''));
+  F.label = (st) => (!F.on(st) ? '' : [KIND[st.kind], st.names.join(st.all ? '＋' : '、') + (st.all && st.names.length > 1 ? ' 一起' : '')].filter(Boolean).join('・'));
 
   /* 每個名字：張數、大頭照 */
   function roster(items, groups) {
@@ -35,28 +37,29 @@
 
   /* ---------- 勾選要看誰 ---------- */
   F.pick = async function (o) { // o：{ folder, items, st, onApply(st), onChanged() }
-    let r = { groups: [], canEdit: false }, sel = { names: [...o.st.names], all: o.st.all };
-    TH.sheet.open('<div class="title">看照片裡有誰</div><div id="fp" class="muted small" style="margin-top:10px">讀取中…</div>');
+    let r = { groups: [], canEdit: false }, sel = { names: [...o.st.names], all: o.st.all, kind: o.st.kind || '' };
+    TH.sheet.open('<div class="title">篩選照片</div><div id="fp" class="muted small" style="margin-top:10px">讀取中…</div>');
     const box = document.getElementById('fp');
     try { r = await TH.api('album.people', { folder: o.folder }); } catch (e) { if (box.isConnected) box.textContent = e.message; return; }
     if (!box.isConnected) return; box.className = '';
     const draw = () => {
-      const list = roster(o.items, r.groups), ask = r.groups.filter((g) => !g.name).length, none = o.items.filter((x) => x.nf === 0).length, isNone = sel.names[0] === NONE;
-      const n = o.items.filter((x) => F.match(sel, x)).length, named = list.length > 0;
+      const list = roster(o.items, r.groups), ask = r.groups.filter((g) => !g.name).length, vis = o.items.filter((x) => !x.hide);
+      const n = vis.filter((x) => F.match(sel, x)).length, named = list.length > 0;
       const row = (k, name, pic, c) => '<button class="fp-r" role="checkbox" aria-checked="' + sel.names.includes(k) + '" data-k="' + esc(k) + '">' + pic + '<span class="grow">' + esc(name) + '</span><span class="muted small">' + c + ' 張</span><i></i></button>';
-      box.innerHTML = (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>') +
-        (none ? row(NONE, '沒有人的風景照', '<span class="fc fc0" style="--p:48px">' + TH.icon('image', 22) + '</span>', none) : '') +
-        (!isNone && sel.names.length > 1 ? '<div class="pick2 fp-m"><button data-all="0" aria-pressed="' + !sel.all + '">有任何一位就顯示</button><button data-all="1" aria-pressed="' + sel.all + '">要一起入鏡</button></div>' : '') +
-        (named || none ? '<div class="fp-b"><button class="btn sec" data-a="clear">看全部</button><button class="btn" data-a="ok"' + (sel.names.length && !n ? ' disabled' : '') + '>' + (sel.names.length ? '顯示 ' + n + ' 張' : '顯示全部') + '</button></div>' : '') +
+      const kinds = '<div class="muted small" style="margin:12px 0 8px">哪一種照片</div><div class="vchips">' + ['', 'group', 'solo', 'view'].map((k) => '<button data-kind="' + k + '" aria-pressed="' + (sel.kind === k) + '">' + (k ? KIND[k] + ' ' + vis.filter((x) => kindOf(x) === k).length : '全部') + '</button>').join('') + '</div>';
+      box.innerHTML = kinds + (sel.kind === 'view' ? '' : '<div class="muted small" style="margin:18px 0 0">照片裡有誰</div>' + (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>')) +
+        (sel.names.length > 1 ? '<div class="pick2 fp-m"><button data-all="0" aria-pressed="' + !sel.all + '">有任何一位就顯示</button><button data-all="1" aria-pressed="' + sel.all + '">要一起入鏡</button></div>' : '') +
+        ('<div class="fp-b"><button class="btn sec" data-a="clear">看全部</button><button class="btn" data-a="ok"' + (F.on(sel) && !n ? ' disabled' : '') + '>' + (F.on(sel) ? '顯示 ' + n + ' 張' : '顯示全部') + '</button></div>') +
         (r.canEdit && r.groups.length ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
-        '<div class="muted small" style="margin-top:12px">側臉、背影、戴口罩可能認不出來。影片還不會認人，選了人就先不顯示影片。</div>';
+        '<div class="muted small" style="margin-top:12px">背景的路人不算。側臉、背影可能認不出來，會被當成風景。影片還不會認人，篩選時先不顯示。</div>';
     };
     box.onclick = (e) => {
-      const k = e.target.closest('[data-k]'), m = e.target.closest('[data-all]'), a = e.target.closest('[data-a]');
-      if (k) { const v = k.dataset.k; if (v === NONE) sel.names = sel.names[0] === NONE ? [] : [NONE]; else { sel.names = sel.names.filter((n) => n !== NONE); sel.names = sel.names.includes(v) ? sel.names.filter((n) => n !== v) : [...sel.names, v]; } if (sel.names.length < 2) sel.all = false; draw(); }
+      const k = e.target.closest('[data-k]'), q = e.target.closest('[data-kind]'), m = e.target.closest('[data-all]'), a = e.target.closest('[data-a]');
+      if (q) { sel.kind = q.dataset.kind; if (sel.kind === 'view') { sel.names = []; sel.all = false; } draw(); }
+      else if (k) { const v = k.dataset.k; sel.names = sel.names.includes(v) ? sel.names.filter((n) => n !== v) : [...sel.names, v]; if (sel.names.length < 2) sel.all = false; draw(); }
       else if (m) { sel.all = m.dataset.all === '1'; draw(); }
       else if (a && a.dataset.a === 'name') F.name({ ...o, groups: r.groups });
-      else if (a) { TH.sheet.close(); o.onApply(a.dataset.a === 'clear' ? { names: [], all: false } : sel); }
+      else if (a) { TH.sheet.close(); o.onApply(a.dataset.a === 'clear' ? { names: [], all: false, kind: '' } : sel); }
     };
     draw();
   };

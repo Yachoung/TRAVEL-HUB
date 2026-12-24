@@ -233,6 +233,8 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
             who = people.get(f"{trip.folder}|{entry['id']}")
             if who:
                 entry["nf"] = who["nf"]
+                if "nm" in who:
+                    entry["nm"] = who["nm"]          # 主要的人有幾個（背景路人不算）：合照／一個人／風景
                 if who.get("pp"):
                     entry["pp"] = who["pp"]
             photos.append(entry)

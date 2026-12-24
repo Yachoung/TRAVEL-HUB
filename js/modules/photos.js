@@ -178,10 +178,10 @@
       const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
     }
     /* 從相簿收起來／放回去：按了留在這張，可以馬上反悔；關掉後照片牆才更新 */
-    function hideBtn() { const b = $('.av-hd'), x = list[idx]; if (!b) return; b.innerHTML = TH.icon(x.hide ? 'eye' : 'eye-off', 20) + (x.hide ? '放回' : '收起'); b.setAttribute('aria-label', x.hide ? '放回相簿' : '從相簿收起來'); el.classList.toggle('hid', !!x.hide); }
+    function hideBtn() { const b = $('.av-hd'), x = list[idx]; if (!b) return; b.innerHTML = TH.icon(x.hide ? 'eye' : 'trash-2', 20) + (x.hide ? '放回' : '移除'); b.setAttribute('aria-label', x.hide ? '放回相簿' : '從相簿移除'); el.classList.toggle('hid', !!x.hide); }
     async function toggleHide() {
       const x = list[idx], v = !x.hide, b = $('.av-hd'); b.disabled = true;
-      try { await TH.api('album.hide', { folder: o.album, id: x.id, hide: v }); x.hide = v; delete x.hint; moved = true; TH.toast(v ? '收起來了，檔案沒有刪' : '放回相簿了'); } catch (e) { TH.toast(e.message); }
+      try { await TH.api('album.hide', { folder: o.album, id: x.id, hide: v }); x.hide = v; delete x.hint; moved = true; TH.toast(v ? '從相簿移除了，原檔還在 NAS' : '放回相簿了'); } catch (e) { TH.toast(e.message); }
       b.disabled = false; if (list[idx] === x) hideBtn();
     }
     /* 誰拍的、照片裡有誰；可以編輯的人點一下改這張的名單 */
