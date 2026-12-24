@@ -79,10 +79,28 @@
     segs.forEach((s) => { if (!s.place && placeCache[s.key]) s.place = placeCache[s.key] + '附近'; });
   }
 
-  async function load(folder, force) {
-    if (!force && cache[folder]) return cache[folder];
-    cache[folder] = await TH.api('album.manifest', { folder });
-    return cache[folder];
+  /* 照片很多時後端分幾次數（每次約 15 秒），more＝還沒數完就再要一次；數過的會記住，下次就快了 */
+  async function loadAll(ask, view) {
+    let d = await ask(), fail = 0;
+    for (let i = 0; d.more && i < 20; i++) {
+      const el = view && view.querySelector('.empty'), all = d.items.length + (d.pending || 0);
+      if (!el) break;
+      el.textContent = '第一次打開比較久，正在整理照片 ' + d.items.length + '／' + all;
+      try { d = await ask(); fail = 0; } catch (e) { if (++fail > 1) throw e; }
+    }
+    return d;
+  }
+  async function load(folder, view) {
+    if (cache[folder]) return cache[folder];
+    const d = await loadAll(() => TH.api('album.manifest', { folder }), view);
+    if (!d.more) cache[folder] = d;
+    return d;
+  }
+  /* 連不上時 iPhone 只會說「Load failed」，換成看得懂的話，並給重試鈕 */
+  function failed(view, e, icon) {
+    const net = e instanceof TypeError || /Load failed|Failed to fetch|NetworkError/i.test(e.message);
+    view.innerHTML = '<div class="empty"><div class="big">' + (icon || '🖼️') + '</div>' + esc(net ? '等太久或網路不穩，這次沒有讀到。' : e.message) + (net ? '<div style="margin-top:16px"><button class="btn sec" id="al_re">再試一次</button></div>' : '') + '</div>';
+    const b = view.querySelector('#al_re'); if (b) b.onclick = () => TH.render();
   }
 
   /* ---------- 一趟旅程的回顧（成員或分享網址共用）：照片牆和看大圖在 photos.js ---------- */
@@ -164,7 +182,7 @@
       view.innerHTML = '<div class="empty">讀取相簿中…</div>';
       let r;
       try { r = await TH.api('album.trips'); } catch (e) {
-        view.innerHTML = '<div class="empty"><div class="big">🖼️</div>' + esc(e.message) + '</div>'; return;
+        failed(view, e); return;
       }
       if (!r.trips.length) { view.innerHTML = '<div class="empty"><div class="big">🖼️</div>還沒有整理好的旅行照片。照片傳到 NAS 收件夾後，隔天早上就會出現在這裡。</div>'; return; }
       view.innerHTML = '<h2>旅行相簿</h2>' + r.trips.map((t) => {
@@ -181,7 +199,8 @@
       TH.setTitle('相簿', '#/album');
       view.innerHTML = '<div class="empty">讀取照片中…</div>';
       let data;
-      try { data = await load(folder); } catch (e) { view.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; return; }
+      try { data = await load(folder, view); } catch (e) { failed(view, e); return; }
+      if (!location.hash.startsWith('#/album/')) return;   // 等的時候已經離開
       TH.setTitle(data.trip.name, '#/album');
       const album = { folder, name: data.trip.name, trip: data.trip };
       const stops = await stopsFor(album);
@@ -198,15 +217,17 @@
       ['tabs', 'net', 'share'].forEach((id) => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
       view.innerHTML = '<div class="empty">讀取照片中…</div>';
       try {
-        const res = await fetch(TH.HOME_BACKEND, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'album.shared', args: { id: parts[0] || '' } }) });
-        const j = await res.json();
-        if (!j.ok) throw new Error(j.error || '讀取失敗');
-        const data = j.data;
+        const data = await loadAll(async () => {
+          const res = await fetch(TH.HOME_BACKEND, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'album.shared', args: { id: parts[0] || '' } }) });
+          const j = await res.json();
+          if (!j.ok) throw new Error(j.error || '讀取失敗');
+          return j.data;
+        }, view);
         TH.setTitle(data.trip.name, null);
         view.classList.add('shared');
         renderTrip(view, data, { canDownload: false, head: '（' + new Date(data.exp).toLocaleDateString() + ' 前可以看）' });
       } catch (e) {
-        view.innerHTML = '<div class="empty"><div class="big">🔒</div>' + esc(e.message) + '</div>';
+        failed(view, e, '🔒');
       }
     },
   });

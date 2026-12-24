@@ -151,3 +151,49 @@ test('相簿：修圖前的版本給成員，分享網址拿不到；還在上�
   let r = run(['a.jpg', 'a__before.jpg', 'b.jpg']); A.deepEqual(r.m.items.map((x) => [x.fid, x.bfid]), [['ID_a.jpg', 'ID_a__before.jpg'], ['ID_b.jpg', undefined]]); A.equal(r.ttl.pop(), 21600);
   r = run(['a.jpg', 'b.jpg']); A.equal(r.m.items[0].bfid, undefined); A.equal(r.m.pending, 0); A.equal(r.ttl.pop(), 600);
 });
+
+/* 假的 Drive：可以數讀了幾個檔、模擬每讀一個檔花多久 */
+function bigDrive(days, ms, body) {
+  const clock = { t: 1.8e12, reads: 0, folders: 0 }, store = {}, props = {};
+  const it = (l, from = 0) => { let i = from; return { hasNext: () => i < l.length, next: () => { const x = l[i++]; if (x.photo) { clock.reads++; clock.t += ms; } return x; }, getContinuationToken: () => JSON.stringify([l.day, i]) }; };
+  const file = (n, id) => ({ photo: true, getName: () => n, getId: () => id });
+  const lists = {}; Object.keys(days).forEach((d) => { lists[d] = days[d].map((n) => file(n, 'ID_' + n)); lists[d].day = d; });
+  const mf = { getName: () => 'manifest.json', getLastUpdated: () => new Date(clock.mf || 1), getBlob: () => ({ getDataAsString: () => JSON.stringify(body()) }) };
+  const trip = { getName: () => 'K', getFilesByName: () => it([mf]), getFolders: () => { clock.folders++; return it(Object.keys(lists).map((d) => ({ getName: () => d, getFiles: () => it(lists[d]) }))); } };
+  const idx = { getBlob: () => ({ getDataAsString: () => JSON.stringify({ trips: [{ trip: 't', name: '測試', folder: 'K', photos: 9 }] }) }) };
+  const root = { getId: () => 'R', setSharing() {}, getFilesByName: (n) => it(n === 'index.json' ? [idx] : []), getFoldersByName: () => it([trip]) };
+  const wrap = (n) => ({ setContent: (t) => { store[n] = t; }, getBlob: () => ({ getDataAsString: () => store[n] }) });
+  const hubF = { getFilesByName: (n) => it(store[n] ? [wrap(n)] : []), createFile: (n, t) => { store[n] = t; return wrap(n); } };
+  const drive = { Access: {}, Permission: {}, getFolderById: (id) => (id === 'HUB' ? hubF : root), getFoldersByName: () => it([root]), continueFileIterator: (tok) => { const [d, i] = JSON.parse(tok); return it(lists[d], i); } };
+  return { clock, store, drive, lists, file };
+}
+const withClock = (clock, fn) => { const real = Date.now; Date.now = () => clock.t; try { return fn(); } finally { Date.now = real; } };
+
+test('相簿很大：一次最多數 15 秒、沒數完接著數、數過的不重數', () => {
+  const names = (d) => Array.from({ length: 400 }, (_, i) => d + '_' + i + '.jpg');
+  const days = { D1: names('a'), D2: names('b'), D3: names('c') };
+  const items = () => Object.keys(days).flatMap((d) => days[d].map((n) => ({ id: n, kind: 'photo', file: d + '/' + n })));
+  const b = bigDrive(days, 30, () => ({ trip: {}, days: [], items: items() }));   // 1200 張、每張 30 毫秒＝36 秒
+  const f = fake({ drive: b.drive, hubFolder: 'HUB' });
+  withClock(b.clock, () => {
+    let t0 = b.clock.t; f.call('album.trips'); A.ok(b.clock.t - t0 < 1000, '首頁不可以數整趟'); b.clock.reads = 0;
+    let n = 0, r; do { t0 = b.clock.t; r = f.call('album.manifest', { folder: 'K' }); A.ok(b.clock.t - t0 < 17000, '單次太久 ' + (b.clock.t - t0)); n++; } while (r.more && n < 9);
+    A.equal(n, 3); A.equal(r.items.length, 1200); A.equal(r.pending, 0); A.equal(b.clock.reads, 1200);
+    A.equal(r.items[777].fid, 'ID_' + r.items[777].id);
+    f.call('album.manifest', { folder: 'K' }); A.equal(b.clock.reads, 1200, '數過的不重數');
+    const c = f.call('album.trips').trips[0].covers; A.equal(c.length, 3); A.equal(b.clock.reads, 1200);
+  });
+});
+test('相簿還在上傳：缺的那天 10 分鐘後才再數，其他天不動', () => {
+  const days = { D1: ['a1.jpg', 'a2.jpg'], D2: ['b1.jpg'] };
+  const b = bigDrive(days, 1, () => ({ trip: {}, days: [], items: [['D1', 'a1'], ['D1', 'a2'], ['D2', 'b1'], ['D2', 'b2']].map(([d, n]) => ({ id: n, kind: 'photo', file: d + '/' + n + '.jpg' })) }));
+  const f = fake({ drive: b.drive, hubFolder: 'HUB' });
+  withClock(b.clock, () => {
+    let r = f.call('album.manifest', { folder: 'K' }); A.equal(r.more, false); A.equal(r.pending, 1); A.equal(b.clock.reads, 3);
+    b.lists.D2.push(b.file('b2.jpg', 'ID_b2.jpg'));
+    f.call('album.manifest', { folder: 'K' }); A.equal(b.clock.reads, 3);
+    b.clock.t += 11 * 60000; r = f.call('album.manifest', { folder: 'K' }); A.equal(r.pending, 0); A.equal(b.clock.reads, 5);
+    b.lists.D1[0] = b.file('a1.jpg', 'NEW'); b.clock.t += 25 * 3600000; r = f.call('album.manifest', { folder: 'K' }); A.equal(r.items[0].fid, 'NEW', '一天重看一次，換過的檔案會更新');
+    A.throws(() => f.call('album.scan', {}, 'ED'), /權限/); A.equal(f.call('album.scan').trips[0].ready, 4);
+  });
+});

@@ -153,9 +153,57 @@ var HUB_EXPORT = (function () {
     cache.put('album_index', JSON.stringify(idx), 600);
     return idx;
   }
-  /** 清單檔＋每張照片的 Drive 編號（fid）。依 generated 時間快取，NAS 重新產生後自動更新。 */
-  function albumManifest_(folderName) {
-    var cache = CacheService.getScriptCache(), key = 'album_m_' + Utilities.base64EncodeWebSafe(folderName).slice(0, 200);
+  /* ---------- 照片的 Drive 編號（fid）----------
+   * 一趟有上千張，每次重新數一遍要一兩分鐘，手機等不到（12/24 使用者「Load failed」）。
+   * 所以：數過的存成私人資料夾的檔案，只數還缺的那幾天；一次最多數 budget 毫秒，沒數完記住位置，下次接著數。 */
+  function albumStoreName_(folderName) { return 'album-ids ' + folderName + '.json'; }
+  function albumStore_(folderName) {
+    var f = null, hub = null, id = PropertiesService.getScriptProperties().getProperty('HUB_FOLDER'), d = null;
+    if (id) {
+      try { hub = DriveApp.getFolderById(id); var it = hub.getFilesByName(albumStoreName_(folderName)); if (it.hasNext()) { f = it.next(); d = JSON.parse(f.getBlob().getDataAsString('UTF-8')); } } catch (e) { d = null; }
+    }
+    if (!d || !d.ids) d = { v: 1, ids: {}, days: {} };
+    return { d: d, save: function () {
+      if (!hub) return;
+      try { var t = JSON.stringify(d); if (f) f.setContent(t); else f = hub.createFile(albumStoreName_(folderName), t, 'application/json'); } catch (e) {}
+    } };
+  }
+  var ALBUM_BUDGET = 15000, ALBUM_AGAIN = 600000, ALBUM_FULL = 86400000;   // 一次最多數 15 秒；還缺的每 10 分鐘再看；全部到齊的一天重看一次
+  /** 補上還沒有編號的。回 true＝還沒數完，要再呼叫一次 */
+  function albumScan_(root, m, st, budget) {
+    var t0 = Date.now(), d = st.d, need = {}, days = {}, changed = false, left = function () { return Date.now() - t0 < budget; };
+    m.items.forEach(function (x) { [x.file, x.before, x.poster].forEach(function (p) {
+      if (!p) return; var k = p.split('/')[0]; days[k] = 1; if (!d.ids[p]) need[k] = (need[k] || 0) + 1;
+    }); });
+    var due = Object.keys(days).filter(function (k) {
+      var s = d.days[k]; if (!s || s.tok) return true;
+      return t0 - s.at > (need[k] ? ALBUM_AGAIN : ALBUM_FULL);
+    }).sort(function (a, b) { return (need[b] || 0) - (need[a] || 0); });
+    if (!due.length) return false;
+    var miss = due.some(function (k) { return need[k]; }), dirs = null, more = false;
+    for (var i = 0; i < due.length; i++) {
+      var k = due[i], s = d.days[k] || (d.days[k] = { at: 0 });
+      if (!left() || (miss && !need[k] && s.at)) { if (need[k] || s.tok) more = true; continue; }   // 有缺的先補，到齊的下次再重看
+      var fs = null, n = 0;
+      if (s.tok) { try { fs = DriveApp.continueFileIterator(s.tok); } catch (e) { fs = null; } }
+      if (!fs) {
+        if (!dirs) { dirs = {}; var it = root.getFolders(); while (it.hasNext()) { var q = it.next(); dirs[q.getName()] = q; } }
+        if (!dirs[k]) { s.at = Date.now(); changed = true; continue; }   // 這天的資料夾還沒上傳
+        fs = dirs[k].getFiles();
+      }
+      delete s.tok; changed = true;
+      while (fs.hasNext()) {
+        var f = fs.next(); d.ids[k + '/' + f.getName()] = f.getId();
+        if (++n % 25 === 0 && !left() && fs.getContinuationToken) { s.tok = fs.getContinuationToken(); break; }
+      }
+      if (s.tok) more = true; else s.at = Date.now();
+    }
+    if (changed) st.save();
+    return more;
+  }
+  /** 清單檔＋每張照片的 Drive 編號。依清單檔時間快取；m.more＝還沒數完，請再要一次 */
+  function albumManifest_(folderName, budget) {
+    var cache = CacheService.getScriptCache(), key = 'album_n_' + Utilities.base64EncodeWebSafe(folderName).slice(0, 200);
     var root = childFolder_(displayFolder_(), folderName);
     if (!root) return null;
     var files = root.getFilesByName('manifest.json');
@@ -167,20 +215,43 @@ var HUB_EXPORT = (function () {
       for (var i = 0; i < parts; i++) { if (!got[key + '_' + i]) { txt = ''; break; } txt += got[key + '_' + i]; }
       if (txt) return JSON.parse(txt);
     }
-    var m = JSON.parse(mf.getBlob().getDataAsString('UTF-8'));
-    var ids = {};
-    var days = root.getFolders();
-    while (days.hasNext()) {
-      var d = days.next(), dn = d.getName(), fs = d.getFiles();
-      while (fs.hasNext()) { var f = fs.next(); ids[dn + '/' + f.getName()] = f.getId(); }
+    var m = JSON.parse(mf.getBlob().getDataAsString('UTF-8')), st = albumStore_(folderName), busy = 'album_scan_' + key, more = true;
+    if (!cache.get(busy)) {   // 兩支手機同時打開時，只讓一支去數
+      cache.put(busy, '1', 60);
+      try { more = albumScan_(root, m, st, budget || ALBUM_BUDGET); } finally { if (cache.remove) cache.remove(busy); }
     }
+    var ids = st.d.ids;
     m.items.forEach(function (x) { if (x.file) x.fid = ids[x.file] || ''; if (x.before && ids[x.before]) x.bfid = ids[x.before]; if (x.poster && ids[x.poster]) x.pfid = ids[x.poster]; });
+    var ph = m.items.filter(function (x) { return x.kind === 'photo' && x.fid; });
+    if (ph.length) albumCovers_(folderName, [0, 1, 2].map(function (k) { return ph[Math.floor(ph.length * k / 3)].fid; }));
+    if (more) { m.more = true; return m; }
     var wait = m.items.some(function (x) { return (x.file && !x.fid) || (x.before && !x.bfid) || (x.poster && !x.pfid); });   // 還在上傳：只記 10 分鐘，傳完很快就看得到
-    var s = JSON.stringify(m), chunk = 90000, put = {}, n = Math.ceil(s.length / chunk);
+    /* 快取一格上限 100 KB，中文一個字 3 bytes，所以一段 30000 字 */
+    var s = JSON.stringify(m), chunk = 30000, put = {}, n = Math.ceil(s.length / chunk);
     for (var j = 0; j < n; j++) put[key + '_' + j] = s.slice(j * chunk, (j + 1) * chunk);
     put[key + '_n'] = String(n); put[key + '_s'] = stamp;
     try { cache.putAll(put, wait ? 600 : 21600); } catch (e) {}
     return m;
+  }
+  /** 相簿首頁的封面：存在指令碼屬性，不用打開整趟的清單。給 fids＝更新；沒有存過就從每天的資料夾各拿一張 */
+  function albumCovers_(folderName, fids) {
+    var props = PropertiesService.getScriptProperties(), all = {};
+    try { all = JSON.parse(props.getProperty('ALBUM_COVERS') || '{}'); } catch (e) {}
+    if (!fids) {
+      if (all[folderName]) return all[folderName];
+      fids = [];
+      try {
+        var root = childFolder_(displayFolder_(), folderName), it = root ? root.getFolders() : null;
+        while (it && it.hasNext() && fids.length < 3) {
+          var fs = it.next().getFiles();
+          for (var i = 0; i < 6 && fs.hasNext(); i++) { var f = fs.next(); if (/\.jpg$/i.test(f.getName()) && !/__(before|poster)\.jpg$/i.test(f.getName())) { fids.push(f.getId()); break; } }
+        }
+      } catch (e) {}
+      if (!fids.length) return [];
+    }
+    fids = fids.filter(function (x, i, l) { return l.indexOf(x) === i; });
+    if (JSON.stringify(all[folderName]) !== JSON.stringify(fids)) { all[folderName] = fids; props.setProperty('ALBUM_COVERS', JSON.stringify(all)); }
+    return fids;
   }
   function albumAllowed_(who, t) {
     if (!who.trip) return true;                       // 擁有者、全部旅程的成員
@@ -203,7 +274,7 @@ var HUB_EXPORT = (function () {
       if (withGps && x.gps) o.gps = x.gps;
       return o;
     });
-    return { trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, canDownload: withGps, canShare: !!canShare,
+    return { trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, more: !!m.more, canDownload: withGps, canShare: !!canShare,
              pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length,
              pendingVideos: m.items.filter(function (x) { return x.kind === 'video' && !(x.fid && x.pfid); }).length };
   }
@@ -608,7 +679,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 37 }; },
+    'ping': function () { return { pong: true, version: 38 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1346,10 +1417,18 @@ var HUB_EXPORT = (function () {
       var idx = albumIndex_();
       var trips = idx.trips.filter(function (t) { return albumAllowed_(who, t); });
       return { trips: trips.map(function (t) {
-        var m = albumManifest_(t.folder);
-        var covers = m ? m.items.filter(function (x) { return x.fid; }).filter(function (x, i, arr) { return i % Math.max(1, Math.floor(arr.length / 3)) === 0; }).slice(0, 3).map(function (x) { return x.fid; }) : [];
-        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: covers, hubTrip: t.hubTrip || '' };
+        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: albumCovers_(t.folder), hubTrip: t.hubTrip || '' };
       }), generated: idx.generated, canShare: who.role !== 'viewer' };
+    },
+    /** 先把一趟（或全部）的編號數好。排在 commands 工作表用，一次最多數 4 分鐘 */
+    'album.scan': function (a, who) {
+      need_(who, 'owner');
+      var t0 = Date.now(), max = Math.min(Number(a.ms) || 240000, 240000);
+      return { trips: albumIndex_().trips.filter(function (t) { return !a.folder || t.folder === a.folder; }).map(function (t) {
+        var left = max - (Date.now() - t0); if (left < 5000) return { folder: t.folder, skipped: true };
+        var m = albumManifest_(t.folder, left); if (!m) return { folder: t.folder, none: true };
+        return { folder: t.folder, items: m.items.length, ready: m.items.filter(function (x) { return x.fid; }).length, more: !!m.more, ms: Date.now() - t0 };
+      }) };
     },
     'album.manifest': function (a, who) {
       var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
