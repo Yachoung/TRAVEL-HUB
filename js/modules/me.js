@@ -36,7 +36,7 @@
       '<button class="btn sec" id="s_shareapp">分享旅遊整合 App</button>' +
       (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') + '</div>' +
       '</div>' +
-      '<div style="text-align:center;margin:24px 0 8px"><button class="lnk muted" id="s_admin" style="color:var(--sub)">🔧 管理員設定</button></div>' +
+      '<button class="btn sec block" id="s_art" style="margin-top:12px">手繪素材庫</button><div style="text-align:center;margin:24px 0 8px"><button class="lnk muted" id="s_admin" style="color:var(--sub)">🔧 管理員設定</button></div>' +
       '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
 
     TH.$('#s_save', view).onclick = async () => {
@@ -50,6 +50,7 @@
     TH.$('#s_shareapp', view).onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
     const sr = TH.$('#s_shareradar', view);
     if (sr) sr.onclick = () => TH.share({ title: '便宜機票雷達', text: '高雄出發的便宜機票，每週自動更新', url: s.radarUrl });
+    TH.$('#s_art', view).onclick = () => TH.go('#/art');
     TH.$('#s_admin', view).onclick = () => TH.go('#/me/admin');
     const spp = TH.$('#s_people', view); if (spp) spp.onclick = () => TH.go('#/me/people');
   }

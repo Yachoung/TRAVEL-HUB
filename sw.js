@@ -1,12 +1,14 @@
 /* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
  * 每次改版要把 CACHE 的版本號加 1。 */
-const CACHE = 'travelhub-v43';
+const CACHE = 'travelhub-v44';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'manifest.webmanifest',
-  'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/dayplan.js', 'js/lib/checks.js', 'js/lib/prep.js', 'js/lib/countries.js',
-  'js/modules/daydata.js', 'js/modules/look.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/before.js',
+  './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'css/art.css', 'manifest.webmanifest',
+  'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/art.js', 'js/lib/flat.js', 'js/lib/dayplan.js', 'js/lib/checks.js', 'js/lib/prep.js', 'js/lib/countries.js',
+  'js/modules/daydata.js', 'js/modules/look.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/before.js', 'js/modules/journal.js', 'js/lib/paint.js',
   'img/scenes/osaka.svg', 'img/scenes/kyoto.svg', 'img/scenes/temple.svg', 'img/scenes/fuji.svg', 'img/scenes/snow.svg', 'img/scenes/castle.svg', 'img/scenes/onsen.svg', 'img/scenes/sea.svg', 'img/scenes/garden.svg', 'img/scenes/town.svg', 'img/scenes/museum.svg', 'img/scenes/sakura.svg', 'img/scenes/flight.svg', 'img/scenes/alps.svg',
   'js/modules/trips.js', 'js/modules/explore.js', 'js/modules/watch.js', 'js/modules/photos.js', 'js/modules/faces.js', 'js/modules/album.js', 'js/modules/me.js', 'js/modules/plan.js', 'js/modules/video.js', 'js/modules/budget.js', 'js/modules/join.js', 'js/modules/souvenir.js', 'js/modules/people.js',
+  /* 手繪素材（共約 2 MB），離線也要看得到 */
+  'img/art/beer.webp', 'img/art/bg-alps-valley.webp', 'img/art/bg-bamboo.webp', 'img/art/bg-gion.webp', 'img/art/bg-lake-chapel.webp', 'img/art/bg-lake-town.webp', 'img/art/bg-maple-garden.webp', 'img/art/bg-osaka-castle.webp', 'img/art/bg-red-roofs.webp', 'img/art/bg-river.webp', 'img/art/boat.webp', 'img/art/bus.webp', 'img/art/carriage.webp', 'img/art/castle-tower.webp', 'img/art/castle.webp', 'img/art/church-lake.webp', 'img/art/church-twin.webp', 'img/art/church-white.webp', 'img/art/clock-tower.webp', 'img/art/croquette.webp', 'img/art/cruise.webp', 'img/art/curry.webp', 'img/art/dango.webp', 'img/art/daruma.webp', 'img/art/donburi.webp', 'img/art/duck-brown.webp', 'img/art/duck.webp', 'img/art/financier-set.webp', 'img/art/financier.webp', 'img/art/fried-fish.webp', 'img/art/gate.webp', 'img/art/gift-bag.webp', 'img/art/ginkgo.webp', 'img/art/gold-lantern.webp', 'img/art/gyoza.webp', 'img/art/hall.webp', 'img/art/horse.webp', 'img/art/hotel.webp', 'img/art/karaage.webp', 'img/art/kyoto-tower.webp', 'img/art/latte.webp', 'img/art/maple-leaf.webp', 'img/art/matcha-ice.webp', 'img/art/neuschwanstein.webp', 'img/art/okonomiyaki.webp', 'img/art/onsen.webp', 'img/art/pagoda.webp', 'img/art/plane.webp', 'img/art/pretzel.webp', 'img/art/ramen.webp', 'img/art/sakura.webp', 'img/art/sandwich.webp', 'img/art/shinkansen.webp', 'img/art/shrine-stage.webp', 'img/art/stone-lantern.webp', 'img/art/stone-pagoda.webp', 'img/art/strawberry.webp', 'img/art/street-lamp.webp', 'img/art/suitcase.webp', 'img/art/tahoto.webp', 'img/art/tiramisu.webp', 'img/art/toast.webp', 'img/art/tomato.webp', 'img/art/torii.webp', 'img/art/train-red.webp', 'img/art/tram.webp',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {

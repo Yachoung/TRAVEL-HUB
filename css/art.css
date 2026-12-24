@@ -1,0 +1,12 @@
+/* 手繪素材、手帳。素材顏色本身就多，所以底一律用同一個米色，不再加其他顏色 */
+.v2 .th.art,.th.art{display:flex;align-items:center;justify-content:center;background:#f6f3ec;padding:5px;box-sizing:border-box}
+.th.art img,.dl .th.art img{width:100%;height:100%;object-fit:contain;border-radius:0;display:block}
+.dl .th.art{width:72px;height:72px;border-radius:14px;padding:6px;flex:none}
+.k-food .th.art,.k-shop .th.art{background:#f6f3ec}
+.artg{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.artg.wide{grid-template-columns:repeat(2,1fr)}
+.artg figure{margin:0;background:#fff;border-radius:16px;padding:12px 8px 10px;text-align:center;box-shadow:0 1px 2px rgba(31,41,55,.04),0 6px 18px rgba(31,41,55,.05)}
+.artg img{width:100%;height:84px;object-fit:contain;display:block}.artg.wide figure{padding:0 0 10px;overflow:hidden}.artg.wide img{height:104px;object-fit:cover}
+.artg figcaption{font-size:13px;margin-top:8px;color:var(--ink)}
+.jr canvas{width:100%;height:auto;display:block;border-radius:16px;box-shadow:0 12px 32px rgba(31,41,55,.12);background:#fbf7ee}
+.jr .acts{display:grid;grid-template-columns:1fr;gap:10px}
+.pw{position:relative;touch-action:none}.pw canvas{width:100%;display:block;border-radius:16px;background:#f6f3ec}
