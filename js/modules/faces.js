@@ -7,13 +7,17 @@
   const url = TH.photoUrl;
 
   /* 大頭照：從展示版裁出來（不另外存臉的照片） */
+  /* 不可以用 loading=lazy：載入前圖片高度是 0、位置又在圓圈外面，iPhone 會當成看不到，永遠不載入（12/26 使用者回報七組只有兩組有頭像） */
   function face(f, px) {
     if (!f) return '<span class="fc fc0" style="--p:' + px + 'px">' + TH.icon('user', Math.round(px / 2)) + '</span>';
     const W = f.w || 4, H = f.h || 3, b = f.box, s = Math.min(1.55 * Math.max(b[2] * W, b[3] * H), W, H), k = px / s;
     const l = Math.max(0, Math.min(W - s, (b[0] + b[2] / 2) * W - s / 2)), t = Math.max(0, Math.min(H - s, (b[1] + b[3] / 2) * H - s / 2));
     const need = W * k * 2; // 手機螢幕兩倍解析度
-    return '<span class="fc" style="--p:' + px + 'px"><img alt="" loading="lazy" src="' + url(f.fid, need > 1400 ? 2000 : need > 700 ? 1200 : 700) + '" style="width:' + (W * k).toFixed(1) + 'px;left:' + (-l * k).toFixed(1) + 'px;top:' + (-t * k).toFixed(1) + 'px"></span>';
+    return '<span class="fc" style="--p:' + px + 'px"><img alt="" decoding="async" src="' + url(f.fid, need > 1400 ? 2000 : need > 700 ? 1200 : 700) + '" style="width:' + (W * k).toFixed(1) + 'px;height:' + (H * k).toFixed(1) + 'px;left:' + (-l * k).toFixed(1) + 'px;top:' + (-t * k).toFixed(1) + 'px"></span>';
   }
+
+  /* NAS 忙的時候偶爾會讀失敗：隔一下自己再試，最多兩次 */
+  document.addEventListener('error', (e) => { const i = e.target; if (!i || i.tagName !== 'IMG' || !i.closest('.fc')) return; const n = +(i.dataset.r || 0); if (n < 2) { i.dataset.r = n + 1; setTimeout(() => { const u = i.src; i.src = ''; i.src = u; }, 2000 * (n + 1)); } }, true);
 
   F.has = (items) => items.some((x) => x.nf != null);
   /* 照片裡有幾個主要的人（nm：背景路人不算；舊清單沒有就用全部的臉） */

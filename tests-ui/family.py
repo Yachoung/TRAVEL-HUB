@@ -29,7 +29,9 @@ with sync_playwright() as p:
         g.evaluate("f=>TH.go('#/album/'+encodeURIComponent(f))",f);g.wait_for_timeout(900);g.click('#ph_who');g.wait_for_timeout(400);g.click('[data-a=name]');g.wait_for_timeout(300)
     assert home(mom)==5                                     # 還沒開始連：照舊
     assert home(me)==5;assert me.locator('.al-y').all_inner_texts()==['2026','2024','2019','2018'];shot(me,'1_albums')
-    naming(me);shot(me,'2_naming');me.click('[data-g=g1] [data-n="粗勇"]');me.wait_for_timeout(400)
+    naming(me);shot(me,'2_naming');
+    pics=me.evaluate("[...document.querySelectorAll('.fc img')].map(i=>[i.loading,parseFloat(i.style.height)>0,i.complete&&i.naturalWidth>0])");assert pics and all(x[0]!='lazy' and x[1] and x[2] for x in pics),pics   # iPhone：lazy＋高度 0 永遠不載入
+    me.click('[data-g=g1] [data-n="粗勇"]');me.wait_for_timeout(400)
     me.click('[data-g=g2] [data-n="依庭"]');me.wait_for_timeout(400);me.click('[data-g=g3] [data-new]');me.fill('[data-g=g3] input','媽媽');me.click('[data-g=g3] form button');me.wait_for_timeout(500)
     me.select_option('[data-g=g3] [data-link]','per_mom');me.wait_for_timeout(500);me.click('[data-g=g4] [data-new]');me.fill('[data-g=g4] input','岳母');me.click('[data-g=g4] form button');me.wait_for_timeout(500);me.evaluate("document.querySelector('.fn-g').scrollIntoView()");shot(me,'3_named')
     me.click('.sheet-x');me.wait_for_timeout(600)
