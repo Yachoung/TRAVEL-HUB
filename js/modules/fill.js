@@ -71,7 +71,7 @@
     return doc;
   };
   T.tea = async function (o, day, rt, done, kind) {
-    const d = T.dayOf(o, day, rt), st = { kind: kind || 'eat', half: F.tea(d, '早上').length && rt.start < 600 ? '早上' : '下午', i: 0 }; let run = 0, dirty = false;
+    const d = T.dayOf(o, day, rt), st = { kind: kind || 'eat', half: F.tea(d, '下午').length ? '下午' : '早上', i: 0 }; let run = 0, dirty = false;
     const card = TH.sheet.open('<div class="v2" id="teab"></div>', null, { onClose: () => { if (dirty) done(); } }), box = TH.$('#teab', card);
     const seg = (k, l) => '<div class="vchips">' + l.map(([v, t]) => '<button data-' + k + '="' + v + '" aria-pressed="' + (st[k] === v) + '">' + t + '</button>').join('') + '</div>';
     async function draw() {

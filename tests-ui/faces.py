@@ -6,7 +6,7 @@ import album as A
 O='/tmp/shots/faces/';os.makedirs(O,exist_ok=True)
 WHO=[('#5b3a29','#c2410c'),('#222','#2563eb'),('#9ca3af','#7c3aed'),('#7c4a21','#0f766e')];X=[250,600,950,1300]   # 假人：頭髮、衣服顏色、位置
 def scene(n,w,h,who):
-    s=A.PIC[n%len(A.PIC)].decode();s=s[s.index('<svg'):];vb=re.search(r'viewBox="[^"]+"',s)[0];s=re.sub(r'<svg[^>]*>',f'<svg {vb} width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice">',s,count=1)
+    import base64;s=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}"><image href="data:image/webp;base64,{base64.b64encode(A.PIC[n%len(A.PIC)]).decode()}" width="{w}" height="{h}" preserveAspectRatio="xMidYMid slice"/></svg>'
     k=w/1600;p=''
     for i in who:
         x=X[i]*k;y=h*.55;r=95*k;c,d=WHO[i];p+=f'<g><path d="M{x-1.9*r} {h} q0 {-(h-y)+r*1.0} {1.9*r} {-(h-y)+r*1.0} q{1.9*r} 0 {1.9*r} {(h-y)-r*1.0}z" fill="{d}"/><circle cx="{x}" cy="{y-r*.18}" r="{r*1.18}" fill="{c}"/><ellipse cx="{x}" cy="{y}" rx="{r*.88}" ry="{r}" fill="#f3cfb0"/><circle cx="{x-r*.35}" cy="{y}" r="{r*.09}"/><circle cx="{x+r*.35}" cy="{y}" r="{r*.09}"/><path d="M{x-r*.3} {y+r*.4} q{r*.3} {r*.3} {r*.6} 0" stroke="#7a3b2b" stroke-width="{r*.08}" fill="none"/></g>'
