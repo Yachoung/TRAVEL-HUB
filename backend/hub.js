@@ -281,7 +281,8 @@ var HUB_EXPORT = (function () {
     return m;
   }
   /** 封面：每趟挑 3 張，記檔名（簽章每次重簽）。清單檔更新過就重挑 */
-  function nasCovers_(t, gen, n) {
+  function nasCovers_(t, gen, n, fm) {
+    if (t.covers) return t.covers.filter(function (c) { return fm['h:' + t.folder + '|' + c.id] !== 'hide' && !ALBUM_SKIP[c.id]; }).slice(0, 3).map(function (c) { return nasRef_(n, t.folder, c.file); });   // 新版 NAS 直接給候選，不用打開每一趟的清單
     var props = PropertiesService.getScriptProperties(), all = {}, id = t.folder;
     try { all = JSON.parse(props.getProperty('ALBUM_COVERS_NAS') || '{}'); } catch (e) {}
     if (!all[id] || all[id].g !== gen) {
@@ -352,7 +353,11 @@ var HUB_EXPORT = (function () {
     return fids;
   }
   function albumAllowed_(who, t) {
-    if (!who.trip) return true;                       // 擁有者、全部旅程的成員
+    if (who.role === 'owner') return true;
+    var ac = access_();
+    if (ac.on && me_(ac.fm, who) === 'owner') return true;   // 擁有者自己的其他裝置
+    if (ac.on && who.member && ac.fm['a:' + t.folder + '|' + who.member] === 'off') return false;
+    if (!who.trip) return !ac.on || (!!who.member && inAlbum_(t.folder, who.member));
     if (t.hubTrip && t.hubTrip === who.trip) return true;
     var tr = readDocs_().rows.filter(function (r) { return r[0] === who.trip; })[0];
     try { var d = JSON.parse(tr[3]).data; return yearName_(d.name, d.start) === yearName_(t.name, t.start); } catch (e) { return false; }
@@ -360,11 +365,11 @@ var HUB_EXPORT = (function () {
   /** 給前端的清單：還沒上傳到 Drive 的（沒有 fid）先不給；分享網址不給位置 */
   /* 使用者 12/24 說是截圖、不要放相簿的：NAS 隔天整理時會從清單拿掉（trips.json exclude），在那之前先不給 */
   var ALBUM_SKIP = { '3aa7ebed75f7': 1, '88208a01bc9e': 1, 'a6cea986e608': 1 };
-  function albumOut_(m, withGps, canShare) {
+  function albumOut_(m, withGps, canShare, who) {
     if (!m) throw new Error('這趟旅程的照片還在整理或上傳中');
     m.items = m.items.filter(function (x) { return !ALBUM_SKIP[x.id]; });
     if (m.trip) m.trip.name = yearName_(m.trip.name, m.trip.start);
-    var fm = withGps && m.items.some(function (x) { return x.nf != null; }) ? faceMap_() : null;   // 人物只給成員，分享網址沒有
+    var fm = withGps && m.items.some(function (x) { return x.nf != null; }) ? faceMap_() : null, me = fm ? me_(fm, who) : '';   // 人物只給成員，分享網址沒有
     /* 收起來的：使用者按的優先，其次是程式建議（太短、重複…的影片）。只有可以編輯的成員拿得到（標 hide），其他人和分享網址完全看不到 */
     var hm = hideMap_(m.trip.folder), hid = function (x) { var v = hm[x.id]; return v ? v === 'hide' : !!x.hint; }, see = function (x) { return canShare || !hid(x); };
     var mark = function (o, x) { if (hid(x)) { o.hide = true; if (x.hint && hm[x.id] !== 'hide') o.hint = x.hint; } return o; };
@@ -373,7 +378,7 @@ var HUB_EXPORT = (function () {
       if (withGps && x.gps) o.gps = x.gps;
       if (m.rt) o.chk = x.chk ? 1 : 0;           // 修圖檢查過沒有
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
-      if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x); o.nf = x.nf; if (x.nm != null) o.nm = x.nm; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
+      if (fm && x.nf != null) { var w = faceWho_(fm, m.trip.folder, x, me); o.nf = x.nf; if (x.nm != null) o.nm = x.nm; if (w.who.length) o.who = w.who; if (w.ask) o.ask = w.ask; }
       return mark(o, x);
     });
     // 影片分開給：舊版 App 只認得 items，不會把影片當照片畫壞。封面和影片都傳好才給
@@ -405,28 +410,98 @@ var HUB_EXPORT = (function () {
     return o;
   }
   function faceSet_(key, value, who) {
+    ACC = null; var by = who.role === 'owner' ? 'owner' : who.member && who.member === faceMap_()['me:owner'] ? 'own2' : who.member || who.role;   // 誰改的：相簿權限只認擁有者改的
     var lock = LockService.getScriptLock(); lock.waitLock(20000);
     try {
       var sh = faceSheet_(), n = sh.getLastRow(), keys = n >= 2 ? sh.getRange(2, 1, n - 1, 1).getValues() : [], row = 0;
       for (var i = 0; i < keys.length; i++) if (keys[i][0] === key) row = i + 2;
-      if (row) sh.getRange(row, 2, 1, 3).setValues([[value, who.member || 'owner', Date.now()]]);
-      else sh.appendRow([key, value, who.member || 'owner', Date.now()]);
+      if (row) sh.getRange(row, 2, 1, 3).setValues([[value, by, Date.now()]]);
+      else sh.appendRow([key, value, by, Date.now()]);
     } finally { lock.releaseLock(); }
   }
   function faceName_(s) { return String(s || '').replace(/^[=+\-@'\s]+/, '').trim().slice(0, 20); }   // 開頭的 = 會被試算表當公式
-  /** 一張照片裡有誰：改過的名單優先；沒命名的組只回數量 */
-  function faceWho_(fm, folder, x) {
-    var fix = fm['p:' + folder + '|' + x.id];
-    if (fix) { try { return { who: JSON.parse(fix), ask: 0 }; } catch (e) {} }
-    var who = [], ask = 0;
-    (x.pp || []).forEach(function (g) { var v = fm[g]; if (!v) ask++; else if (v !== '×' && who.indexOf(v) < 0) who.push(v); });
+  /* 同一個人，每個人叫的不一樣：我的「媽媽」是太太的「婆婆」（使用者 2026-12-26）。faces 工作表：
+   *   g12 → @編號（這組臉是哪個人；舊資料直接寫名字也認得）、×＝不用顯示
+   *   i:編號 → {n 第一個人取的名字, by 誰取的, bn 那個人的名字, kin 是不是稱謂}
+   *   k:看的人|編號 → 他自己的叫法。沒有就用預設：名字照用；稱謂變成「○○的媽媽」
+   *   m:編號 → 親友編號（只有擁有者能設；相簿權限用）、me:owner → 擁有者自己的親友編號
+   *   a:資料夾|親友編號 → on／off（擁有者手動開放或不給看） */
+  var KIN = /^(我的?)?(大|二|三|小|阿)?(爸爸?|媽媽?|父親|母親|老爸|老媽|公|嬤|媽|祖|爺爺|奶奶|外公|外婆|岳父|岳母|丈人|公公|婆婆|哥哥?|[姊姐][姊姐]?|弟弟?|妹妹?|老公|老婆|先生|太太|兒子|女兒|舅舅?|舅媽|姨媽?|阿姨|叔叔?|嬸嬸?|伯伯?|伯母|姑姑?|姑媽|姑丈|姨丈|嫂嫂?|嫂子|弟妹|弟媳|妹夫|[姊姐]夫|[表堂](哥|姊|姐|弟|妹|嫂)|孫子|孫女|外孫女?|姪子|姪女|外甥女?|乾[爸媽]|寶寶|寶貝)$/;
+  function me_(fm, who) { return !who || who.role === 'owner' || (who.member && who.member === fm['me:owner']) ? 'owner' : who.member || 'none'; }
+  function ref_(v) { return v.charAt(0) === '@' ? v.slice(1) : 'old:' + v; }
+  function label_(fm, me, id) {
+    var k = fm['k:' + me + '|' + id]; if (k) return k;
+    if (id.indexOf('old:') === 0) return id.slice(4);
+    if (me !== 'none' && fm['m:' + id] && fm['m:' + id] === (me === 'owner' ? fm['me:owner'] : me)) return '我';
+    var o = {}; try { o = JSON.parse(fm['i:' + id] || '{}'); } catch (e) {}
+    return o.kin && o.by !== me ? (o.bn || '別人') + '的' + o.n : o.n || '';
+  }
+  function people_(fm) { var o = {}; Object.keys(fm).forEach(function (k) { if (k.indexOf('i:') === 0) o[k.slice(2)] = 1; else if (/^g\d+$/.test(k) && fm[k] !== '×') o[ref_(fm[k])] = 1; }); return Object.keys(o); }
+  function myName_(who) {
+    var d = members_().filter(function (p) { return who.member ? p.id === who.member : p.owner; })[0];
+    return d ? faceName_(d.name) : '';
+  }
+  /** 這個人叫「v」的是誰；沒有就新增一個 */
+  function person_(fm, me, v, who, fresh) {
+    var hit = fresh ? '' : people_(fm).filter(function (id) { return label_(fm, me, id) === v; })[0];
+    if (hit) return hit;
+    var id = Utilities.getUuid().replace(/-/g, '').slice(0, 12), o = JSON.stringify({ n: v, by: me, bn: myName_(who), kin: KIN.test(v) ? 1 : 0 });
+    faceSet_('i:' + id, o, who); fm['i:' + id] = o; return id;
+  }
+  /** 一張照片裡有誰（用看的人自己的叫法）：改過的名單優先；沒命名的組只回數量 */
+  function faceWho_(fm, folder, x, me) {
+    var fix = fm['p:' + folder + '|' + x.id], who = [], ask = 0, add = function (id) { var n = label_(fm, me, id); if (n && who.indexOf(n) < 0) who.push(n); };
+    if (fix) { try { JSON.parse(fix).forEach(function (v) { add(ref_(v)); }); return { who: who, ask: 0 }; } catch (e) { who = []; } }
+    (x.pp || []).forEach(function (g) { var v = fm[g]; if (!v) ask++; else if (v !== '×') add(ref_(v)); });
     return { who: who, ask: ask };
   }
+  /* ---------- 誰看得到哪一本相簿：照片裡有他的才看得到（使用者 2026-12-26），擁有者可以手動開放或不給看 ----------
+   * 只認擁有者自己確認過的臉：可以編輯的家人改名字，不會因此看到別本相簿。
+   * 擁有者還沒把任何人連到臉之前，照舊規則，免得大家突然都看不到。 */
+  var ACC = null;
+  function access_() {
+    if (ACC) return ACC;
+    var sh = sheet_('faces'), n = sh ? sh.getLastRow() : 0, fm = {}, mine = {}, per = {}, on = false;
+    if (n >= 2) sh.getRange(2, 1, n - 1, 3).getValues().forEach(function (r) { if (r[1] !== '') { fm[r[0]] = String(r[1]); mine[r[0]] = r[2] === 'owner' || r[2] === 'own2'; } });
+    Object.keys(fm).forEach(function (k) { if (k.indexOf('m:') === 0) { on = true; per[k.slice(2)] = fm[k]; } });
+    ACC = { fm: fm, on: on, seen: {} };
+    if (on) {
+      var ni = nasImg_({ role: 'owner' }, { nas: 1 }), pj = ni ? nasJson_(ni, 'people.json') : nasPeople_(null);   // 連不到 NAS 就直接說連不到，不要說成沒有權限
+      pj.groups.forEach(function (g) {
+        var v = fm[g.id], p = v && v !== '×' && mine[g.id] ? per[ref_(v)] : ''; if (!p) return;
+        var f = g.f || {}; if (!g.f) g.samples.forEach(function (s) { f[s.folder] = 2; });
+        Object.keys(f).forEach(function (k) { var key = k + '|' + p; ACC.seen[key] = (ACC.seen[key] || 0) + f[k]; });
+      });
+    }
+    return ACC;
+  }
+  /** 用 App 的人：親友名單＋拿過邀請碼的（親友名單還沒同步上來時，也認得邀請碼上的名字） */
+  function members_() {
+    var o = {}, off = {}, sh = sheet_('tokens'), n = sh.getLastRow();
+    if (n >= 2) sh.getRange(2, 1, n - 1, 6).getValues().forEach(function (r) { if (r[1] && !r[4]) o[r[1]] = { id: r[1], name: String(r[5] || ''), owner: false }; });
+    readDocs_().rows.forEach(function (r) { if (r[1] !== 'person') return; if (r[5]) { off[r[0]] = 1; return; } var d = JSON.parse(r[3]).data || {}; o[r[0]] = { id: r[0], name: d.name || (o[r[0]] || {}).name || '', owner: !!d.isOwner }; });
+    return Object.keys(o).filter(function (k) { return !off[k]; }).map(function (k) { return o[k]; });
+  }
+  function inAlbum_(folder, per) { var a = access_(), v = a.fm['a:' + folder + '|' + per]; return v ? v === 'on' : (a.seen[folder + '|' + per] || 0) >= 2; }   // 只有一張的可能是認錯
   function shareSheet_() {
     var sh = sheet_('shares');
     if (!sh) { sh = ss_().insertSheet('shares'); sh.appendRow(['id', 'folder', 'exp', 'off', 'note', 'by', 'made']); }
     return sh;
   }
+
+  var UP_COLS = 12, UP_PART = 11200000;   // 一段最多 8 MB（base64 約 1.33 倍）
+  function upSheet_() {   // id, by, 名字, 檔名, 大小, 檔案時間, 相簿, 段數, 各段, 狀態, 說明, 時間
+    var sh = sheet_('uploads');
+    if (!sh) { sh = ss_().insertSheet('uploads'); sh.appendRow(['id', 'by', 'byName', 'name', 'size', 'mtime', 'album', 'n', 'parts', 'status', 'note', 'time']); }
+    return sh;
+  }
+  function upRow_(sh, id) { var n = sh.getLastRow(), v = n >= 2 ? sh.getRange(2, 1, n - 1, 1).getValues() : []; for (var i = 0; i < v.length; i++) if (v[i][0] === id) return i + 2; return 0; }
+  function upFolder_() {
+    var p = PropertiesService.getScriptProperties(), id = p.getProperty('UP_FOLDER');
+    if (id) { try { var f = DriveApp.getFolderById(id); if (!f.isTrashed || !f.isTrashed()) return f; } catch (e) {} }
+    var n = DriveApp.getFolderById(p.getProperty('HUB_FOLDER')).createFolder('家人上傳暫存（NAS 會自動搬走）'); p.setProperty('UP_FOLDER', n.getId()); return n;
+  }
+  function hmac_(msg, key) { return Utilities.computeHmacSha256Signature(msg, key).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 
   /* ---------- 外部服務的用量保險：每月（或每天）計數，超過就停 ---------- */
   var LIMITS = {   // 都低於 Google／SerpApi 的免費額度
@@ -825,7 +900,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 49 }; },
+    'ping': function () { return { pong: true, version: 50 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1608,9 +1683,9 @@ var HUB_EXPORT = (function () {
     /* ---------- 相簿：讀 NAS 產生、Cloud Sync 上傳到 Drive「TRAVEL-HUB 展示區」的展示版＋清單檔 ---------- */
     'album.trips': function (a, who) {
       var nas = nasImg_(who, a), idx = albumIndex_(nas);
-      var trips = idx.trips.filter(function (t) { return albumAllowed_(who, t); });
+      var trips = idx.trips.filter(function (t) { return albumAllowed_(who, t); }), fm = nas ? faceMap_() : null;
       return { trips: trips.map(function (t) {
-        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: nas ? nasCovers_(t, idx.generated, nas) : albumCovers_(t.folder), hubTrip: t.hubTrip || '' };
+        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: nas ? nasCovers_(t, idx.generated, nas, fm) : albumCovers_(t.folder), hubTrip: t.hubTrip || '', place: t.place || '' };
       }), nas: nas ? nas.base : '', generated: idx.generated, canShare: who.role !== 'viewer' };
     },
     /** 先把一趟（或全部）的編號數好。排在 commands 工作表用，一次最多數 4 分鐘 */
@@ -1626,16 +1701,17 @@ var HUB_EXPORT = (function () {
     'album.manifest': function (a, who) {
       var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
-      return albumOut_(albumRead_(t.folder, who, a), true, who.role !== 'viewer');
+      return albumOut_(albumRead_(t.folder, who, a), true, who.role !== 'viewer', who);
     },
     /** 這趟出現過的臉（分組），給命名和篩選的大頭照用。張數只算這趟的。 */
     'album.people': function (a, who) {
       var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
-      var m = albumRead_(t.folder, who, a), hm = hideMap_(t.folder), pj = nasPeople_(nasImg_(who, a)), fm = faceMap_(), by = {}, n = {};
+      var m = albumRead_(t.folder, who, a), hm = hideMap_(t.folder), pj = nasPeople_(nasImg_(who, a)), fm = faceMap_(), me = me_(fm, who), by = {}, n = {};
       (m ? m.items : []).forEach(function (x) { if (x.kind !== 'photo' || !x.fid || hm[x.id] === 'hide') return; by[x.id] = x; (x.pp || []).forEach(function (g) { n[g] = (n[g] || 0) + 1; }); });
-      return { canEdit: who.role !== 'viewer', groups: pj.groups.filter(function (g) { return n[g.id]; }).map(function (g) {
-        return { id: g.id, n: n[g.id], name: fm[g.id] || '', faces: g.samples.filter(function (s) { return s.folder === t.folder && by[s.id]; })
+      return { canEdit: who.role !== 'viewer', isOwner: who.role === 'owner', members: who.role === 'owner' ? members_() : undefined, names: people_(fm).map(function (id) { return label_(fm, me, id); }).filter(function (v, i, l) { return v && l.indexOf(v) === i; }), groups: pj.groups.filter(function (g) { return n[g.id]; }).map(function (g) {
+        var v = fm[g.id] || '', id = v && v !== '×' ? ref_(v) : '';
+        return { id: g.id, n: n[g.id], name: id ? label_(fm, me, id) : v, person: who.role === 'owner' && id ? fm['m:' + id] || '' : undefined, faces: g.samples.filter(function (s) { return s.folder === t.folder && by[s.id]; })
           .map(function (s) { var x = by[s.id]; return { fid: x.fid, w: x.w, h: x.h, box: s.box }; }) };
       }).filter(function (g) { return g.faces.length; }).sort(function (x, y) { return y.n - x.n; }) };
     },
@@ -1644,9 +1720,59 @@ var HUB_EXPORT = (function () {
       need_(who, 'editor');
       var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumRead_(t.folder, who, a) : null, g = String(a.gid || '');
       if (!m || !m.items.some(function (x) { return (x.pp || []).indexOf(g) >= 0; })) throw new Error('這趟相簿裡沒有這個人');
-      var v = a.name === '×' ? '×' : faceName_(a.name);
-      faceSet_(g, v, who);
-      return { gid: g, name: v };
+      var fm = faceMap_(), me = me_(fm, who), v = a.name === '×' ? '×' : faceName_(a.name), old = fm[g] && fm[g] !== '×' ? ref_(fm[g]) : '';
+      if (!v || v === '×') { faceSet_(g, v, who); return { gid: g, name: v }; }
+      /* 已經有人認過、我用新的叫法：只改我自己看到的稱呼。a.other＝認錯了，其實是另一個人 */
+      var hit = people_(fm).filter(function (id) { return label_(fm, me, id) === v; })[0], id = hit;
+      if (!hit && old && !a.other) { faceSet_('k:' + me + '|' + old, v, who); id = old; if (old.indexOf('old:') === 0 && who.role === 'owner') faceSet_(g, fm[g], who); }
+      else {
+        id = hit || person_(fm, me, v, who, true);
+        faceSet_(g, id.indexOf('old:') === 0 ? id.slice(4) : '@' + id, who);
+        /* 兩個人各自先取了名字、後來合成同一個人：那個人原本的其他叫法一起帶過來 */
+        if (old && old !== id && !a.other && !Object.keys(fm).some(function (k) { return /^g\d+$/.test(k) && k !== g && fm[k] !== '×' && ref_(fm[k]) === old; })) {
+          Object.keys(fm).forEach(function (k) { if (/^k:/.test(k) && k.split('|')[1] === old && k !== 'k:' + me + '|' + old) { var to = k.split('|')[0] + '|' + id; if (!fm[to]) faceSet_(to, fm[k], who); } });
+          var o = {}; try { o = JSON.parse(fm['i:' + old] || '{}'); } catch (e) {}
+          if (o.by && o.by !== me && !fm['k:' + o.by + '|' + id]) faceSet_('k:' + o.by + '|' + id, o.n, who);
+        }
+      }
+      if (a.person && who.role === 'owner') API['album.facePerson']({ gid: g, person: a.person, self: a.self }, who);
+      return { gid: g, name: label_(faceMap_(), me, id) };
+    },
+    /** 我怎麼叫這個人（只改自己看到的；只能看的家人也可以） */
+    'album.faceCall': function (a, who) {
+      need_(who, 'viewer');
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0], fm = faceMap_(), me = me_(fm, who), g = String(a.gid || ''), v = faceName_(a.name);
+      if (!t || !albumAllowed_(who, t) || !/^g\d+$/.test(g) || !fm[g] || fm[g] === '×' || me === 'none') throw new Error('這組臉還沒有命名');
+      var id = ref_(fm[g]);
+      if (v && people_(fm).some(function (q) { return q !== id && label_(fm, me, q) === v; })) throw new Error('你已經有另一個人叫「' + v + '」');
+      faceSet_('k:' + me + '|' + id, v, who);
+      return { gid: g, name: label_(faceMap_(), me, id) };
+    },
+    /** 這個人是親友名單的誰（只有擁有者）：連好之後，照片裡有他的相簿他才看得到 */
+    'album.facePerson': function (a, who) {
+      need_(who, 'owner');
+      var fm = faceMap_(), g = String(a.gid || ''), p = String(a.person || '');
+      if (!fm[g] || fm[g] === '×') throw new Error('先幫這組臉取名字');
+      if (p && !members_().some(function (q) { return q.id === p; })) throw new Error('親友名單裡找不到這個人');
+      faceSet_('m:' + ref_(fm[g]), p, who);
+      if (p && a.self) faceSet_('me:owner', p, who);
+      faceSet_(g, fm[g], who);   // 擁有者確認過這組臉
+      return { gid: g, person: p };
+    },
+    /** 誰看得到這本相簿（只有擁有者）。set：{ person, v: on／off／空白＝照片裡有他就看得到 } */
+    'album.access': function (a, who) {
+      need_(who, 'owner');
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0]; if (!t) throw new Error('找不到這趟旅程的相簿');
+      var ps = members_();
+      if (a.set) {
+        if (!ps.some(function (p) { return p.id === a.set.person; }) || ['on', 'off', ''].indexOf(a.set.v) < 0) throw new Error('資料不對');
+        faceSet_('a:' + t.folder + '|' + a.set.person, a.set.v, who);
+      }
+      var ac = access_();
+      return { on: ac.on, list: ps.filter(function (p) { return !p.owner && p.id !== ac.fm['me:owner']; }).map(function (p) {
+        return { person: p.id, name: p.name, n: ac.seen[t.folder + '|' + p.id] || 0, set: ac.fm['a:' + t.folder + '|' + p.id] || '', see: !ac.on || inAlbum_(t.folder, p.id),
+          linked: Object.keys(ac.fm).some(function (k) { return k.indexOf('m:') === 0 && ac.fm[k] === p.id; }) };
+      }) };
     },
     /** 從相簿收起來／放回去（照片、影片都可以；檔案不刪） */
     'album.hide': function (a, who) {
@@ -1663,9 +1789,10 @@ var HUB_EXPORT = (function () {
       var x = m && m.items.filter(function (q) { return q.id === id; })[0];
       if (!x) throw new Error('找不到這張照片');
       var key = 'p:' + t.folder + '|' + id, v = '';
-      if (Array.isArray(a.names)) v = JSON.stringify(a.names.map(faceName_).filter(function (q, i, l) { return q && l.indexOf(q) === i; }).slice(0, 30));
+      var fm = faceMap_(), me = me_(fm, who);
+      if (Array.isArray(a.names)) v = JSON.stringify(a.names.map(faceName_).filter(function (q, i, l) { return q && l.indexOf(q) === i; }).slice(0, 30).map(function (q) { var id = person_(fm, me, q, who); return id.indexOf('old:') === 0 ? id.slice(4) : '@' + id; }));
       faceSet_(key, v, who);
-      var fm = faceMap_(); return faceWho_(fm, t.folder, x);
+      return faceWho_(faceMap_(), t.folder, x, me);
     },
     /** 照片分段的地名：對不到行程景點時，用拍照位置找最近的景點名稱（Google 附近搜尋，依距離，200 公尺內）。
      *  只快取 6 小時（Google 規定地點資料不能長期存）；每次最多 20 段。 */
@@ -1696,6 +1823,75 @@ var HUB_EXPORT = (function () {
       if (changed) st.save();
       return { names: out };
     },
+    /** 切換到 NAS 之前的比對（擁有者，只讀）：雲端每一張在 NAS 都有沒有；再實際打開幾張確認 */
+    'album.compare': function (a, who) {
+      need_(who, 'owner');
+      var n = nasImg_(who, { nas: 1 }); if (!n) throw new Error('還沒設定 NAS 照片');
+      var ni = {}; albumIndex_(n).trips.forEach(function (t) { ni[t.folder] = t; });
+      var out = { trips: albumIndex_(null).trips.filter(function (t) { return !a.folder || t.folder === a.folder; }).map(function (t) {
+        var root = childFolder_(displayFolder_(), t.folder), m = root ? readJsonFile_(root, 'manifest.json') : null, q = ni[t.folder] ? nasManifest_(t.folder, n) : null, have = {};
+        if (!m || !q) return { folder: t.folder, error: m ? 'NAS 沒有這趟' : '雲端沒有清單' };
+        q.items.forEach(function (x) { if (x.file) have[x.id] = x; });
+        var want = m.items.filter(function (x) { return x.file; }), miss = want.filter(function (x) { return !have[x.id]; }), hit = want.filter(function (x) { return have[x.id]; }), k = Math.min(20, hit.length);
+        var pick = []; for (var i = 0; i < k; i++) pick.push(have[hit[Math.floor(hit.length * i / k)].id]);
+        var ok = UrlFetchApp.fetchAll(pick.map(function (x) { return { url: n.base + '/' + (x.kind === 'video' ? 'l' : 's') + '/' + (x.kind === 'video' ? x.pfid || x.fid : x.fid).slice(4).split('/').map(encodeURIComponent).join('/'), muteHttpExceptions: true, followRedirects: false }; })).filter(function (r) { return r.getResponseCode() === 200; }).length;
+        return { folder: t.folder, cloud: want.length, nas: Object.keys(have).length, missing: miss.length, names: miss.slice(0, 10).map(function (x) { return x.file; }), opened: ok + '/' + k };
+      }) };
+      try { out.usedGB = Math.round(DriveApp.getStorageUsed() / 1e7) / 100; } catch (e) {}
+      return out;
+    },
+
+    /* ---------- 沒有 NAS 的家人從 App 上傳 ----------
+     * App 切成小段傳到私人資料夾 → NAS 每天來拿（用照片出口的密鑰簽章）→ 進相簿後 NAS 回報，這裡才把雲端那份丟垃圾桶。 */
+    'up.part': function (a, who) {
+      need_(who, 'viewer');
+      if (who.role !== 'owner' && !who.member) throw new Error('這台裝置沒有連到你的名字，請用邀請碼重新加入');
+      var id = String(a.id || ''), n = Number(a.n), i = Number(a.i), by = who.member || 'owner', data = String(a.data || ''), name = String(a.name || '').replace(/[\\\/:*?"<>|\u0000-\u001f]/g, '').replace(/^[=+\-@'\s]+/, '').slice(-80);
+      if (!/^[0-9a-f]{32}$/.test(id) || !(n >= 1 && n <= 60 && n % 1 === 0) || !(i >= 0 && i < n && i % 1 === 0) || !/^[0-9a-f]{64}$/.test(a.sha || '') || !data || data.length > UP_PART) throw new Error('上傳的內容不對');
+      if (!/\.(jpe?g|heic|heif|png|mov|mp4|m4v)$/i.test(name)) throw new Error('只能上傳照片和影片');
+      var f = upFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(data), 'application/octet-stream', id + '.' + i)), lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try {
+        var sh = upSheet_(), row = upRow_(sh, id), r = row ? sh.getRange(row, 1, 1, UP_COLS).getValues()[0] : [id, by, myName_(who) || '家人', name, Number(a.size) || 0, Number(a.mtime) || 0, String(a.folder || '').slice(0, 60), n, '{}', 'part', '', Date.now()];
+        if (r[1] !== by || Number(r[7]) !== n || (r[9] !== 'part')) { f.setTrashed(true); if (r[1] === by && r[9] !== 'part') return { id: id, status: r[9] }; throw new Error('上傳的內容不對'); }
+        var ps = JSON.parse(r[8]); if (ps[i]) { try { DriveApp.getFileById(ps[i][0]).setTrashed(true); } catch (e) {} }   // 重傳同一段
+        ps[i] = [f.getId(), a.sha]; r[8] = JSON.stringify(ps); r[11] = Date.now();
+        if (Object.keys(ps).length === n) r[9] = 'ready';
+        if (row) sh.getRange(row, 1, 1, UP_COLS).setValues([r]); else sh.appendRow(r);
+        return { id: id, status: r[9] };
+      } finally { lock.releaseLock(); }
+    },
+    /** 我上傳的進度（擁有者看得到全部） */
+    'up.mine': function (a, who) {
+      need_(who, 'viewer');
+      var sh = upSheet_(), n = sh.getLastRow(), o = { ready: 0, wait: 0, done: 0, notes: [] };
+      if (n >= 2) sh.getRange(2, 1, n - 1, UP_COLS).getValues().forEach(function (r) {
+        if (who.role !== 'owner' && r[1] !== who.member) return;
+        if (o[r[9]] !== undefined) o[r[9]]++; if (r[9] === 'wait' && o.notes.indexOf(r[10]) < 0) o.notes.push(r[10]);
+      });
+      return o;
+    },
+    /** NAS 專用：list／get／wait／done。不用權杖，要有照片出口密鑰的簽章，10 分鐘內有效 */
+    'up.nas': function (a) {
+      var m = /#([0-9a-f]{64})$/.exec(PropertiesService.getScriptProperties().getProperty('NAS_IMG') || ''), msg = a.op + '|' + a.ts + '|' + a.body;
+      if (!m || Math.abs(Date.now() / 1000 - Number(a.ts)) > 600 || hmac_(msg, m[1]) !== a.sig) throw new Error('簽章不對');
+      var b = JSON.parse(a.body), sh = upSheet_(), n = sh.getLastRow(), rows = n >= 2 ? sh.getRange(2, 1, n - 1, UP_COLS).getValues() : [], at = function (id) { for (var i = 0; i < rows.length; i++) if (rows[i][0] === id) return i; throw new Error('找不到這個檔案'); };
+      if (a.op === 'list') return { files: rows.filter(function (r) { return r[9] === 'ready' || r[9] === 'wait' && r[10].indexOf('NAS 收件夾') < 0; }).slice(0, 2000).map(function (r) {
+        var ps = JSON.parse(r[8]), sha = []; for (var i = 0; i < Number(r[7]); i++) sha.push(ps[i][1]);
+        return { id: r[0], by: r[2], name: r[3], size: Number(r[4]), mtime: Number(r[5]), sha: sha };
+      }) };
+      if (a.op === 'get') return { data: Utilities.base64Encode(DriveApp.getFileById(JSON.parse(rows[at(b.id)][8])[b.i][0]).getBlob().getBytes()) };
+      if (a.op === 'wait') { sh.getRange(at(b.id) + 2, 10, 1, 2).setValues([['wait', String(b.note || '').slice(0, 80)]]); return { ok: 1 }; }
+      if (a.op === 'done') {
+        b.ids.forEach(function (id) {
+          var i; try { i = at(id); } catch (e) { return; } var ps = JSON.parse(rows[i][8]);
+          Object.keys(ps).forEach(function (k) { try { DriveApp.getFileById(ps[k][0]).setTrashed(true); } catch (e) {} });
+          sh.getRange(i + 2, 9, 1, 3).setValues([['{}', 'done', '']]);
+        });
+        return { ok: 1 };
+      }
+      throw new Error('沒有這個動作');
+    },
+
     /** 分享網址：只能看、不能下載，可設到期日、可作廢（規則書 8-2） */
     'album.shareCreate': function (a, who) {
       need_(who, 'editor');
@@ -1748,9 +1944,9 @@ var HUB_EXPORT = (function () {
 
   return {
     handle: function (req) {
-      var fn = API[req.api];
+      ACC = null; var fn = API[req.api];
       if (!fn) throw new Error('沒有這個接口：' + req.api);
-      if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
+      if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared' || req.api === 'up.nas') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
       return fn(req.args || {}, auth_(req.token));
     },
     _api: API, _t: { merge3: merge3_, mergeDoc: mergeDoc_, geoCheck: geoCheck_, sim: sim_, norm: norm_, dist: dist_ }, // 測試用

@@ -25,7 +25,7 @@ DEFAULTS = {"enabled": True, "long_side": 2560, "quality": 88, "trip_ids": [],
             "before": True, "before_side": 1600, "before_quality": 82}   # trip_ids 空＝全部旅程
 IMG_EXT = {".jpg", ".jpeg", ".heic", ".heif", ".png"}
 VID_EXT = {".mov", ".mp4", ".m4v"}
-DAY_DATE_RE = re.compile(r"^Day\d+\s+(\d{1,2})-(\d{1,2})")
+DAY_DATE_RE = re.compile(r"^(?:Day\d+\s+)?(\d{1,2})-(\d{1,2})")
 DUP_SUFFIX_RE = re.compile(r"\s*\(\d+\)$")
 
 
@@ -381,9 +381,17 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
         cache_file.parent.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(meta_cache, ensure_ascii=False), encoding="utf-8")
     n_photo = sum(1 for e in photos if e["kind"] == "photo")
+    # 相簿首頁用的封面候選（App 會跳過使用者收起來的）和地點：放在總表，首頁就不用打開每一趟的清單
+    show = [e for e in photos if e["kind"] == "photo" and e.get("file") and not e.get("hint")]
+    k = min(8, len(show))
+    covers = [{"id": e["id"], "file": e["file"]} for e in (show[len(show) * i // k] for i in (0, 4, 2, 6, 1, 3, 5, 7) if i < k)]
+    try:
+        spots = day_places([{**e, "day": "all"} for e in photos]).get("all", [])
+    except Exception:
+        spots = []
     return {"trip": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
             "end": trip.end.isoformat(), "photos": n_photo, "videos": sum(1 for e in photos if e["kind"] == "video"),
-            "made": made, "befores": befores, "skipped": skipped, "removed": removed, "errors": errors}
+            "covers": covers, "place": "・".join(spots), "made": made, "befores": befores, "skipped": skipped, "removed": removed, "errors": errors}
 
 
 def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]:
@@ -405,7 +413,7 @@ def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]
         results.append(r)
     if execute:
         index = {"version": 1, "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
-                 "trips": [{k: r[k] for k in ("trip", "name", "folder", "start", "end", "photos", "videos")} for r in results]}
+                 "trips": [{k: r[k] for k in ("trip", "name", "folder", "start", "end", "photos", "videos", "covers", "place")} for r in results if r["photos"] or r["videos"]]}
         (display_root / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
     return results
 

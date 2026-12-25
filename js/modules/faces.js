@@ -50,7 +50,7 @@
       box.innerHTML = kinds + (sel.kind === 'view' ? '' : '<div class="muted small" style="margin:18px 0 0">照片裡有誰</div>' + (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>')) +
         (sel.names.length > 1 ? '<div class="pick2 fp-m"><button data-all="0" aria-pressed="' + !sel.all + '">有任何一位就顯示</button><button data-all="1" aria-pressed="' + sel.all + '">要一起入鏡</button></div>' : '') +
         ('<div class="fp-b"><button class="btn sec" data-a="clear">看全部</button><button class="btn" data-a="ok"' + (F.on(sel) && !n ? ' disabled' : '') + '>' + (F.on(sel) ? '顯示 ' + n + ' 張' : '顯示全部') + '</button></div>') +
-        (r.canEdit && r.groups.length ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
+        ((r.canEdit && r.groups.length) || named ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (!r.canEdit ? '改我的叫法' : ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
         '<div class="muted small" style="margin-top:12px">背景的路人不算。側臉、背影可能認不出來，會被當成風景。影片還不會認人，篩選時先不顯示。</div>';
     };
     box.onclick = (e) => {
@@ -58,42 +58,72 @@
       if (q) { sel.kind = q.dataset.kind; if (sel.kind === 'view') { sel.names = []; sel.all = false; } draw(); }
       else if (k) { const v = k.dataset.k; sel.names = sel.names.includes(v) ? sel.names.filter((n) => n !== v) : [...sel.names, v]; if (sel.names.length < 2) sel.all = false; draw(); }
       else if (m) { sel.all = m.dataset.all === '1'; draw(); }
-      else if (a && a.dataset.a === 'name') F.name({ ...o, groups: r.groups });
+      else if (a && a.dataset.a === 'name') F.name({ ...o, r });
       else if (a) { TH.sheet.close(); o.onApply(a.dataset.a === 'clear' ? { names: [], all: false, kind: '' } : sel); }
     };
     draw();
   };
 
-  const people = async (groups) => { let l = []; try { l = (await TH.people.list()).map((p) => p.data.name); } catch (e) { /* 沒有親友名單就只列用過的 */ } return [...new Set([...groups.map((g) => g.name).filter((n) => n && n !== '×'), ...l])].filter(Boolean); };
+  /* 可以選的名字：自己取過的叫法＋親友名單 */
+  const people = async (r) => { let l = (r.members || []).map((p) => p.name); try { l = l.concat((await TH.people.list()).map((p) => p.data.name)); } catch (e) { /* 沒有親友名單就只列用過的 */ } const self = await TH.people.me().catch(() => null), all = [...new Set([...(r.names || []), ...r.groups.map((g) => g.name), ...l])].filter((n) => n && n !== '×');
+    return self && all.includes('我') ? all.filter((n) => n !== self.data.name) : all; };   // 已經認出我了：不要「我」和自己的名字各一個
 
-  /* ---------- 命名 ---------- */
-  F.name = async function (o) {
-    const names = await people(o.groups); let changed = false, open = null;
-    const card = TH.sheet.open('<div class="title">這是誰？</div><div class="muted small fn-d" style="margin:4px 0 12px">同一個人分成好幾組很正常，選同樣的名字就會合在一起。改了，這趟和其他趟都會一起更新。</div><div id="fn"></div>', null, { onClose() { if (changed) o.onChanged(); } });
-    const box = document.getElementById('fn'), gs = [...o.groups].sort((a, b) => (a.name ? 1 : 0) - (b.name ? 1 : 0) || b.n - a.n);
-    const one = (g) => '<div class="fn-g" data-g="' + esc(g.id) + '"><div class="fn-t">' + g.faces.slice(0, 4).map((f) => face(f, 64)).join('') + '<span class="muted small">' + g.n + ' 張</span></div>' +
-      (open === g.id || !g.name ? '<div class="vchips">' + names.map((n) => '<button data-n="' + esc(n) + '" aria-pressed="' + (g.name === n) + '">' + esc(n) + '</button>').join('') + '<button data-new="1">＋ 其他名字</button><button data-n="×" aria-pressed="' + (g.name === '×') + '">不用顯示</button></div>'
-        : '<button class="fn-n" data-open="1"><b>' + esc(g.name === '×' ? '不用顯示' : g.name) + '</b><span>改</span></button>') + '</div>';
-    const draw = () => { box.innerHTML = gs.map(one).join(''); };
-    box.onclick = async (e) => {
-      const c = e.target.closest('.fn-g'), b = e.target.closest('button'); if (!c || !b) return; const g = gs.find((x) => x.id === c.dataset.g);
-      if (b.dataset.open) { open = g.id; return draw(); }
-      if (b.dataset.new) { c.querySelector('.vchips').outerHTML = '<form class="fn-f"><input type="text" maxlength="20" placeholder="名字，例如：媽媽" aria-label="名字" required><button class="btn small">好</button></form>'; const f = c.querySelector('form'); f.onsubmit = (ev) => { ev.preventDefault(); const v = f.querySelector('input').value.trim(); if (v) save(g, v); }; f.querySelector('input').focus(); return; }
+  /* ---------- 命名：每個人用自己的叫法 ---------- */
+  F.name = async function (o) { // o：{ folder, r（album.people 的回應）, onChanged }
+    const r = o.r, names = await people(r), own = r.isOwner, mem = r.members || [], mine = own ? await TH.settings.get('personId') : ''; let changed = false, open = null, mode = '';
+    TH.sheet.open('<div class="title">這是誰？</div><div class="muted small fn-d" style="margin:4px 0 12px">用你自己的叫法就好，只有你看到這個稱呼。例如你的「媽媽」，太太可以叫「婆婆」。同一個人分成好幾組很正常，選同樣的名字就會合在一起。</div><div id="fn"></div>', null, { onClose() { if (changed) o.onChanged(); } });
+    const box = document.getElementById('fn'), gs = [...r.groups].filter((g) => r.canEdit || (g.name && g.name !== '×')).sort((a, b) => (a.name ? 1 : 0) - (b.name ? 1 : 0) || b.n - a.n);
+    const chips = (g, other) => '<div class="vchips">' + names.filter((n) => !other || n !== g.name).map((n) => '<button data-n="' + esc(n) + '" aria-pressed="' + (g.name === n) + '">' + esc(n) + '</button>').join('') + '<button data-new="1">＋ 其他名字</button><button data-n="×" aria-pressed="' + (g.name === '×') + '">不用顯示</button></div>';
+    const link = (g) => (own && g.name && g.name !== '×' ? '<label class="fn-l"><span>他用 App 的帳號</span><select data-link><option value="">沒有用 App</option>' + mem.map((p) => '<option value="' + esc(p.id) + '"' + (g.person === p.id ? ' selected' : '') + '>' + esc(p.name) + (p.owner || p.id === mine ? '（你）' : '') + '</option>').join('') + '</select></label>' : '');
+    const body = (g) => {
+      if (!g.name) return chips(g);
+      if (g.name === '×') return open === g.id ? chips(g) : '<button class="fn-n" data-open="1"><b>不用顯示</b><span>改</span></button>';
+      if (open !== g.id) return '<button class="fn-n" data-open="1"><b>' + esc(g.name) + '</b><span>改</span></button>' + link(g);
+      if (mode === 'other') return '<div class="muted small" style="margin-bottom:8px">其實是誰？</div>' + chips(g, true);
+      return '<form class="fn-f" data-call="1"><input type="text" maxlength="20" value="' + esc(g.name) + '" aria-label="我怎麼叫他" required><button class="btn small">好</button></form><div class="muted small" style="margin:6px 0 10px">只改你看到的稱呼，其他人看到的不變。</div>' + (r.canEdit ? '<button class="btn sec small" data-other="1">認錯人了，不是「' + esc(g.name) + '」</button>' : '');
+    };
+    const one = (g) => '<div class="fn-g" data-g="' + esc(g.id) + '"><div class="fn-t">' + g.faces.slice(0, 4).map((f) => face(f, 64)).join('') + '<span class="muted small">' + g.n + ' 張</span></div>' + body(g) + '</div>';
+    const draw = () => { box.innerHTML = gs.map(one).join('') || '<div class="muted small">還沒有人幫照片裡的臉命名。</div>'; };
+    const at = (e) => { const c = e.target.closest('.fn-g'); return c && [gs.find((x) => x.id === c.dataset.g), c]; };
+    box.onclick = (e) => {
+      const q = at(e), b = e.target.closest('button'); if (!q || !b) return; const [g, c] = q;
+      if (b.dataset.open) { open = g.id; mode = ''; return draw(); }
+      if (b.dataset.other) { mode = 'other'; return draw(); }
+      if (b.dataset.new) { c.querySelector('.vchips').outerHTML = '<form class="fn-f"><input type="text" maxlength="20" placeholder="你怎麼叫他，例如：媽媽" aria-label="名字" required><button class="btn small">好</button></form>'; c.querySelector('input').focus(); return; }
       if (b.dataset.n) save(g, g.name === b.dataset.n ? '' : b.dataset.n);
     };
+    box.onsubmit = (e) => { e.preventDefault(); const q = at(e), v = e.target.querySelector('input').value.trim(); if (!v) return; if (e.target.dataset.call) call(q[0], v); else save(q[0], v); };
+    box.onchange = async (e) => {
+      if (e.target.dataset.link === undefined) return; const g = at(e)[0], v = e.target.value;
+      try { await TH.api('album.facePerson', { nas: 1, gid: g.id, person: v, self: v && v === mine ? 1 : 0 }); await reload(); changed = true; TH.toast(v ? '連好了，照片裡有他的相簿他就看得到' : '已取消'); } catch (err) { TH.toast(err.message); draw(); }
+    };
+    async function reload() { const n = await TH.api('album.people', { folder: o.folder, nas: 1 }); n.groups.forEach((x) => { const g = gs.find((y) => y.id === x.id); if (g) { g.name = x.name; g.person = x.person; } }); (n.names || []).forEach((x) => { if (!names.includes(x)) names.push(x); }); if (box.isConnected) draw(); }
+    async function call(g, v) { try { await TH.api('album.faceCall', { nas: 1, folder: o.folder, gid: g.id, name: v }); open = null; changed = true; await reload(); } catch (e) { TH.toast(e.message); } }
     async function save(g, v) {
-      const old = g.name; g.name = v; if (v && v !== '×' && !names.includes(v)) names.push(v); open = null; draw();
-      try { const r = await TH.api('album.faceName', { nas: 1, folder: o.folder, gid: g.id, name: v }); g.name = r.name; changed = true; } catch (e) { g.name = old; TH.toast(e.message); }
-      if (box.isConnected) draw();
+      const old = g.name, other = mode === 'other' ? 1 : undefined, m = own && mem.find((p) => p.name === v); g.name = v; if (v && v !== '×' && !names.includes(v)) names.push(v); open = null; mode = ''; draw();
+      try { await TH.api('album.faceName', { nas: 1, folder: o.folder, gid: g.id, name: v, other, person: m ? m.id : undefined, self: m && m.id === mine ? 1 : undefined }); changed = true; await reload(); } catch (e) { g.name = old; TH.toast(e.message); if (box.isConnected) draw(); }
     }
     draw();
+  };
+
+  /* ---------- 誰看得到這本相簿（只有管理員） ---------- */
+  F.access = async function (folder, name) {
+    TH.sheet.open('<div class="title">誰看得到這本相簿</div><div class="muted small fn-d" style="margin:4px 0 8px">' + esc(name) + '。照片裡有他，他就看得到；沒入鏡的人（例如都在拍照）可以手動開放。你自己一定看得到。</div><div id="fa" class="muted small">讀取中…</div>');
+    const box = document.getElementById('fa');
+    const load = async (set) => {
+      let r; try { r = await TH.api('album.access', { nas: 1, folder, set }); } catch (e) { if (box.isConnected && !set) box.textContent = e.message; else TH.toast(e.message); return; }
+      if (!box.isConnected) return; box.className = '';
+      box.innerHTML = (r.on ? '' : '<div class="fa-n">還沒開始限制：現在有加入的人都看得到所有相簿。到「篩選 › 命名」幫臉取名字，並選好「他用 App 的帳號」，就會開始只給照片裡有的人看。</div>') + r.list.map((p) => '<div class="fa-r"><div class="grow"><b>' + esc(p.name || '沒有名字') + '</b><span class="' + (p.see ? 'yes' : '') + '">' + (p.see ? '看得到' : '看不到') + (p.n ? '・有他的照片 ' + p.n + ' 張' : r.on && !p.linked ? '・還沒連到臉' : r.on ? '・這本沒有他' : '') + '</span></div><select data-p="' + esc(p.person) + '" aria-label="' + esc(p.name) + '">' + [['', '自動'], ['on', '開放'], ['off', '不給看']].map(([v, t]) => '<option value="' + v + '"' + (p.set === v ? ' selected' : '') + '>' + t + '</option>').join('') + '</select></div>').join('') + (r.list.length ? '' : '<div class="muted small">還沒有人加入。</div>');
+    };
+    box.onchange = (e) => { if (e.target.dataset.p) load({ person: e.target.dataset.p, v: e.target.value }); };
+    load();
   };
 
   /* ---------- 改一張照片的名單 ---------- */
   F.fix = async function (folder, x, done) {
     let r; try { r = await TH.api('album.people', { folder, nas: 1 }); } catch (e) { return TH.toast(e.message); }
     if (!r.canEdit) return;
-    const names = await people(r.groups); (x.who || []).forEach((n) => { if (!names.includes(n)) names.push(n); }); let sel = [...(x.who || [])];
+    const names = await people(r); (x.who || []).forEach((n) => { if (!names.includes(n)) names.push(n); }); let sel = [...(x.who || [])];
     const card = TH.sheet.open('<div class="title">這張照片裡有誰</div><div class="muted small fn-d" style="margin:4px 0 12px">只改這一張，其他照片不受影響。</div><div class="vchips" id="fx"></div><div class="fp-b"><button class="btn sec" id="fx_a">改回自動</button><button class="btn" id="fx_ok">儲存</button></div>');
     const box = document.getElementById('fx'), draw = () => { box.innerHTML = names.map((n) => '<button data-n="' + esc(n) + '" aria-pressed="' + sel.includes(n) + '">' + esc(n) + '</button>').join(''); }; draw();
     box.onclick = (e) => { const b = e.target.closest('[data-n]'); if (!b) return; const n = b.dataset.n; sel = sel.includes(n) ? sel.filter((q) => q !== n) : [...sel, n]; draw(); };

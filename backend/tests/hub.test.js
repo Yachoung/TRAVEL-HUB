@@ -176,7 +176,7 @@ test('人物：命名、篩選名單、單張修改；看的人不能改，分�
   A.deepEqual(who(), [[['媽媽'], undefined], [['媽媽'], undefined], [undefined, undefined]]);
   A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: ['爸爸', '爸爸', ''] }), { who: ['爸爸'], ask: 0 }); A.deepEqual(who()[1][0], ['爸爸']);
   A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: [] }).who, []); A.deepEqual(f.call('album.faceFix', { folder: 'K', id: 'b', names: null }).who, ['媽媽']);
-  f.call('album.faceName', { folder: 'K', gid: 'g1', name: '' }); A.equal(who()[0][1], 1); A.equal(rows.length, 5);
+  f.call('album.faceName', { folder: 'K', gid: 'g1', name: '' }); A.equal(who()[0][1], 1); A.equal(rows.length, 7);
   // 收起來：編輯的人看得到標記，其他人完全拿不到；程式建議的可以放回去
   man.items.push({ id: 'v', kind: 'video', file: 'D1/a.jpg', poster: 'D1/b.jpg', dur: 2, hint: '太短' });
   const M = (tk) => { const m = f.call('album.manifest', { folder: 'K' }, tk); return [m.items.map((x) => x.id + (x.hide ? '!' : '')).join(), m.videos.map((x) => x.id + (x.hide ? '!' + (x.hint || '') : '')).join()]; };

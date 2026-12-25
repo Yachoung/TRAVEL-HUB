@@ -1,12 +1,12 @@
 /* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
  * 每次改版要把 CACHE 的版本號加 1。 */
-const CACHE = 'travelhub-v57';
+const CACHE = 'travelhub-v58';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'css/art.css', 'css/map.css', 'manifest.webmanifest',
   'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/art.js', 'js/lib/flat.js', 'js/lib/dayplan.js', 'js/lib/fill.js', 'js/lib/complete.js', 'js/lib/maptiles.js', 'js/lib/edit.js', 'js/lib/bases.js', 'js/lib/checks.js', 'js/lib/geo.js', 'js/lib/footprint.js', 'js/lib/tripcheck.js', 'js/lib/prep.js', 'js/lib/countries.js',
   'js/modules/daydata.js', 'js/modules/look.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/guide.js', 'js/modules/fill.js', 'js/modules/map.js', 'js/modules/complete.js', 'js/modules/tmap.js', 'js/modules/edit.js', 'js/modules/stays.js', 'js/modules/extras.js', 'js/modules/before.js', 'js/modules/journal.js', 'js/lib/paint.js',
   'img/scenes/osaka.webp', 'img/scenes/kyoto.webp', 'img/scenes/temple.webp', 'img/scenes/fuji.webp', 'img/scenes/snow.webp', 'img/scenes/castle.webp', 'img/scenes/onsen.webp', 'img/scenes/sea.webp', 'img/scenes/garden.webp', 'img/scenes/town.webp', 'img/scenes/museum.webp', 'img/scenes/sakura.webp', 'img/scenes/flight.webp', 'img/scenes/alps.webp',
-  'js/modules/trips.js', 'js/modules/explore.js', 'js/modules/watch.js', 'js/modules/photos.js', 'js/modules/faces.js', 'js/modules/album.js', 'js/modules/me.js', 'js/modules/plan.js', 'js/modules/video.js', 'js/modules/budget.js', 'js/modules/join.js', 'js/modules/souvenir.js', 'js/modules/people.js',
+  'js/modules/trips.js', 'js/modules/explore.js', 'js/modules/watch.js', 'js/modules/photos.js', 'js/modules/faces.js', 'js/modules/upload.js', 'js/modules/album.js', 'js/modules/me.js', 'js/modules/plan.js', 'js/modules/video.js', 'js/modules/budget.js', 'js/modules/join.js', 'js/modules/souvenir.js', 'js/modules/people.js',
   /* 地圖程式和字型（約 2 MB）：沒網路也要能看離線地圖 */
   'vendor/map/maplibre-gl.js', 'vendor/map/maplibre-gl.css', 'vendor/map/pmtiles.js', 'vendor/map/basemaps.js', 'vendor/map/font/Regular-0-255.pbf', 'vendor/map/font/Regular-256-511.pbf', 'vendor/map/font/Regular-7680-7935.pbf', 'vendor/map/font/Regular-8192-8447.pbf', 'vendor/map/font/Medium-0-255.pbf', 'vendor/map/font/Medium-256-511.pbf', 'vendor/map/font/Medium-7680-7935.pbf', 'vendor/map/font/Medium-8192-8447.pbf', 'vendor/map/sprite/light.json', 'vendor/map/sprite/light.png', 'vendor/map/sprite/light@2x.json', 'vendor/map/sprite/light@2x.png',
   /* 手繪素材（共約 2 MB），離線也要看得到 */

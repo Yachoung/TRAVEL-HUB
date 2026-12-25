@@ -139,7 +139,7 @@
     const T = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
     data.days = data.days.slice().sort((a, b) => T(a.date || '9', b.date || '9'));
     const st = view0 = opt.st || { hid: false, who: '', face: { names: [], all: false } }, srcs = [...new Set(data.items.map((x) => x.src))];
-    const names = {}; data.days.forEach((d, i) => { const n = /^Day(\d+)/.exec(d.folder || ''); names[d.date] = dayLabel(d.date, n ? n[1] - 1 : i); });
+    const names = {}; data.days.forEach((d, i) => { const n = /^Day(\d+)/.exec(d.folder || ''); names[d.date] = (n ? dayLabel(d.date, n[1] - 1) : dayLabel(d.date, i).split('・')[1] || dayLabel(d.date, i)) + (d.place ? '　' + d.place : ''); });
     const first = data.items.length ? data.items[0].day : '', segs = {};
     data.days.forEach((d) => { const l = data.items.filter((x) => x.day === d.date); if (l.length) segs[d.date] = segments(l, opt.stops || []); });
     const mark = () => Object.values(segs).forEach((a) => a.forEach((s) => s.items.forEach((x) => { x._place = s.place || ''; })));
@@ -152,7 +152,7 @@
       const has = new Set(items.map((x) => x.day)), days = data.days.filter((d) => has.has(d.date));
       if (wall) wall.stop();
       view.innerHTML = '<div class="ph-h"><div>' + (TH.photos.count(items) + (opt.head || '') + (st.who ? '・' + esc(st.who) + ' 拍的' : '')) + '</div>' + (st.hid ? '<button class="ph-f" id="ph_back">' + TH.icon('x', 16) + '移除的照片，回到相簿</button><div class="muted small" style="margin-top:8px">只有可以編輯的人看得到這裡。檔案都還在，打開後可以放回相簿。</div>' : TH.faces.on(st.face) ? '<button class="ph-f" id="ph_clr" aria-label="取消篩選">' + TH.icon('user', 16) + esc(TH.faces.label(st.face)) + TH.icon('x', 16) + '</button>' : '') + '</div>' +
-        (items.length || TH.faces.on(st.face) || st.who || st.hid ? '<div class="ph-days"><div class="ph-ds">' + days.map((d) => '<button data-day="' + esc(d.date) + '">' + esc(names[d.date].split('・')[0] + ' ' + d.date.slice(5).replace('-', '/')) + '</button>').join('') + '</div>' + (faces && !st.hid ? '<button id="ph_who" class="ph-b" aria-pressed="' + TH.faces.on(st.face) + '">篩選</button>' : '') + (opt.canDownload ? '<button id="ph_sel" class="ph-b">選取</button>' : '') + (opt.canDownload || srcs.length > 1 ? '<button class="ph-b ph-m" id="ph_more" aria-label="更多">' + TH.icon('ellipsis', 20) + '</button>' : '') + '</div><div class="pw">' + (items.length ? '' : '<div class="empty">沒有符合的照片</div>') + '</div>' : '<div class="empty">這趟還沒有照片</div>') +
+        (items.length || TH.faces.on(st.face) || st.who || st.hid ? '<div class="ph-days"><div class="ph-ds">' + days.map((d) => '<button data-day="' + esc(d.date) + '">' + esc((/^Day/.test(names[d.date]) ? names[d.date].split('・')[0] + ' ' : '') + (d.date || '').slice(5).replace('-', '/')) + '</button>').join('') + '</div>' + (faces && !st.hid ? '<button id="ph_who" class="ph-b" aria-pressed="' + TH.faces.on(st.face) + '">篩選</button>' : '') + (opt.canDownload ? '<button id="ph_sel" class="ph-b">選取</button>' : '') + (opt.canDownload || srcs.length > 1 ? '<button class="ph-b ph-m" id="ph_more" aria-label="更多">' + TH.icon('ellipsis', 20) + '</button>' : '') + '</div><div class="pw">' + (items.length ? '' : '<div class="empty">沒有符合的照片</div>') + '</div>' : '<div class="empty">這趟還沒有照片</div>') +
         (data.pending || data.pendingVideos ? '<div class="muted small" style="margin:12px 16px">還有 ' + [data.pending ? data.pending + ' 張照片' : '', data.pendingVideos ? data.pendingVideos + ' 部影片' : ''].filter(Boolean).join('、') + '正在準備，晚一點再來看。</div>' : '');
       const fw = view.querySelector('#ph_who'), fx = view.querySelector('#ph_clr'), setF = (f) => { st.face = f; draw(); scrollTo(0, 0); };
       if (fw) fw.onclick = () => TH.faces.pick({ folder: opt.folder, items: data.items, st: st.face, onApply: setF, async onChanged() { try { const d = await TH.api('album.manifest', { folder: opt.folder, nas: 1 }).then(got), by = {}; d.items.forEach((q) => (by[q.id] = q)); data.items.forEach((q) => { const n = by[q.id]; if (n && q.kind !== 'video') { q.who = n.who; q.ask = n.ask; } }); const all = new Set(data.items.flatMap((q) => q.who || [])); st.face.names = st.face.names.filter((n) => all.has(n)); saved.del(opt.folder); draw(true); } catch (e) { TH.toast('名字存好了，重新整理照片就會更新'); } } });
@@ -230,16 +230,17 @@
       if (me === turn && location.hash === '#/album' && !(old && sig(old) === sig(r))) this.home(view, r);
     },
     home(view, r) {
-      if (!r.trips.length) { view.innerHTML = '<div class="empty"><div class="big">🖼️</div>還沒有整理好的旅行照片。照片傳到 NAS 收件夾後，隔天早上就會出現在這裡。</div>'; return; }
-      view.innerHTML = '<h2>旅行相簿</h2>' + r.trips.map((t) => {
-        const c = t.covers || [];
-        return '<div class="cover tap" data-f="' + esc(t.folder) + '"><div class="mosaic">' +
+      const up = '<button class="btn sec block" id="al_up">上傳旅行照片</button><div class="muted small" id="al_us" style="margin:8px 2px 0"></div>', list = r.trips.slice().sort((a, b) => ((a.start || '') < (b.start || '') ? 1 : -1)); let y = '';
+      view.innerHTML = '<h2>旅行相簿</h2>' + up + (list.length ? list.map((t) => {
+        const c = t.covers || [], q = (t.start || '').slice(0, 4), d = (s) => esc((s || '').slice(5).replace('-', '/')), hd = q !== y ? '<h2 class="al-y">' + esc(q || '其他') + '</h2>' : ''; y = q;
+        return hd + '<div class="cover tap" data-f="' + esc(t.folder) + '"><div class="mosaic">' +
           c.map((f) => '<img loading="lazy" src="' + img(f, 600) + '" alt="">').join('') + '</div>' +
-          '<div class="info"><div class="row"><div class="grow"><b>' + esc(t.name) + '</b><div class="muted small">' +
-          esc((t.start || '').slice(5).replace('-', '/')) + '–' + esc((t.end || '').slice(5).replace('-', '/')) + '・照片 ' + (t.photos || 0) +
-          (t.videos ? '・影片 ' + t.videos : '') + '</div></div><span class="pill on">已整理</span></div></div></div>';
-      }).join('');
+          '<div class="info"><b>' + esc(t.name) + '</b><div class="muted small">' + (/其他$/.test(t.name) ? '' : d(t.start) + (t.end && t.end !== t.start ? '–' + d(t.end) : '') + '・') + '照片 ' + (t.photos || 0) +
+          (t.videos ? '・影片 ' + t.videos : '') + '</div>' + (t.place ? '<div class="muted small">' + esc(t.place) + '</div>' : '') + '</div></div>';
+      }).join('') : '<div class="empty"><div class="big">🖼️</div>還沒有你看得到的相簿。管理員在照片裡認出你之後，有你的旅程就會出現在這裡。</div>');
       view.querySelectorAll('[data-f]').forEach((c) => (c.onclick = () => TH.go('#/album/' + encodeURIComponent(c.dataset.f))));
+      view.querySelector('#al_up').onclick = () => TH.upload.open();
+      TH.api('up.mine').then((m) => { const e = view.querySelector('#al_us'); if (e) e.textContent = m.ready || m.wait ? TH.upload.state(m).slice(0, m.ready && m.wait ? 2 : 1).join('。') : ''; }).catch(() => {});
     },
     async trip(view, folder, day) {
       TH.setTitle('相簿', '#/album');
@@ -250,6 +251,7 @@
         const stops = await stopsFor(album);
         if (!here()) return;
         const menu = [['重新整理照片', async () => { cache[folder] = null; await saved.del(folder); TH.render(); }]]; if (data.canShare) menu.unshift(['分享網址', () => shareSheet(album)]);
+        const st0 = await TH.settings.all(); if (!st0.role) menu.unshift(['誰看得到這本相簿', () => TH.faces.access(folder, album.name)]); if (!here()) return; menu.unshift(['上傳我的照片', () => TH.upload.open(album)]);
         renderTrip(view, data, { day, folder, canDownload: data.canDownload, stops, menu, st });
       };
       const mem = cache[folder];
