@@ -13,7 +13,7 @@ function check(docs) {
   const whole = DD.tripCheck(o);
   return Array.from({ length: o.n }, (_, i) => {
     const day = i + 1, dy = DD.day(o, day), limits = {}, date = DD.dateIso(o.d, day) || '2027-06-01'; dy.routes.forEach((r) => (limits[r.id] = DD.limitOf(o, r)));
-    const daily = dy.routes.some((r) => r.rows.length) ? box.TH_CHECKS.run(D.forChecks(dy, { date, limits, booked: (id) => DD.booked(o, id), open: () => false })) : [];
+    const daily = dy.routes.some((r) => r.rows.length) ? box.TH_CHECKS.run(D.forChecks(dy, { date, limits, breakfast: day > 1 || !!DD.ends(o, 1).start, mealOff: ((o.d.plan && o.d.plan.mealOff) || {})[day] || [], booked: (id) => DD.booked(o, id), open: () => false })) : [];
     const r = dy.routes[0], e = DD.ends(o, day);
     return { day, out: r.start, home: r.end, steps: r.steps, from: e.start && e.start.name, to: e.end && e.end.name, list: whole.filter((c) => c.day === day).concat(daily) };
   });

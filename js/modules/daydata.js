@@ -39,7 +39,7 @@
   DD.tripCheck = (o) => {
     const mk = (pick) => window.TH_TRIPCHECK.run({ n: o.n, bases: (o.d.plan && o.d.plan.bases) || [], days: Array.from({ length: o.n }, (_, i) => {
       const day = i + 1, e = DD.ends(o, day), all = DD.day(o, day).routes, rt = all[pick] || all[0];
-      return { day, start: e.start, end: e.end, swap: e.swap, last: e.last, out: rt.start, home: rt.end, back: rt.back && { min: rt.back.min, set: !!rt.back.real }, rows: rt.rows.map((r) => { const x = r.s.data; return { id: r.s.id, name: x.name, kind: TH.look.kind(x), lat: x.lat, lng: x.lng, arrive: r.arrive, leave: r.leave, eta: r.eta, bagOk: !!x.bagOk, plane: !!r.leg && TH.look.legIcon(r.leg) === 'plane', leg: r.leg && { min: r.leg.min, set: !!(r.leg.set || r.leg.real) } }; }) };
+      return { day, start: e.start, end: e.end, swap: e.swap, last: e.last, out: rt.start, home: rt.end, back: rt.back && { min: rt.back.min, set: !!rt.back.real }, rows: rt.rows.map((r) => { const x = r.s.data; return { id: r.s.id, name: x.name, kind: TH.look.kind(x), lat: x.lat, lng: x.lng, arrive: r.arrive, leave: r.leave, eta: r.eta, bagOk: !!x.bagOk || x.meal === '早餐', plane: !!r.leg && TH.look.legIcon(r.leg) === 'plane', leg: r.leg && { min: r.leg.min, set: !!(r.leg.set || r.leg.real) } }; }) };
     }) });
     const most = Math.max(1, ...Array.from({ length: o.n }, (_, i) => o.tracks.filter((t) => t.data.day === i + 1).length)), seen = {}, out = [];
     for (let k = 0; k < most; k++) mk(k).forEach((c) => { const key = [c.day, c.title, c.id].join('|'); if (!seen[key]) { seen[key] = 1; out.push(c); } });
