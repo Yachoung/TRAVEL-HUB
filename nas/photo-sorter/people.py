@@ -293,7 +293,7 @@ def run(cfg_all: dict, base: Path, minutes: float, model=None) -> dict:
             folder, pid = f["k"].split("|", 1)
             folder_best.setdefault(folder, {"folder": folder, "id": pid, "box": f["box"]})
         smp += [s for s in folder_best.values() if s not in smp]
-        groups.append({"id": g, "n": len(photos[g]), "samples": smp})
+        groups.append({"id": g, "n": len(photos[g]), "f": dict(Counter(k.split("|")[0] for k in photos[g])), "samples": smp})
     tmp = shown / ".people.json.part"
     tmp.write_text(json.dumps({"version": 1, "groups": groups}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     os.replace(tmp, shown / "people.json")

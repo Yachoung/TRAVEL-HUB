@@ -521,7 +521,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
         if hurt.get(r, [0, 0])[0] == size and hurt[r][1] >= 2:
             continue                                    # 用原檔展示
         todo.append((p, r, size, e))
-    todo.sort(key=lambda t: t[1] in hurt)               # 出過事的排最後，不擋到別張
+    todo.sort(key=lambda t: (t[1] in hurt, bool(t[3])))  # 還沒修過的先；換新標準重修的在後；出過事的排最後，不擋到別張
     if not execute:
         log.info("修圖：%d 張會照新標準修（其中 %d 張換掉舊修圖版；試跑不動檔案）", len(todo), sum(1 for t in todo if t[3]))
         return [dict(status="試跑-會檢查", folder=p.parent.name, file=p.name, actions="", verdict="") for p, *_ in todo]

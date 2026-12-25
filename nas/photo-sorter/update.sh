@@ -6,7 +6,7 @@ set -e
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 BASE=${SORTER_BASE:-https://raw.githubusercontent.com/Yachoung/TRAVEL-HUB/main/nas/photo-sorter}
 cd "${1:-/volume1/docker/photo-sorter}"
-FILES="photo_sorter.py cull.py clock_check.py enhance.py display.py display_video.py people.py phone_import.py trip_scan.py thumbs.py photo_server.sh photo_server.conf maps.sh places.json.gz trips.json retouch_standard.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md"
+FILES="photo_sorter.py cull.py clock_check.py enhance.py display.py display_video.py people.py phone_import.py trip_scan.py thumbs.py upload_pull.py photo_server.sh photo_server.conf maps.sh places.json.gz trips.json retouch_standard.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md"
 # 全部下載好、檢查過才一起換，不會新舊混在一起
 rm -rf .new && mkdir .new
 trap 'rm -rf .new' EXIT

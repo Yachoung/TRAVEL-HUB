@@ -87,9 +87,9 @@ def month_dirs(me: Path, trips) -> list:
 
 
 def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache: Path, say, min_age=600, family: str = "", clock=None):
-    trips = [t for t in trips if t.phone and not t.hold]
+    trips = [t for t in trips if t.phone and not t.hold and not (family and t.away)]   # 其他小旅行沒有名單，家人的不收
     items, _ = ts.scan(month_dirs(me, trips) if family else [me], cache, say)
-    out, stat = [], {t.id: Counter() for t in trips}
+    out, rows, stat = [], [], {t.id: Counter() for t in trips}
     have = {t.id: existing(t, photo, cams) for t in trips}
     when = {t.id: defaultdict(list) for t in trips}                     # 家人：同一秒拍的再比畫面（互傳的、相機傳到手機的，檔名會不一樣）
     if family:
@@ -128,12 +128,15 @@ def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache
             continue
         if it["g"]:
             w = places.find(*it["g"])
-            if w["cc"] == "TW" and w["area"] == home:
+            if w["cc"] == "TW" and w["area"] == home and not t.near_home:
                 c["在家附近拍的"] += 1
                 continue
             if family and w["cc"] == "TW" and str(t.tz) != "Asia/Taipei" and local_day(plc) not in (t.start, t.end):
                 c["國外旅程但人在台灣"] += 1                              # 家人沒去這趟
                 continue
+        elif t.away:
+            c["沒有位置"] += 1
+            continue
         by, exact = have[t.id]
         local = plc.local.replace(microsecond=0)
         dup = (local, st.st_size) in exact
@@ -157,7 +160,15 @@ def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache
         exact.add((local, st.st_size))
         out.append((str(p.relative_to(me)), str(dst), key))
         c["影片" if it["video"] else "照片"] += 1
-    return out, stat, trips
+        rows.append((t, dst.parent, it["video"]))
+    # 其他小旅行：當天只有幾張的不算出去玩（使用者 2026-12-23 定的規則）
+    n = Counter(d for t, d, _ in rows if t.away)
+    drop = {i for i, (t, d, _) in enumerate(rows) if t.away and n[d] < 5 and not (photo / d).is_dir()}
+    for i in drop:
+        t, _, v = rows[i]
+        stat[t.id]["影片" if v else "照片"] -= 1
+        stat[t.id]["當天只有幾張"] += 1
+    return [r for i, r in enumerate(out) if i not in drop], stat, trips
 
 
 def main(argv=None) -> int:

@@ -194,6 +194,32 @@ def hide_alike(photos: list, out_trip: Path, family: set, cache: dict, log) -> i
     return n
 
 
+_PLACES = None
+
+
+def day_places(photos: list) -> dict:
+    """每天在哪些地方（最多 3 個），用照片位置離線查；照片位置不會傳到網路上。台灣到鄉鎮，國外到縣市。"""
+    global _PLACES
+    from collections import Counter, defaultdict
+    if not any(e.get("gps") for e in photos):
+        return {}
+    if _PLACES is None:
+        import trip_scan
+        _PLACES = trip_scan.Places(Path(__file__).with_name("places.json.gz"))
+    by = defaultdict(Counter)
+    for e in photos:
+        if e.get("gps") and e.get("day"):
+            w = _PLACES.find(*e["gps"])
+            name = (w["area"] + w["town"] if w["cc"] == "TW" else w["area"] or w["town"]).replace("臺", "台")
+            if name:
+                by[e["day"]][name] += 1
+    out = {}
+    for d, c in by.items():
+        total = sum(c.values())
+        out[d] = [n for n, k in c.most_common(3) if k >= max(2, total * .08)] or [c.most_common(1)[0][0]]
+    return out
+
+
 def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool, log, state_dir: Path = None) -> dict:
     lib = out_root / trip.folder
     out_trip = display_root / trip.folder
@@ -330,6 +356,14 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
             for dirpath, dirnames, filenames in sorted(os.walk(out_trip), reverse=True):
                 if Path(dirpath) != out_trip and not os.listdir(dirpath):
                     os.rmdir(dirpath)
+        try:
+            where = day_places(photos)
+        except Exception as e:                           # 地名查不到不影響相簿
+            log.warning("查地名失敗：%s", e)
+            where = {}
+        for d in days:
+            if where.get(d["date"]):
+                d["place"] = "・".join(where[d["date"]])
         manifest = {
             "version": 1,
             "rt": 1,

@@ -22,7 +22,7 @@ if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   exec bash ./run.sh "$@"
 fi
 # 舊版 update.sh 的清單沒有新加的檔案：剛升級的那一次再抓一遍
-[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f thumbs.py ] && [ -f photo_server.sh ] && [ -f photo_server.conf ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
+[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f thumbs.py ] && [ -f upload_pull.py ] && [ -f photo_server.sh ] && [ -f photo_server.conf ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1
@@ -106,9 +106,17 @@ family_import() {
     echo "$who：這次新放 $n 個給本人挑、失敗 $bad 個"
   done
 }
+# 沒有 NAS 的家人從 App 上傳的：先存在雲端，這裡搬回收件夾，整理完才清掉雲端那份（使用者 2026-12-26）
+app_upload() {
+  [ -s photo-server/key ] || { echo "照片出口還沒設定，跳過"; return 0; }
+  docker run --rm --name photo-sorter-upload --memory 512m -e TZ=Asia/Taipei \
+    -v "$PWD":/app -v "$PWD/photo-server/key":/run/photo-key:ro -v "$VOL/photo":/photo \
+    photo-sorter:1 python /app/upload_pull.py "$1"
+}
 if [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]]; then
   phone_import > logs/手機匯入.txt 2>&1; tail -n 1 logs/手機匯入.txt
   family_import > logs/家人匯入.txt 2>&1
+  app_upload pull > logs/家人上傳.txt 2>&1; tail -n 1 logs/家人上傳.txt
 fi
 
 # 展示版先做在 display_work，做完由 NAS 本機複製到 display。
@@ -129,6 +137,7 @@ docker run --rm --name photo-sorter-run --memory 1536m \
   -v "$VOL/photo":/photo \
   photo-sorter:1 python /app/photo_sorter.py --config /app/config.json "$@"
 RC=$?
+if [ -n "$EXEC" ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then app_upload settle >> logs/家人上傳.txt 2>&1; fi
 # 有總表才複製：萬一展示版沒做出來，不會把已經上傳的清掉
 publish() {
   [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ] || return 0

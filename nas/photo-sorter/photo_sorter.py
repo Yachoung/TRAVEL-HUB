@@ -118,9 +118,14 @@ class Trip:
     exclude: set = field(default_factory=set)         # 不要放進 App 的原名，例：IMG_1234（不刪檔案）
     hold: bool = False                                # True＝只能試跑，--execute 會跳過這趟（等使用者看過報告）
 
+    near_home: bool = False                           # True＝在住家縣市玩的（婚紗、市區半日遊）：在家附近拍的也收
+    away: bool = False                                # True＝「其他小旅行」：只收手機備份裡有位置、不在住家縣市、當天至少 5 個的
+
     def day_folder(self, d: dt.date) -> str:
         if d in self.days:
             return self.days[d]
+        if self.away:
+            return f"{d:%m-%d}"
         n = (d - self.start).days + 1
         return f"Day{n} {d:%m-%d}"
 
@@ -140,7 +145,7 @@ def load_trips(path: Path):
                     tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
                     file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), default_source=t.get("default_source", ""),
                     camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)), portrait=bool(t.get("portrait", False)),
-                    phone=bool(t.get("phone", False)), exclude=set(t.get("exclude", [])))
+                    phone=bool(t.get("phone", False)), near_home=bool(t.get("near_home", False)), away=bool(t.get("away", False)), exclude=set(t.get("exclude", [])))
         for d in t.get("days", []):
             trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]
         trips.append(trip)
@@ -700,7 +705,7 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
         rows.append(Row("等確認", "、".join(t.sources) or t.folder, trip=t.name, note="這趟設定成只能試跑，照片沒有動。看過試跑報告、確認後才會執行"))
 
     def handle(path: Path, rel: str, st, info: MediaInfo, root: Path = inbox, only: Optional[Trip] = None) -> None:
-        plc, tsrc, notes = place(info, path, st.st_mtime, cams, [only] if only else trips, root, known)
+        plc, tsrc, notes = place(info, path, st.st_mtime, cams, [only] if only else [t for t in trips if not t.away], root, known)
         if plc is None and only:      # 這趟以外的照片：留在原地，不列進報告（可能很多）
             outside[only.id] = outside.get(only.id, 0) + 1
             return
