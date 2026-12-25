@@ -62,7 +62,7 @@
   };
 
   /* ---------- 設定（存在手機） ---------- */
-  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, stepMin: 8000, hotelYears: 5, radarUrl: '' };
+  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, stepMin: 15000, hotelYears: 5, radarUrl: '' };
   TH.settings = {
     async all() { return Object.assign({}, TH.DEFAULTS, await TH.meta.get('settings', {})); },
     async get(k) { return (await this.all())[k]; },

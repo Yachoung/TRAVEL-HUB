@@ -21,7 +21,7 @@
     const st = await TH.settings.all(), p = st.role ? null : await TH.people.me(), pid = st.personId || (p ? p.id : '');
     const me = members.find((m) => pid && m.data.personId === pid) || null;
     const base = (t.data.plan && t.data.plan.base) || null, dw = {}; places.forEach((x) => { if (x.data.dwell) dw[x.id] = x.data.dwell; });
-    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, me, base, dw, stepLimit: st.stepLimit || 18000, stepMin: st.stepMin == null ? 8000 : +st.stepMin, edit: st.role !== 'viewer' };
+    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, me, base, dw, stepLimit: st.stepLimit || 18000, stepMin: st.stepMin == null ? 15000 : +st.stepMin, edit: st.role !== 'viewer' };
   };
   const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
   /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
