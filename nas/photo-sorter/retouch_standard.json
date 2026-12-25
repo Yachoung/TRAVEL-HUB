@@ -1,21 +1,21 @@
 {
   "_說明": "旅行照片修圖標準（NAS 程式每晚讀這個檔）。改數字就會改修法；要讓舊照片照新標準重修，把 style 改成新的名字。亮度是 0（黑）到 100（白）。",
-  "style": "2026-12-23a",
-  "_環境欄位": "wb=色偏修正比例, wb_max=色偏最多修幾格, mid=背景中間亮度目標(null=不提亮), lift_max=最多提亮, hi=亮部收回比例, down=整體壓暗, vib=鮮豔度倍率, orange=橘色倍率, face=臉部亮度目標",
+  "style": "2026-12-25a",
+  "_環境欄位": "wb=色偏修正比例, wb_max=色偏最多修幾格, mid=背景中間亮度目標(null=不提亮), lift_max=最多提亮, hi=亮部收回比例, down=整體壓暗, vib=鮮豔度倍率, orange=橘色倍率, face=臉部亮度目標, view=純景色（沒有主角的臉）改用的值：vib 鮮豔度、contrast 對比、clarity 層次",
   "scenes": {
-    "晴天":     {"wb": 0.3, "wb_max": 4, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 65},
-    "強光陰影": {"wb": 0.0, "wb_max": 0, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 65},
-    "逆光":     {"wb": 0.3, "wb_max": 4, "mid": 50,   "lift_max": 4, "hi": 0.15, "down": 0, "vib": 1.03, "orange": 1.0,  "face": 63},
-    "陰天":     {"wb": 0.5, "wb_max": 6, "mid": 54,   "lift_max": 6, "hi": 0.10, "down": 0, "vib": 1.08, "orange": 1.0,  "face": 65},
-    "黃昏":     {"wb": 0.0, "wb_max": 0, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 60},
-    "夜景":     {"wb": 0.4, "wb_max": 5, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 60},
-    "室內黃光": {"wb": 0.6, "wb_max": 9, "mid": null, "lift_max": 0, "hi": 0.10, "down": 0, "vib": 1.0,  "orange": 0.92, "face": 62},
-    "室內白光": {"wb": 0.5, "wb_max": 6, "mid": 56,   "lift_max": 4, "hi": 0.10, "down": 0, "vib": 1.03, "orange": 1.0,  "face": 64},
-    "窗邊室內": {"wb": 0.0, "wb_max": 0, "mid": null, "lift_max": 0, "hi": 0.15, "down": 0, "vib": 1.0,  "orange": 0.80, "face": 60},
-    "洗白":     {"wb": 0.3, "wb_max": 4, "mid": null, "lift_max": 0, "hi": 0.25, "down": 6, "vib": 1.08, "orange": 1.0,  "face": 65},
-    "白天一般": {"wb": 0.4, "wb_max": 5, "mid": 50,   "lift_max": 4, "hi": 0.10, "down": 0, "vib": 1.03, "orange": 1.0,  "face": 65}
+    "晴天":     {"wb": 0.3, "wb_max": 4, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 65, "view": {"vib": 1.28, "contrast": 0.03, "clarity": 0.18}},
+    "強光陰影": {"wb": 0.0, "wb_max": 0, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 65, "view": {"vib": 1.2, "contrast": 0, "clarity": 0.18}},
+    "逆光":     {"wb": 0.3, "wb_max": 4, "mid": 50,   "lift_max": 4, "hi": 0.15, "down": 0, "vib": 1.03, "orange": 1.0,  "face": 63, "view": {"vib": 1.28, "contrast": 0.02, "clarity": 0.2, "mid": 55, "lift_max": 7}},
+    "陰天":     {"wb": 0.5, "wb_max": 6, "mid": 57,   "lift_max": 8, "hi": 0.10, "down": 0, "vib": 1.22, "clarity": 0.15, "orange": 1.0,  "face": 65, "view": {"vib": 1.5, "contrast": 0.05, "clarity": 0.34, "mid": 60, "lift_max": 11}},
+    "黃昏":     {"wb": 0.0, "wb_max": 0, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 60, "view": {"vib": 1.2, "contrast": 0.02, "clarity": 0.14}},
+    "夜景":     {"wb": 0.4, "wb_max": 5, "mid": null, "lift_max": 0, "hi": 0.12, "down": 0, "vib": 1.0,  "orange": 1.0,  "face": 60, "view": {"vib": 1.15, "contrast": 0, "clarity": 0.1}},
+    "室內黃光": {"wb": 0.6, "wb_max": 9, "mid": null, "lift_max": 0, "hi": 0.10, "down": 0, "vib": 1.0,  "orange": 0.92, "face": 62, "view": {"vib": 1.06, "contrast": 0, "clarity": 0.08}},
+    "室內白光": {"wb": 0.5, "wb_max": 6, "mid": 56,   "lift_max": 4, "hi": 0.10, "down": 0, "vib": 1.03, "orange": 1.0,  "face": 64, "view": {"vib": 1.18, "contrast": 0.02, "clarity": 0.14}},
+    "窗邊室內": {"wb": 0.0, "wb_max": 0, "mid": null, "lift_max": 0, "hi": 0.15, "down": 0, "vib": 1.0,  "orange": 0.80, "face": 60, "view": {"vib": 1.12, "contrast": 0, "clarity": 0.1}},
+    "洗白":     {"wb": 0.3, "wb_max": 4, "mid": null, "lift_max": 0, "hi": 0.25, "down": 6, "vib": 1.08, "orange": 1.0,  "face": 65, "view": {"vib": 1.3, "contrast": 0.05, "clarity": 0.22}},
+    "白天一般": {"wb": 0.4, "wb_max": 5, "mid": 50,   "lift_max": 4, "hi": 0.10, "down": 0, "vib": 1.10, "orange": 1.0,  "face": 65, "view": {"vib": 1.34, "contrast": 0.03, "clarity": 0.22, "mid": 55, "lift_max": 7}}
   },
-  "_臉部欄位": "shade=臉本身的明暗淡化比例, cast=投在臉上的黑影淡化比例(只在眼睛以下), rise_max=臉平均最多提亮(正常/偏暗), L_max=提亮後上限, hot=高於這個算太亮改為收亮, db_max=最多減黃, lip_a=唇色目標, undereye=眼下暗沉遮蓋, brow=眉毛加深",
-  "face": {"shade": 0.15, "cast": 0.72, "rise_max": 3.5, "rise_max_dark": 7, "dark": 58, "L_max": 72, "hot": 74, "db_max": 2.0, "b_min": 14,
-           "lip_a": 24, "undereye": 0.45, "brow": 0.07, "max_faces": 6}
+  "_臉部欄位": "shade=臉本身的明暗淡化比例, cast=投在臉上的黑影淡化比例(只在眼睛以下), rise_max=臉平均最多提亮(正常/偏暗), L_max=提亮後上限, hot=高於這個算太亮改為收亮, db_max=最多減黃, lip_a=唇色目標, undereye=眼下暗沉遮蓋, brow=眉毛加深, even=膚色均勻, smooth=膚質（只淡化中等大小的不均，毛孔和痣保留）, rosy=臉色偏白偏灰時補紅潤",
+  "face": {"shade": 0.22, "cast": 0.72, "rise_max": 4.5, "rise_max_dark": 8.5, "dark": 58, "L_max": 72, "hot": 74, "db_max": 3.0, "b_min": 14,
+           "lip_a": 24, "undereye": 0.55, "brow": 0.07, "even": 0.6, "smooth": 0.55, "rosy": 1.5, "max_faces": 6}
 }
