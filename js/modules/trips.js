@@ -38,9 +38,11 @@
       }
       const cover = (t, k) => '<button class="hero ' + k + '" data-id="' + esc(t.id) + '"><img src="' + TH.look.cover(t.data, of(t)) + '" alt=""><span class="hb"><span class="l"><strong class="serif">' + esc(t.data.name) + '</strong>' + esc(k === 'half' ? when(t.data) : [t.data.city, when(t.data), countdown(t.data)].filter(Boolean).join('，')) + '</span></span></button>';
       if (up.length > 1) h += '<h2 class="sec">再之後</h2>' + up.slice(1).map((t) => cover(t, 'wide')).join('');
+      h += await TH.map.card();
       if (old.length) h += '<h2 class="sec">回憶</h2><div class="two">' + old.map((t) => cover(t, 'half')).join('') + '</div>';
       view.innerHTML = '<div class="v2 home">' + h + '</div>';
       view.querySelectorAll('[data-id]').forEach((c) => (c.onclick = () => TH.go('#/trips/' + c.dataset.id)));
+      const mp = TH.$('[data-map]', view); if (mp) mp.onclick = () => TH.go('#/map');
     }
     TH.joinBind(view);
     if ((await TH.settings.get('role')) === 'viewer') return;
