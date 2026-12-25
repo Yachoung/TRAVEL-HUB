@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f8f7f4">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="旅遊整合">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/v2.css">
+<link rel="stylesheet" href="css/v3.css">
+<link rel="stylesheet" href="css/album.css">
+<link rel="stylesheet" href="css/art.css">
+<title>旅遊整合</title>
+</head>
+<body>
+<header id="top">
+  <button id="back" class="iconbtn" aria-label="返回" hidden>‹</button>
+  <h1 id="title">旅遊整合</h1>
+  <span id="net" class="pill" title="連線狀態"></span>
+  <button id="share" class="iconbtn share" aria-label="分享這個 App"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>
+</header>
+<main id="view" tabindex="-1"></main>
+<nav id="tabs" aria-label="主選單"></nav>
+<div id="sheet" class="sheet" hidden><div class="sheet-card" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="js/core.js"></script>
+<script src="js/lib/icons.js"></script>
+<script src="js/lib/taxonomy.js"></script>
+<script src="js/lib/art.js"></script>
+<script src="js/lib/flat.js"></script>
+<script src="js/lib/dayplan.js"></script>
+<script src="js/lib/checks.js"></script>
+<script src="js/lib/tripcheck.js"></script>
+<script src="js/lib/fill.js"></script>
+<script src="js/lib/complete.js"></script>
+<script src="js/lib/maptiles.js"></script>
+<script src="js/lib/edit.js"></script>
+<script src="js/lib/prep.js"></script>
+<script src="js/lib/countries.js"></script>
+<script src="js/modules/trips.js"></script>
+<script src="js/modules/explore.js"></script>
+<script src="js/modules/watch.js"></script>
+<script src="js/modules/photos.js"></script>
+<script src="js/modules/faces.js"></script>
+<script src="js/modules/album.js"></script>
+<script src="js/modules/me.js"></script>
+<script src="js/modules/plan.js"></script>
+<script src="js/modules/video.js"></script>
+<script src="js/modules/budget.js"></script>
+<script src="js/modules/join.js"></script>
+<script src="js/modules/souvenir.js"></script>
+<script src="js/modules/people.js"></script>
+<script src="js/modules/daydata.js"></script>
+<script src="js/modules/look.js"></script>
+<script src="js/modules/guide.js"></script>
+<script src="js/modules/fill.js"></script>
+<script src="js/modules/today.js"></script>
+<script src="js/modules/tmap.js"></script>
+<script src="js/modules/edit.js"></script>
+<script src="js/modules/complete.js"></script>
+<script src="js/modules/board.js"></script>
+<script src="js/modules/before.js"></script>
+<script src="js/modules/journal.js"></script>
+<script src="js/app.js"></script>
+<script>window.addEventListener('load',()=>setTimeout(async()=>{const S=TH.docs.save.bind(TH.docs);const b=await S('trip',{name:'札幌示範',country:'日本',city:'札幌',start:'2028-01-04',end:'2028-01-06',stage:'plan',plan:{areas:['札幌'],base:{name:'飯店',lat:43.0561,lng:141.35}}});
+const X=(order,name,cat,lat,lng)=>S('stop',{day:1,order,name,cat,stay:60,lat,lng,geoLevel:'精準'},{trip:b.id});await X(1,'北海道神宮','寺社',43.0542,141.3077);await X(2,'大通公園','公園・庭園',43.0597,141.3464);await X(3,'午餐 湯咖哩','餐廳',43.0570,141.3530);await X(4,'鐘樓','寺社',43.0626,141.3537);TH.go('#/plan/'+b.id+'/1')},1500))</script></body>
+</html>
