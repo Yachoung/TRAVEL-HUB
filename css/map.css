@@ -1,0 +1,13 @@
+/* 足跡地圖 */
+.fmap{display:block;width:100%;height:auto;touch-action:manipulation}
+.fmap path{fill:#dedad0;stroke:#fff;stroke-width:var(--sw);stroke-linejoin:round}.fmap path[data-r]{cursor:pointer}
+.fmap path.been,.dot.been{fill:#3e5c76;background:#3e5c76}.fmap path.plan,.dot.plan{fill:#9db7c9;background:#9db7c9}.fmap path.want,.dot.want{fill:#e2bf7e;background:#e2bf7e}
+.fmap .ins{fill:none;stroke:#cfcabd;stroke-width:var(--sw);stroke-dasharray:6 5}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;flex:none}
+.fpr{gap:18px}.fsum{font-size:18px;text-align:center}.fsum b{font-family:"Songti TC","Noto Serif TC","Noto Serif CJK TC",serif;font-size:30px;margin:0 2px}
+.fbox{padding:14px 12px;overflow:hidden}.fbox .fmap{max-height:60vh}.flg{display:flex;justify-content:center;gap:18px;margin-top:12px;font-size:14px;color:#4b5563}.flg span{display:flex;align-items:center;gap:6px}
+#fv{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:-4px 0}#fv button{flex:none;border:0;border-radius:99px;min-height:44px;padding:0 16px;background:#eceae4;color:var(--ink);font-size:15px;cursor:pointer}#fv [aria-pressed=true]{background:var(--ink);color:#fff}
+.fsel{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.fsel span{display:block;font-size:13px;color:var(--sub);margin:0 4px 4px}.fsel select{width:100%;min-height:46px}
+.fpr .yr{flex:none;max-width:38%;text-align:right}.fcard{border:0;padding:14px 16px 16px;width:100%;text-align:left;color:var(--ink);cursor:pointer}.fcard .btw{margin-top:10px}.fcard b{display:block;font-size:18px}.fcard small{font-size:14px;color:var(--sub)}
+.ftrip{overflow:hidden}.ftrip img{display:block;width:100%;height:150px;object-fit:cover}.ftrip .pad{padding:14px 16px}.ftrip b{display:block;font-size:17px}.ftrip small{color:var(--sub);font-size:14px}
+.fpr .cap{overflow-wrap:anywhere}.chips.fregs{flex-wrap:wrap;margin:6px 0 12px;max-height:38vh;overflow:auto}.sheet-card .fpr small.cap{display:block}
