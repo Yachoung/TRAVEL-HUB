@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.25.1';
+  TH.VERSION = '0.27.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -320,6 +320,18 @@
     if (ref.startsWith('nas:')) return ref.slice(4); // 之後改成 NAS 網址
     return ref; // data: 或一般網址
   };
+
+  /* ---------- 相簿照片的網址：後端給 Drive 編號，或家裡 NAS 的簽章路徑（nas/到期時間/簽章/旅程/每天/檔名） ---------- */
+  const isNas = (ref) => String(ref || '').startsWith('nas/');
+  TH.setNas = function (base) { if (base) TH._nas = base; };      // 後端每次給清單時一起給
+  TH.photoUrl = function (ref, w) {   // w：想要的寬度；0＝最大
+    if (!isNas(ref)) return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(ref) + '=' + (w ? 'w' + w : 's0');
+    return (TH._nas || '') + '/' + (!w || w > 1600 ? 'l' : w > 600 ? 'm' : 's') + '/' + ref.slice(4).split('/').map(encodeURIComponent).join('/');
+  };
+  TH.photoIsNas = isNas;
+  TH.photoStale = (ref) => isNas(ref) && +ref.split('/')[1] * 1000 < Date.now() + 600000;   // 簽章過期（手機裡存的舊清單）
+  let nasSaid = 0;
+  TH.nasDown = function (ref) { if (isNas(ref) && Date.now() - nasSaid > 60000) { nasSaid = Date.now(); TH.toast('連不到家裡的照片，晚點再試', 4000); } };
 
   /* ---------- 快速搜尋清單（自己看、自己截圖，不用別人的圖） ---------- */
   TH.quickSearch = function (name, extra) {

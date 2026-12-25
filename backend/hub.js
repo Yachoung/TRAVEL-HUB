@@ -148,7 +148,8 @@ var HUB_EXPORT = (function () {
   }
   /* 相簿名稱一律帶年份（使用者 12/24）：「京阪紅葉旅」→「2026 京阪紅葉旅」。已經有年份的不動 */
   function yearName_(name, start) { name = String(name || ''); var y = String(start || '').slice(0, 4); return /^\d{4}$/.test(y) && !/^(19|20)\d\d/.test(name) ? y + ' ' + name : name; }
-  function albumIndex_() {
+  function albumIndex_(n) {
+    if (n) { var ni = nasJson_(n, 'index.json'); ni.trips.forEach(function (t) { t.name = yearName_(t.name, t.start); }); return ni; }
     var cache = CacheService.getScriptCache(), c = cache.get('album_index');
     if (c) return JSON.parse(c);
     var idx = readJsonFile_(displayFolder_(), 'index.json') || { trips: [] };
@@ -210,6 +211,92 @@ var HUB_EXPORT = (function () {
     if (changed) st.save();
     return more;
   }
+  /* ---------- 照片由家裡 NAS 直接給（使用者 12/25 同意；NAS 端：nas/photo-sorter/photo_server.sh）----------
+   * 清單檔由後端直接跟 NAS 要；照片網址＝基底＋/大小/到期時間/簽章/路徑。每個檔案各自簽，猜得到檔名也打不開。
+   * NAS_IMG＝設定碼（網址#密鑰，只有擁有者能寫、不能讀回）；NAS_IMG_WHO＝all 才給大家，其他時候只有擁有者走 NAS。
+   * 新版 App 會帶 nas:1；舊版 App 不認得 NAS 網址，照舊給 Drive。 */
+  var NAS_STEP = 172800;   // 網址每 2 天換一次，有效 2～4 天
+  function nasImg_(who, a) {
+    if (!a || !a.nas) return null;
+    var p = PropertiesService.getScriptProperties(), m = /^(https:\/\/[a-z0-9.-]+)#([0-9a-f]{64})$/.exec(p.getProperty('NAS_IMG') || '');
+    if (!m || !(p.getProperty('NAS_IMG_WHO') === 'all' || (who && who.role === 'owner'))) return null;
+    /* 同一段時間內網址不變，手機存過的不用再抓；外流的網址最多 4 天就失效 */
+    return { base: m[1], key: m[2], until: (Math.floor(Date.now() / 1000 / NAS_STEP) + 2) * NAS_STEP };
+  }
+  function nasRef_(n, folder, file) {
+    if (!file) return '';
+    var path = folder + '/' + file;
+    return 'nas/' + n.until + '/' + md5_(n.until + '/' + path + ' ' + n.key) + '/' + path;
+  }
+  /** MD5 → base64url。自己算：一趟兩千個檔案，用 Utilities 一個一個算太慢 */
+  var MD5_K = null, MD5_S = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
+  function md5_(text) {
+    var i, u = unescape(encodeURIComponent(text)), n = u.length, w = new Array(((n + 8 >> 6) + 1) * 16);
+    if (!MD5_K) { MD5_K = []; for (i = 0; i < 64; i++) MD5_K.push(Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0); }
+    for (i = 0; i < w.length; i++) w[i] = 0;
+    for (i = 0; i < n; i++) w[i >> 2] |= u.charCodeAt(i) << (i % 4 * 8);
+    w[n >> 2] |= 128 << (n % 4 * 8); w[w.length - 2] = n * 8;
+    var h = [1732584193, -271733879, -1732584194, 271733878];
+    for (var k = 0; k < w.length; k += 16) {
+      var a = h[0], b = h[1], c = h[2], d = h[3];
+      for (i = 0; i < 64; i++) {
+        var q = i >> 4, f = q === 0 ? (b & c) | (~b & d) : q === 1 ? (d & b) | (~d & c) : q === 2 ? b ^ c ^ d : c ^ (b | ~d);
+        var g = q === 0 ? i : q === 1 ? (5 * i + 1) % 16 : q === 2 ? (3 * i + 5) % 16 : 7 * i % 16;
+        f = (f + a + MD5_K[i] + w[k + g]) | 0; a = d; d = c; c = b; var s = MD5_S[q * 4 + i % 4]; b = (b + (f << s | f >>> (32 - s))) | 0;
+      }
+      h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
+    }
+    var B = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', y = function (j) { return j < 16 ? h[j >> 2] >>> (j % 4 * 8) & 255 : 0; }, out = '';
+    for (i = 0; i < 16; i += 3) { var v = y(i) << 16 | y(i + 1) << 8 | y(i + 2); out += B[v >> 18] + B[v >> 12 & 63] + B[v >> 6 & 63] + B[v & 63]; }
+    return out.slice(0, 22);
+  }
+  /** NAS 上的清單檔（index.json、people.json、旅程/manifest.json）：直接跟 NAS 要，不經過 Drive。
+   *  5 分鐘內用快取；NAS 一時連不上就先用 6 小時內的舊清單 */
+  function nasJson_(n, path) {
+    var cache = CacheService.getScriptCache(), key = 'nasj_' + md5_(n.base + path), head = null, i;
+    try { head = JSON.parse(cache.get(key) || 'null'); } catch (e) {}
+    var old = function () {
+      if (!head) return null;
+      var keys = []; for (i = 0; i < head.n; i++) keys.push(key + '_' + head.at + '_' + i);
+      var got = cache.getAll(keys), t = '';
+      for (i = 0; i < keys.length; i++) { if (got[keys[i]] == null) return null; t += got[keys[i]]; }
+      return JSON.parse(t);
+    };
+    if (head && Date.now() - head.at < 300000) { var o = old(); if (o) return o; }
+    var until = Math.floor(Date.now() / 1000) + 300, res = null, txt = '', m = null;
+    try {
+      res = UrlFetchApp.fetch(n.base + '/j/' + until + '/' + md5_(until + '/' + path + ' ' + n.key) + '/' + path.split('/').map(encodeURIComponent).join('/'), { muteHttpExceptions: true, followRedirects: false });
+      if (res.getResponseCode() === 200) { txt = res.getContentText('UTF-8'); m = JSON.parse(txt); }
+    } catch (e) {}
+    if (!m) { m = old(); if (m) return m; throw new Error('連不到家裡的 NAS，相簿暫時看不到，晚點再試'); }
+    var at = Date.now(), chunk = 30000, put = {}, c = Math.ceil(txt.length / chunk);
+    for (i = 0; i < c; i++) put[key + '_' + at + '_' + i] = txt.slice(i * chunk, (i + 1) * chunk);
+    try { cache.putAll(put, 21600); cache.put(key, JSON.stringify({ at: at, n: c }), 21600); } catch (e) {}
+    return m;
+  }
+  function nasManifest_(folderName, n) {
+    var m = nasJson_(n, folderName + '/manifest.json'), fd = folderName;
+    m.nas = n.base;
+    m.items.forEach(function (x) { x.fid = nasRef_(n, fd, x.file); if (x.before) x.bfid = nasRef_(n, fd, x.before); if (x.poster) x.pfid = nasRef_(n, fd, x.poster); });
+    return m;
+  }
+  /** 封面：每趟挑 3 張，記檔名（簽章每次重簽）。清單檔更新過就重挑 */
+  function nasCovers_(t, gen, n) {
+    var props = PropertiesService.getScriptProperties(), all = {}, id = t.folder;
+    try { all = JSON.parse(props.getProperty('ALBUM_COVERS_NAS') || '{}'); } catch (e) {}
+    if (!all[id] || all[id].g !== gen) {
+      var m = nasManifest_(id, n), hm = hideMap_(id);
+      if (!m) return [];
+      var ph = m.items.filter(function (x) { return x.kind === 'photo' && x.file && hm[x.id] !== 'hide' && !(x.hint && hm[x.id] !== 'keep') && !ALBUM_SKIP[x.id]; });
+      var pick = ph.length ? [0, 1, 2].map(function (k) { return ph[Math.floor(ph.length * k / 3)]; }) : [];
+      all[id] = { g: gen, f: pick.map(function (x) { return x.file; }).filter(function (x, i, l) { return l.indexOf(x) === i; }) };
+      props.setProperty('ALBUM_COVERS_NAS', JSON.stringify(all));
+    }
+    return all[id].f.map(function (f) { return nasRef_(n, id, f); });
+  }
+  function nasPeople_(n) { try { return (n ? nasJson_(n, 'people.json') : readJsonFile_(displayFolder_(), 'people.json')) || { groups: [] }; } catch (e) { return { groups: [] }; } }
+  /** 這次要用哪一種照片來源 */
+  function albumRead_(folderName, who, a) { var n = nasImg_(who, a); return n ? nasManifest_(folderName, n) : albumManifest_(folderName); }
   /** 清單檔＋每張照片的 Drive 編號。依清單檔時間快取；m.more＝還沒數完，請再要一次 */
   function albumManifest_(folderName, budget) {
     var cache = CacheService.getScriptCache(), key = 'album_n_' + Utilities.base64EncodeWebSafe(folderName).slice(0, 200);
@@ -295,7 +382,7 @@ var HUB_EXPORT = (function () {
       if (withGps && x.gps) o.gps = x.gps;
       return mark(o, x);
     });
-    return { trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, more: !!m.more, canDownload: withGps, canShare: !!canShare,
+    return { nas: m.nas || '', trip: m.trip, days: m.days, items: items, videos: videos, generated: m.generated, more: !!m.more, canDownload: withGps, canShare: !!canShare,
              pending: m.items.filter(function (x) { return x.kind === 'photo' && !x.fid; }).length,
              pendingVideos: m.items.filter(function (x) { return x.kind === 'video' && !(x.fid && x.pfid); }).length };
   }
@@ -738,7 +825,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 45 }; },
+    'ping': function () { return { pong: true, version: 47 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1204,11 +1291,13 @@ var HUB_EXPORT = (function () {
       ['GEMINI_KEY', 'GOOGLE_MAPS_KEY', 'SERPAPI_KEY'].forEach(function (k) { var v = p.getProperty(k) || ''; out[k] = v ? '已設定（結尾 ' + v.slice(-4) + '）' : ''; });
       out.GEMINI_MODEL = p.getProperty('GEMINI_MODEL') || '';
       out.ADMIN_PIN = !!p.getProperty('ADMIN_PIN');
+      out.NAS_IMG = (p.getProperty('NAS_IMG') || '').split('#')[0];   // 只回網址，不回密鑰
+      out.NAS_IMG_WHO = p.getProperty('NAS_IMG_WHO') || '';
       return out;
     },
     'config.set': function (a, who) {
       need_(who, 'owner');
-      if (['GEMINI_KEY', 'GEMINI_MODEL', 'ADMIN_PIN'].indexOf(a.name) < 0) throw new Error('這個設定不能從 App 改');
+      if (['GEMINI_KEY', 'GEMINI_MODEL', 'ADMIN_PIN', 'NAS_IMG', 'NAS_IMG_WHO'].indexOf(a.name) < 0) throw new Error('這個設定不能從 App 改');
       if (a.name === 'ADMIN_PIN') {
         var pin = String(a.value || '').trim();
         if (pin.length < 6) throw new Error('管理員密碼至少 6 個字');
@@ -1217,6 +1306,8 @@ var HUB_EXPORT = (function () {
       }
       var v = String(a.value || '').replace(/[\s\u200b\u00a0"'「」]+/g, ''), p = PropertiesService.getScriptProperties();
       if (a.name === 'GEMINI_KEY' && v && !/^[A-Za-z0-9_\-.:~]{20,300}$/.test(v)) throw new Error('金鑰裡有不認得的字（長度 ' + v.length + '）。請只複製金鑰本身再貼一次');
+      if (a.name === 'NAS_IMG' && v && !/^https:\/\/[a-z0-9.-]+\.ts\.net#[0-9a-f]{64}$/.test(v)) throw new Error('設定碼不完整。請打開「設定碼.txt」，從 https 開始整行複製再貼一次');
+      if (a.name === 'NAS_IMG_WHO' && v && v !== 'all') throw new Error('只能是 all 或空白');
       if (v) p.setProperty(a.name, v); else p.deleteProperty(a.name);
       return { ok: true };
     },
@@ -1491,11 +1582,11 @@ var HUB_EXPORT = (function () {
     },
     /* ---------- 相簿：讀 NAS 產生、Cloud Sync 上傳到 Drive「TRAVEL-HUB 展示區」的展示版＋清單檔 ---------- */
     'album.trips': function (a, who) {
-      var idx = albumIndex_();
+      var nas = nasImg_(who, a), idx = albumIndex_(nas);
       var trips = idx.trips.filter(function (t) { return albumAllowed_(who, t); });
       return { trips: trips.map(function (t) {
-        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: albumCovers_(t.folder), hubTrip: t.hubTrip || '' };
-      }), generated: idx.generated, canShare: who.role !== 'viewer' };
+        return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: nas ? nasCovers_(t, idx.generated, nas) : albumCovers_(t.folder), hubTrip: t.hubTrip || '' };
+      }), nas: nas ? nas.base : '', generated: idx.generated, canShare: who.role !== 'viewer' };
     },
     /** 先把一趟（或全部）的編號數好。排在 commands 工作表用，一次最多數 4 分鐘 */
     'album.scan': function (a, who) {
@@ -1508,15 +1599,15 @@ var HUB_EXPORT = (function () {
       }) };
     },
     'album.manifest': function (a, who) {
-      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
-      return albumOut_(albumManifest_(t.folder), true, who.role !== 'viewer');
+      return albumOut_(albumRead_(t.folder, who, a), true, who.role !== 'viewer');
     },
     /** 這趟出現過的臉（分組），給命名和篩選的大頭照用。張數只算這趟的。 */
     'album.people': function (a, who) {
-      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿，或沒有權限');
-      var m = albumManifest_(t.folder), hm = hideMap_(t.folder), pj = readJsonFile_(displayFolder_(), 'people.json') || { groups: [] }, fm = faceMap_(), by = {}, n = {};
+      var m = albumRead_(t.folder, who, a), hm = hideMap_(t.folder), pj = nasPeople_(nasImg_(who, a)), fm = faceMap_(), by = {}, n = {};
       (m ? m.items : []).forEach(function (x) { if (x.kind !== 'photo' || !x.fid || hm[x.id] === 'hide') return; by[x.id] = x; (x.pp || []).forEach(function (g) { n[g] = (n[g] || 0) + 1; }); });
       return { canEdit: who.role !== 'viewer', groups: pj.groups.filter(function (g) { return n[g.id]; }).map(function (g) {
         return { id: g.id, n: n[g.id], name: fm[g.id] || '', faces: g.samples.filter(function (s) { return s.folder === t.folder && by[s.id]; })
@@ -1526,7 +1617,7 @@ var HUB_EXPORT = (function () {
     /** 這組臉是誰。name：名字、'×'＝不用顯示、空白＝取消命名。同樣的名字＝同一個人 */
     'album.faceName': function (a, who) {
       need_(who, 'editor');
-      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumManifest_(t.folder) : null, g = String(a.gid || '');
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumRead_(t.folder, who, a) : null, g = String(a.gid || '');
       if (!m || !m.items.some(function (x) { return (x.pp || []).indexOf(g) >= 0; })) throw new Error('這趟相簿裡沒有這個人');
       var v = a.name === '×' ? '×' : faceName_(a.name);
       faceSet_(g, v, who);
@@ -1535,7 +1626,7 @@ var HUB_EXPORT = (function () {
     /** 從相簿收起來／放回去（照片、影片都可以；檔案不刪） */
     'album.hide': function (a, who) {
       need_(who, 'editor');
-      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumManifest_(t.folder) : null, id = String(a.id || '');
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumRead_(t.folder, who, a) : null, id = String(a.id || '');
       if (!m || !m.items.some(function (q) { return q.id === id; })) throw new Error('找不到這張照片');
       faceSet_('h:' + t.folder + '|' + id, a.hide ? 'hide' : 'keep', who);
       return { id: id, hide: !!a.hide };
@@ -1543,7 +1634,7 @@ var HUB_EXPORT = (function () {
     /** 只改一張照片的名單（認錯的時候）。names：陣列；null＝改回自動 */
     'album.faceFix': function (a, who) {
       need_(who, 'editor');
-      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumManifest_(t.folder) : null, id = String(a.id || '');
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0], m = t && albumAllowed_(who, t) ? albumRead_(t.folder, who, a) : null, id = String(a.id || '');
       var x = m && m.items.filter(function (q) { return q.id === id; })[0];
       if (!x) throw new Error('找不到這張照片');
       var key = 'p:' + t.folder + '|' + id, v = '';
@@ -1583,7 +1674,7 @@ var HUB_EXPORT = (function () {
     /** 分享網址：只能看、不能下載，可設到期日、可作廢（規則書 8-2） */
     'album.shareCreate': function (a, who) {
       need_(who, 'editor');
-      var t = albumIndex_().trips.filter(function (x) { return x.folder === a.folder; })[0];
+      var t = albumIndex_(nasImg_(who, a)).trips.filter(function (x) { return x.folder === a.folder; })[0];
       if (!t || !albumAllowed_(who, t)) throw new Error('找不到這趟旅程的相簿');
       var id = Utilities.getUuid().replace(/-/g, '').slice(0, 16), days = Math.max(1, Math.min(365, Number(a.days) || 30));
       var exp = Date.now() + days * 864e5;
@@ -1612,9 +1703,9 @@ var HUB_EXPORT = (function () {
         if (vals[i][0] !== id || !id) continue;
         if (vals[i][3]) throw new Error('這個分享網址已經停用');
         if (Number(vals[i][2]) < Date.now()) throw new Error('這個分享網址已經過期');
-        var t = albumIndex_().trips.filter(function (x) { return x.folder === vals[i][1]; })[0];
+        var t = albumIndex_(nasImg_(null, a)).trips.filter(function (x) { return x.folder === vals[i][1]; })[0];
         if (!t) throw new Error('相簿已經不存在');
-        var out = albumOut_(albumManifest_(t.folder), false, false);
+        var out = albumOut_(albumRead_(t.folder, null, a), false, false);
         out.exp = Number(vals[i][2]);
         return out;
       }

@@ -22,7 +22,7 @@ if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   exec bash ./run.sh "$@"
 fi
 # 舊版 update.sh 的清單沒有新加的檔案：剛升級的那一次再抓一遍
-[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
+[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f thumbs.py ] && [ -f photo_server.sh ] && [ -f photo_server.conf ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1
@@ -67,7 +67,7 @@ family_import() {
   [ -f scan/account.txt ] || return 0
   { read -r me; read -r home; } < scan/account.txt
   # 展示區快滿時先不加新的（滿了連原本的都傳不上去）。免費 15 GB，留一點給那個帳號的其他東西
-  if [ "$(du -sm display 2>/dev/null | cut -f1)" -gt "${SORTER_DISPLAY_MB:-13500}" ] 2>/dev/null; then echo "雲端空間快滿了，家人的照片先不加"; return 0; fi
+  if [ ! -f state/nas_images ] && [ "$(du -sm display 2>/dev/null | cut -f1)" -gt "${SORTER_DISPLAY_MB:-13500}" ] 2>/dev/null; then echo "雲端空間快滿了，家人的照片先不加"; return 0; fi
   for c in "$VOL"/homes/*/Photos/{同意旅行整理,旅行照片直接進相簿}; do
     [ -d "$c" ] && [ ! -L "$c" ] || continue
     who=${c#"$VOL"/homes/}; who=${who%%/*}; direct=
@@ -132,11 +132,17 @@ RC=$?
 # 有總表才複製：萬一展示版沒做出來，不會把已經上傳的清掉
 publish() {
   [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ] || return 0
+  # 照片改由 NAS 直接給（photo_server.sh 直接讀 display_work）：不再交給雲端。雲端原本的照片先留著當退路，不動
+  [ -f state/nas_images ] && return 0
   # 第一次全部重新複製一遍：之前由容器寫進 display 的檔案，Cloud Sync 不知道有這些（12/23 歐洲 627 張）
   local all=(); [ -f state/published_all ] || all=(--ignore-times)
   rsync -a "${all[@]}" --delete --delete-after --exclude '@eaDir' --exclude '.*' display_work/ display/ \
     && touch state/published_all && echo "展示版已交給 Cloud Sync（$(find display -name '*.jpg' ! -path '*/@eaDir/*' | wc -l) 張圖、$(find display -name '*.mp4' ! -path '*/@eaDir/*' | wc -l) 部影片）" || echo "展示版複製失敗，下次再試"
 }
+# 照片由 NAS 直接給：先做小圖再交出清單；出口沒開或舊了就順便處理
+small() { [ -f state/nas_images ] && [ ${#MOUNT[@]} -gt 0 ] || return 0; bash ./photo_server.sh small >> logs/照片出口.txt 2>&1; }
+if [ -n "$EXEC" ] && [ -f state/nas_images ]; then { date '+%F %T'; bash ./photo_server.sh check; } > logs/照片出口.txt 2>&1; tail -n 1 logs/照片出口.txt; fi
+small
 publish
 # 照片先上傳，影片再慢慢轉（做到 18:00，沒做完隔天接著做）
 if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
@@ -148,6 +154,7 @@ if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; the
   docker run --rm --name photo-sorter-video --memory 1536m -e TZ=Asia/Taipei \
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
     photo-sorter:1 nice -n 10 python /app/display_video.py --config /app/config.json
+  small
   publish
 fi
 exit $RC

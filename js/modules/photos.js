@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const esc = (s) => TH.esc(s), P = (TH.photos = {});
-  const url = (fid, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=' + (w ? 'w' + w : 's0');
+  const url = TH.photoUrl;
   const WD = '日一二三四五六', COLS = [1, 3, 5, 9], SIZE = { 1: 1200, 3: 400, 5: 260, 9: 160 };
   const isV = (x) => x.kind === 'video', len = (s) => Math.floor((s || 0) / 60) + ':' + String(Math.round(s || 0) % 60).padStart(2, '0');
   const count = (l) => { const v = l.filter(isV).length, n = l.length - v; return [n ? n + ' 張' : '', v ? v + ' 部影片' : ''].filter(Boolean).join('・'); };
@@ -69,7 +69,7 @@
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (!e.isIntersecting) return; const im = e.target.firstChild, w = SIZE[cols]; if (+im.dataset.w >= w) return;
       const x = o.items[e.target.dataset.i]; im.dataset.w = w;
-      if (!im.src) { im.src = url(x.fid, w); return; }
+      if (!im.src) { im.onerror = () => TH.nasDown(x.fid); im.src = url(x.fid, w); return; }
       const n = new Image(); n.onload = () => { if (+im.dataset.w === w) im.src = n.src; }; n.src = url(x.fid, w);
     }), { rootMargin: '700px 0px' });
     const watch = () => { io.disconnect(); tiles.forEach((t) => io.observe(t)); };
@@ -152,8 +152,15 @@
       if (isV(list[i])) p.firstChild.insertAdjacentHTML('beforeend', '<button class="av-play" aria-label="播放影片"></button>');
     }
     /* 影片：按播放才載入 Google Drive 的播放器；換張就停 */
-    function play() { const w = wrap(), x = list[idx]; if (!w || w.classList.contains('playing')) return; w.classList.add('playing'); w.insertAdjacentHTML('beforeend', '<iframe class="av-if" title="影片" allow="autoplay; fullscreen" allowfullscreen src="https://drive.google.com/file/d/' + encodeURIComponent(x.vid) + '/preview"></iframe>'); }
-    function stopPlay() { el.querySelectorAll('.av-if').forEach((f) => { f.parentNode.classList.remove('playing'); f.remove(); }); }
+    function play() { const w = wrap(), x = list[idx]; if (!w || w.classList.contains('playing')) return; w.classList.add('playing'); if (TH.photoIsNas(x.vid)) return playNas(w, x); w.insertAdjacentHTML('beforeend', '<iframe class="av-if" title="影片" allow="autoplay; fullscreen" allowfullscreen src="https://drive.google.com/file/d/' + encodeURIComponent(x.vid) + '/preview"></iframe>'); }
+    /* 照片在 NAS：用手機內建的播放器，直接從 NAS 播 */
+    function playNas(w, x) {
+      const v = document.createElement('video'); v.className = 'av-if'; v.controls = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.preload = 'auto'; v.poster = url(x.fid, 1600); v.src = url(x.vid);
+      ['touchstart', 'touchmove', 'touchend', 'click', 'wheel'].forEach((n) => v.addEventListener(n, (e) => e.stopPropagation()));   // 播放鍵、進度條自己處理，不當成滑照片
+      v.onerror = () => { if (!v.isConnected) return; TH.toast('影片讀不到，晚點再試'); stopPlay(); };
+      w.appendChild(v); const p = v.play(); if (p) p.catch(() => {});
+    }
+    function stopPlay() { el.querySelectorAll('.av-if').forEach((f) => { if (f.pause) { f.onerror = null; f.pause(); f.removeAttribute('src'); f.load(); } f.parentNode.classList.remove('playing'); f.remove(); }); }
     function setZ(a) { const w = wrap(); if (!w) return; if (isV(list[idx])) z = { s: 1, x: 0, y: 0 }; w.classList.toggle('mv', !!a); if (z.s <= 1.02) z = { s: 1, x: 0, y: 0 }; const r = [w.offsetWidth * z.s - innerWidth, w.offsetHeight * z.s - innerHeight].map((n) => Math.max(0, n / 2)); z.x = Math.max(-r[0], Math.min(r[0], z.x)); z.y = Math.max(-r[1], Math.min(r[1], z.y));
       w.style.transform = z.s === 1 ? '' : 'translate(' + z.x + 'px,' + z.y + 'px) scale(' + z.s + ')'; S.classList.toggle('lock', z.s > 1);
       if (z.s > 1.3) { const im = w.firstChild; if (!im.dataset.big) { im.dataset.big = 1; const n = new Image(); n.onload = () => (im.src = n.src); n.src = url(list[idx].fid, 2560); } } }
@@ -181,7 +188,7 @@
     function hideBtn() { const b = $('.av-hd'), x = list[idx]; if (!b) return; b.innerHTML = TH.icon(x.hide ? 'eye' : 'trash-2', 20) + (x.hide ? '放回' : '移除'); b.setAttribute('aria-label', x.hide ? '放回相簿' : '從相簿移除'); el.classList.toggle('hid', !!x.hide); }
     async function toggleHide() {
       const x = list[idx], v = !x.hide, b = $('.av-hd'); b.disabled = true;
-      try { await TH.api('album.hide', { folder: o.album, id: x.id, hide: v }); x.hide = v; delete x.hint; moved = true; TH.toast(v ? '從相簿移除了，原檔還在 NAS' : '放回相簿了'); } catch (e) { TH.toast(e.message); }
+      try { await TH.api('album.hide', { nas: 1, folder: o.album, id: x.id, hide: v }); x.hide = v; delete x.hint; moved = true; TH.toast(v ? '從相簿移除了，原檔還在 NAS' : '放回相簿了'); } catch (e) { TH.toast(e.message); }
       b.disabled = false; if (list[idx] === x) hideBtn();
     }
     /* 誰拍的、照片裡有誰；可以編輯的人點一下改這張的名單 */
@@ -222,7 +229,7 @@
     S.addEventListener('touchcancel', () => { g0 = null; el.style.setProperty('--o', 1); setZ(true); });
     S.addEventListener('click', (e) => tapped(e.clientX, e.clientY, e.target)); el.addEventListener('gesturestart', (e) => e.preventDefault());
     S.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoomAt(Math.max(1, Math.min(6, z.s * Math.exp(-e.deltaY / 200))), e.clientX, e.clientY, z); setZ(); }, { passive: false });
-    $('.av-x').onclick = quit; if ($('.av-hd')) $('.av-hd').onclick = toggleHide; if (o.canDownload) $('.av-dl').onclick = () => { const x = list[idx]; if (isV(x)) open('https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.vid), '_blank', 'noopener'); else P.download([x]); };
+    $('.av-x').onclick = quit; if ($('.av-hd')) $('.av-hd').onclick = toggleHide; if (o.canDownload) $('.av-dl').onclick = () => { const x = list[idx]; if (isV(x)) open(TH.photoIsNas(x.vid) ? url(x.vid) + '?dl=1' : 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(x.vid), '_blank', 'noopener'); else P.download([x]); };
     $('.av-ba').onclick = (e) => { const b = e.target.closest('[data-v]'); if (b) setMode(+b.dataset.v); };
     $('.av-f').onclick = (e) => { const b = e.target.closest('[data-g]'); if (b) go(+b.dataset.g); };
     fill(idx); S.scrollLeft = idx * S.clientWidth; show(); el.focus({ preventScroll: true });
