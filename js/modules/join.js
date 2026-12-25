@@ -57,19 +57,19 @@
   /* ---------- 擁有者：產生邀請 ---------- */
   /** trip＝null 時是邀請「親友」（看得到所有旅程）；member 可以是 person 或 member 文件 */
   TH.invite = async function (trip, member) {
-    const d = member.data;
-    const c = TH.sheet.open('<h3>📨 邀請 ' + esc(d.name) + '</h3>' +
+    const d = member.data, more = !!d.joinedAt; // 已經加入過：再加手機、平板或電腦，還是同一個人（使用者 12/25）
+    const c = TH.sheet.open('<h3>' + (more ? '幫 ' + esc(d.name) + ' 加另一台裝置' : '📨 邀請 ' + esc(d.name)) + '</h3>' + (more ? '<p class="small muted">手機、平板、電腦可以同時用，都算同一個人，原本的裝置不會被登出。</p>' : '') +
       '<label class="f"><span>可以做什麼</span><select id="i_role"><option value="editor"' + (d.role !== 'viewer' ? ' selected' : '') + '>一起編輯（行程、記帳、上傳照片）</option><option value="viewer"' + (d.role === 'viewer' ? ' selected' : '') + '>只能看</option></select></label>' +
       (trip ? '<label class="f"><span>看得到哪些旅程</span><select id="i_scope"><option value="trip">只有「' + esc(trip.data.name) + '」</option><option value="all">我所有的旅程</option></select></label>' : '<p class="small muted">加入後看得到所有旅程，哪一趟有參加，再由他自己或你把他加進那趟的成員。</p>') +
       '<button class="btn block" id="i_go">產生邀請碼</button><div id="i_out"></div>' +
-      '<p class="small muted">家人不用註冊、不用設定任何金鑰。邀請碼 7 天內有效、最多用 5 次（手機的 Safari 和主畫面 App 各算一次）。要停用時，回到這裡按「停用」。</p>' +
+      '<p class="small muted">家人不用註冊、不用設定任何金鑰。邀請碼 7 天內有效、最多用 5 次：電腦算 1 次，iPhone 和 iPad 各算 2 次（Safari 和主畫面 App 分開算）。不夠就再產生一組，還是同一個人。要停用時，回到這裡按「停用」。</p>' +
       '<button class="btn sec block" id="i_off" style="color:var(--bad)">停用 ' + esc(d.name) + ' 的所有邀請</button>');
     TH.$('#i_go', c).onclick = async () => {
       const b = TH.$('#i_go', c); b.disabled = true; b.textContent = '產生中…';
       try {
         const r = await TH.api('invite.create', { member: member.id, role: TH.$('#i_role', c).value, trip: trip && TH.$('#i_scope', c).value === 'trip' ? trip.id : '', name: d.name });
         const link = TH.appUrl() + '#/join/' + r.code;
-        const msg = d.name + '，邀請你一起用我們的旅遊 App' + (trip && TH.$('#i_scope', c).value === 'trip' ? '（' + trip.data.name + '）' : '') + '：\n1. 用 iPhone 的 Safari 打開 ' + link + '\n2. 加到主畫面後，再輸入一次邀請碼：' + r.code + '\n（7 天內有效）';
+        const msg = more ? d.name + '，在另一台裝置打開旅遊 App：\n1. 打開 ' + link + '（iPhone、iPad 請用 Safari）\n2. iPhone、iPad 加到主畫面後，再輸入一次邀請碼：' + r.code + '\n（7 天內有效）' : d.name + '，邀請你一起用我們的旅遊 App' + (trip && TH.$('#i_scope', c).value === 'trip' ? '（' + trip.data.name + '）' : '') + '：\n1. 用 iPhone 的 Safari 打開 ' + link + '\n2. 加到主畫面後，再輸入一次邀請碼：' + r.code + '\n（7 天內有效）';
         TH.$('#i_out', c).innerHTML = '<div class="card" style="text-align:center;margin-top:10px"><div class="small muted">邀請碼</div><div style="font-size:34px;font-weight:800;letter-spacing:6px">' + r.code + '</div>' +
           '<div class="small muted">' + new Date(r.exp).toLocaleDateString('zh-TW') + ' 前有效</div><button class="btn block" id="i_share" style="margin-top:8px">傳給 ' + esc(d.name) + '（LINE 等）</button></div>';
         TH.$('#i_share', c).onclick = async () => {
@@ -81,7 +81,7 @@
       b.disabled = false;
     };
     TH.$('#i_off', c).onclick = async () => {
-      if (!confirm('停用後，' + d.name + ' 的手機會馬上不能同步。確定？')) return;
+      if (!confirm('停用後，' + d.name + ' 的所有手機、平板和電腦會馬上不能同步。確定？')) return;
       try { const r = await TH.api('invite.revokeMember', { member: member.id }); TH.toast('已停用 ' + r.revoked + ' 組'); TH.sheet.close(); } catch (e) { TH.toast('失敗：' + e.message); }
     };
   };

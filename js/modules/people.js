@@ -29,7 +29,7 @@
     view.innerHTML = '<p class="small muted" style="margin:4px 2px 10px">這裡是可以使用這個 App 的人。邀請一次就好，之後每趟旅程有參加的人，在旅程頁的「成員」勾選加入即可。</p>' +
       ps.map((p) => { const d = p.data; return '<div class="card row" style="gap:10px"><div class="grow"><b>' + esc(d.name) + '</b>' + (d.isOwner ? ' <span class="tag">管理員（你）</span>' : '') +
         '<div class="small muted">' + (d.isOwner ? '' : (d.role === 'viewer' ? '只能看' : '可以一起編輯') + '・' + (d.joinedAt ? '✅ 已加入' : d.invitedAt ? '📨 已邀請，還沒加入' : '還沒邀請')) + '</div></div>' +
-        (d.isOwner ? '' : '<button class="btn small" data-inv="' + p.id + '">' + (d.joinedAt ? '換手機用' : '📨 邀請') + '</button><button class="btn sec small" data-ed="' + p.id + '">修改</button>') + '</div>'; }).join('') +
+        (d.isOwner ? '' : '<button class="btn small" data-inv="' + p.id + '">' + (d.joinedAt ? '加另一台裝置' : '📨 邀請') + '</button><button class="btn sec small" data-ed="' + p.id + '">修改</button>') + '</div>'; }).join('') +
       '<button class="btn block" id="pp_add">＋ 邀請家人或朋友</button>' +
       '<p class="small muted">不會用 App 的人（例如長輩、小孩）不用邀請：在旅程頁加「虛擬成員」就能一起分帳。</p>';
     view.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = async () => invite(await TH.docs.get(b.dataset.inv))));
