@@ -177,16 +177,23 @@ def scene_of(f: dict) -> str:
 
 # ───────────── 背景 ─────────────
 
-def tone(img, f: dict, p: dict, strip: int = 512):
-    """整張調色，逐條處理（4000 萬像素也只多用一點記憶體）。"""
+def tone(img, f: dict, p: dict, strip: int = 512, view: bool = False):
+    """整張調色，逐條處理（4000 萬像素也只多用一點記憶體）。view＝純景色（沒有主角的臉）：鮮豔一點、加一點對比和層次。"""
     out = np.empty_like(img)
+    if view:
+        p = {**p, **p.get("view", {})}
+    con, cla = p.get("contrast", 0.0), p.get("clarity", 0.0)
+    if cla:                                             # 層次：和周圍平均亮度的差距放大一點；底圖用小圖算
+        k = 256 / max(img.shape[:2])
+        sL = to_lab(cv2.resize(img, None, fx=k, fy=k, interpolation=cv2.INTER_AREA))[..., 0]
+        sL = cv2.bilateralFilter(sL, 0, 14, 10)         # 保留邊緣，建築和天空交界才不會有光暈
     m = p["wb_max"]
     cast = math.hypot(f["ca"], f["cb"]) >= 2.5 and p["wb"] > 0
     da = float(np.clip(-f["ca"] * p["wb"], -m * 0.4, m * 0.4)) if cast else 0.0
     db = float(np.clip(-f["cb"] * p["wb"], -m, m)) if cast else 0.0
-    up = min(p["lift_max"], max(0.0, (p["mid"] - f["med"]) * 0.45)) if p["mid"] else 0.0
+    up = min(p["lift_max"], max(0.0, (p["mid"] - f["med"]) * (0.7 if view else 0.45))) if p["mid"] else 0.0
     # 本來就很鮮豔的（紅葉）少加
-    vib = 1 + (p["vib"] - 1) * float(np.clip((26 - f["chroma"]) / 10, 0, 1))
+    vib = 1 + (p["vib"] - 1) * float(np.clip(((34 if view else 26) - f["chroma"]) / 10, 0, 1))
     for y in range(0, img.shape[0], strip):
         l = to_lab(img[y:y + strip])
         L, A, B = l[..., 0], l[..., 1], l[..., 2]
@@ -196,9 +203,18 @@ def tone(img, f: dict, p: dict, strip: int = 512):
             B += db * w
         x = L / 100
         L += (up - p["down"]) * 4 * x * (1 - x)
+        if con:                                         # 輕微 S 曲線：亮的亮一點、暗的暗一點，兩端不動
+            x = np.clip(L / 100, 0, 1)
+            L += con * 100 * (x - .5) * 4 * x * (1 - x)
+        if cla:
+            h, w = L.shape
+            mx, my = np.meshgrid((np.arange(w, dtype=np.float32) + .5) * sL.shape[1] / w - .5, (np.arange(y, y + h, dtype=np.float32) + .5) * sL.shape[0] / img.shape[0] - .5)
+            L += np.clip((L - cv2.remap(sL, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)) * cla, -6, 6) * np.clip(L / 25, 0, 1) * np.clip((97 - L) / 12, 0, 1)
         L -= np.clip(L - 82, 0, 18) * p["hi"]
         if vib != 1:
             v = 1 + (vib - 1) * np.clip(1.5 - np.hypot(A, B) / 40, 0, 1)
+            if not view:                                # 有人的照片：像皮膚的顏色只加三成，臉和手才不會變橘
+                v = 1 + (v - 1) * (1 - .7 * np.exp(-((A - 15) ** 2 + (B - 18) ** 2) / 200))
             A *= v
             B *= v
         if p["orange"] != 1:
@@ -306,13 +322,24 @@ def _retouch_face(img, pts, target: float, c: dict, makeup: bool):
         orange = a0 > 24
         db = -min(c["db_max"], max(0.0, (b0 - c["b_min"]) * .35))
         warm = 1.2 if (rise > 2 and a0 < 16 and not orange) else 0.0
+        warm += c.get("rosy", 0.0) * float(np.clip((15 - a0) / 6, 0, 1)) * (0 if orange else 1)    # 臉色偏白、偏灰才補紅潤
         A2 = A + warm * soft
         B2 = B + db * soft
         if not orange:
             ma, mb = G(A * skin, s) / n, G(B * skin, s) / n
             sm = G(skin, w * .012)
-            A2 += np.clip((a0 - ma) * .35, -2, 3) * sm  # 色斑、灰影稍微均勻
-            B2 += np.clip((b0 - mb) * .35, -3, 3) * sm
+            ev = c.get("even", .35)
+            A2 += np.clip((a0 - ma) * ev, -3, 4) * sm   # 色斑、灰影稍微均勻
+            B2 += np.clip((b0 - mb) * ev, -4, 4) * sm
+    if c.get("smooth") and w >= 60:                     # 膚質：只淡化「中等大小」的明暗不均（泛紅、粗糙、油光的塊），毛孔、痣、皺紋的細節保留
+        fine = G(L2 * skin, w * .009) / (G(skin, w * .009) + 1e-3)
+        wide = G(L2 * skin, w * .035) / (G(skin, w * .035) + 1e-3)
+        d2 = fine - wide
+        L2 = L2 - d2 * np.exp(-(d2 / 6) ** 2) * c["smooth"] * G(skin, w * .01)
+        for v in (A2, B2):
+            fv = G(v * skin, w * .009) / (G(skin, w * .009) + 1e-3)
+            d3 = fv - G(v * skin, w * .035) / (G(skin, w * .035) + 1e-3)
+            v -= d3 * np.exp(-(d3 / 6) ** 2) * c["smooth"] * G(skin, w * .01)
     if makeup and w >= 70:
         for q in eyes:                                  # 眼下暗沉：只補到跟臉頰差不多
             c0, ew = q.mean(0), np.ptp(q[:, 0])
@@ -351,7 +378,7 @@ def enhance(img_bgr, model, std: dict, elev: Optional[float] = None, portrait: b
         rep.verdict = "不用修"
         return None, rep
     p = std["scenes"][rep.scene]
-    out = tone(img_bgr, f, p)
+    out = tone(img_bgr, f, p, view=not faces)
     if len(faces) <= std["face"]["max_faces"]:          # 人太多多半是路人
         for _, pts in faces:
             r = retouch_face(out, pts, p["face"], std["face"], portrait and rep.scene != "夜景")
@@ -366,6 +393,9 @@ def enhance(img_bgr, model, std: dict, elev: Optional[float] = None, portrait: b
     if (b.min(2) >= 252).mean() > (a.min(2) >= 252).mean() + .003:
         rep.verdict = "放棄（過曝變多）"
         return None, rep
+    if diff > 14 and not faces:                         # 景色改太多：退回一部分，不要整張放棄
+        out = cv2.addWeighted(out, 14 / diff, img_bgr, 1 - 14 / diff, 0)
+        diff = 14
     if diff > 18:
         rep.verdict = "放棄（變化太大）"
         return None, rep
