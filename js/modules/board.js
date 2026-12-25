@@ -27,6 +27,7 @@
       const LK = TH.look.day(o, day), away = rt.rows.reduce((m, r) => m + (r.leg ? r.leg.min : 0), 0) + (rt.back ? rt.back.min : 0), nt = DD.nights(o, day), hm = (m) => (m >= 60 ? Math.floor(m / 60) + ' 小時' + (m % 60 ? ' ' + (m % 60) + ' 分' : '') : m + ' 分');
       h += '<div class="hero dayh"><img src="' + LK.img + '" alt=""><div class="ht"><span class="hp">Day ' + day + '</span>' + (o.edit ? '<button class="hp" id="split">' + icon('git-branch', 16) + '分開走</button>' : '') + '</div><div class="hb"><div class="l">' + (dt ? (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日 星期' + '日一二三四五六'[dt.getDay()] : '第 ' + day + ' 天') + (tracks.length ? '，分開走' : '') + '<h1 class="serif">' + esc(LK.title) + '</h1></div></div></div>' + DD.routeSeg(o, dy, rt);
       if (rt.rows.length) h += '<div class="vcard ds"><div class="st3">' + (o.edit && o.d.stage !== 'review' ? '<button id="tms"><small>出門到結束' + icon('pencil', 13) + '</small><b>' + D.T(rt.start) + '–' + D.T(rt.end) + '</b></button>' : '<div><small>出門到結束</small><b>' + D.T(rt.start) + '–' + D.T(rt.end) + '</b></div>') + '<div><small>走路</small><b class="' + (rt.steps > lim ? 'bad' : '') + '">' + rt.steps.toLocaleString() + ' 步</b></div><div><small>路上時間</small><b>' + hm(Math.round(away)) + '</b></div></div>' + TH.look.map(rt.rows, DD.ends(o, day)) + (nt ? '<div class="nite">' + icon('hotel', 18) + '<span>今晚住 <b>' + esc(nt.name || '') + '</b></span></div>' : '') + '</div>';
+      o.ins = o.edit && o.d.stage !== 'review'; if (o.edit && rt.rows.length) h += '<button class="vbtn soft" id="edit">' + icon('arrow-up-down', 20) + '調整順序、加減行程</button>';
       h += DD.timeline(o, dy, rt, st.open, (r) => {
         const s = r.s, x = s.data, i = rt.rows.indexOf(r), pv = i ? rt.rows[i - 1].s.data : DD.startBase(o, day), tk = o.bookings.filter((b) => b.data.ref === s.id), dw = (x.pid && o.dw[x.pid]) || x.dwell;
         const stays = DD.STAYS.some((q) => q[0] === +x.stay) ? DD.STAYS : DD.STAYS.concat([[+x.stay || 0, DD.stayTxt(x.stay)]]);
@@ -35,10 +36,10 @@
           (o.edit ? '<div class="set"><label><span>停留</span><select data-stay="' + s.id + '">' + stays.map((q) => '<option value="' + q[0] + '"' + (q[0] === +x.stay ? ' selected' : '') + '>' + q[1] + '</option>').join('') + '</select></label><label><span>約好幾點到</span><span class="tmi"><input type="time" data-at="' + s.id + '" value="' + esc(x.arrive || '') + '">' + (x.arrive ? '<button data-atx="' + s.id + '" aria-label="改回自動">' + icon('x', 18) + '</button>' : '') + '</span></label>' +
             (tracks.length ? '<label><span>誰去</span><select data-tr="' + s.id + '"><option value="">大家一起</option>' + tracks.map((q) => '<option value="' + q.id + '"' + (q.id === x.track ? ' selected' : '') + '>' + esc(q.data.name) + '</option>').join('') + '</select></label>' : '') +
             '<label><span>移到</span><select data-mv="' + s.id + '"><option value="">Day ' + day + '</option>' + dayOpts(day) + '<option value="0">待排</option></select></label></div>' +
-            '<div class="vchips"><button data-tg="must" data-id="' + s.id + '" aria-pressed="' + !!x.must + '">必去</button><button data-tg="needBook" data-id="' + s.id + '" aria-pressed="' + !!x.needBook + '">要預約或買票</button></div>' : '') +
+            '<div class="vchips"><button data-tg="must" data-id="' + s.id + '" aria-pressed="' + !!x.must + '">必去</button><button data-tg="needBook" data-id="' + s.id + '" aria-pressed="' + !!x.needBook + '">要預約或買票</button><button data-rm="' + s.id + '">' + icon('trash-2', 16) + '刪除</button></div>' : '') +
           tk.map((b) => '<button class="lnb" data-tk="' + b.id + '">' + icon('ticket', 18) + esc(b.data.name) + icon('chevron-right', 18) + '</button>').join('') +
           '<div class="act3"><a target="_blank" rel="noopener" href="' + esc(DD.nav(x, pv, DD.isWalk(r.leg))) + '">' + icon('navigation', 20) + '導航</a><button data-gr="' + s.id + '">' + icon('star', 20) + '評論</button><button data-rp="' + s.id + '">' + icon('flag', 20) + '回報</button>' +
-          (o.edit ? '<button data-food="' + s.id + '">' + icon('utensils', 20) + '附近吃</button><button data-ntk="' + s.id + '">' + icon('ticket', 20) + '加票券</button><span class="ud"><button data-up="' + s.id + '" aria-label="往前"' + (i ? '' : ' disabled') + '>' + icon('chevron-up', 22) + '</button><button data-dn="' + s.id + '" aria-label="往後"' + (i < rt.rows.length - 1 ? '' : ' disabled') + '>' + icon('chevron-down', 22) + '</button></span>' : '') + '</div>';
+          (o.edit ? '<button data-food="' + s.id + '">' + icon('utensils', 20) + '附近吃</button><button data-ntk="' + s.id + '">' + icon('ticket', 20) + '加票券</button><button data-ed="' + i + '">' + icon('arrow-up-down', 20) + '調整順序</button>' : '') + '</div>';
       });
       if (!rt.rows.length) h += '<div class="vcard pad mid"><p class="cap">這天還沒有安排</p></div>';
     }
@@ -64,21 +65,17 @@
     const rm = view.querySelector('.rmap'); if (rm) { view.querySelector('.rmo').onclick = () => TH.tmap.trip(o, day); TH.tmap.mini(rm, TH.tmap.groupsOf(o).find((g) => g.day === day)); }
     const on = (q, f, ev) => view.querySelectorAll(q).forEach((b) => (b[ev || 'onclick'] = () => f(b)));
     const mealOf = (s) => { const r = rt && rt.rows.find((q) => q.s.id === s.id); return r ? TH.auto.mealOf(s.data, r.arrive) : ''; };
-    const move = async (s, to) => { if (to !== s.data.day && s.data.day) await TH.auto.skipMeal(o, s.data.day, mealOf(s)); const p = { day: to, order: to ? nextOrder(to) : 0, track: '' }; if (s.data.arrive && to !== s.data.day) p.arrive = ''; await save(s, p); st.open = ''; again(); TH.toast(to ? '已移到 Day ' + to : '已放回待排'); };
+    const edit = (opt) => TH.edit.open(o, day, tracks.length ? rt.id : '', again, opt), seen = () => (day > 0 && rt ? TH.edit.watch(o, day, tracks.length ? rt.id : '', again) : async () => {});
+    on('[data-ins]', (b) => edit({ insert: +b.dataset.ins })); on('[data-ed]', () => edit());
+    const move = async (s, to) => { const w = seen(); if (to !== s.data.day && s.data.day) await TH.auto.skipMeal(o, s.data.day, mealOf(s)); const p = { day: to, order: to ? nextOrder(to) : 0, track: '' }; if (s.data.arrive && to !== s.data.day) p.arrive = ''; await save(s, p); st.open = ''; await again(); w(s.data.name + (to ? ' 移到 Day ' + to : ' 放回待排')); TH.toast(to ? '已移到 Day ' + to : '已放回待排'); };
     on('[data-day]', (b) => { st.day = +b.dataset.day; st.open = ''; st.route = ''; again(); }); DD.bindTimeline(view, st, again);
-    on('[data-stay]', async (b) => { await save(stop(b.dataset.stay), { stay: +b.value, stayLocked: true }); again(); }, 'onchange');
+    on('[data-stay]', async (b) => { const w = seen(); await save(stop(b.dataset.stay), { stay: +b.value, stayLocked: true }); await again(); w('停留時間改好了'); }, 'onchange');
     on('[data-at]', async (b) => { if (b.value === (stop(b.dataset.at).data.arrive || '')) return; await save(stop(b.dataset.at), { arrive: b.value }); again(); }, 'onblur');
     on('[data-atx]', async (b) => { await save(stop(b.dataset.atx), { arrive: '' }); again(); });
     on('[data-tr]', async (b) => { await save(stop(b.dataset.tr), { track: b.value }); again(); }, 'onchange');
     on('[data-mv]', (b) => { if (b.value !== '') move(stop(b.dataset.mv), +b.value); }, 'onchange');
-    on('[data-rm]', async (b) => { const s = stop(b.dataset.rm); if (!confirm('從這趟移除「' + s.data.name + '」？')) return; const m = mealOf(s); await TH.docs.remove(s.id); await TH.auto.skipMeal(o, s.data.day, m); again(); if (m) TH.toast('這天的' + m + '不會再自動補', 3000); });
+    on('[data-rm]', async (b) => { const s = stop(b.dataset.rm); if (!confirm('從這趟移除「' + s.data.name + '」？')) return; const m = mealOf(s), w = seen(); await TH.docs.remove(s.id); await TH.auto.skipMeal(o, s.data.day, m); await again(); w('已移除 ' + s.data.name); if (m) TH.toast('這天的' + m + '不會再自動補', 3000); });
     on('[data-tg]', async (b) => { const s = stop(b.dataset.id), k = b.dataset.tg; await save(s, { [k]: !s.data[k] }); again(); });
-    on('[data-up],[data-dn]', async (b) => {
-      const id = b.dataset.up || b.dataset.dn, vis = rt.rows.map((r) => r.s.id), i = vis.indexOf(id), other = vis[i + (b.dataset.up ? -1 : 1)], all = dayList(day).map((s) => s.id);
-      all.splice(all.indexOf(id), 1); all.splice(all.indexOf(other) + (b.dataset.up ? 0 : 1), 0, id);
-      for (let k = 0; k < all.length; k++) if (stop(all[k]).data.order !== k + 1) await save(stop(all[k]), { order: k + 1 });
-      again();
-    });
     on('[data-gr]', (b) => { const s = stop(b.dataset.gr); TH.gplace(s.data, o.edit ? (gid) => save(s, { gid }) : null); });
     on('[data-rp]', (b) => DD.report(o, stop(b.dataset.rp))); on('[data-tk]', (b) => DD.ticketView(o, o.bookings.find((x) => x.id === b.dataset.tk)));
     const newTk = (s) => DD.ticketEdit(o, null, { name: s.data.name, ref: s.id, useDate: date, useTime: s.data.arrive || '', type: /餐/.test(s.data.cat || s.data.name) ? '餐廳訂位' : '門票' });
@@ -104,7 +101,7 @@
     click('fill', () => TH.fill.open(o, day, rt, again)); click('tea', () => TH.fill.tea(o, day, rt, again, 'eat')); click('buy', () => TH.fill.tea(o, day, rt, again, 'shop'));
     on('[data-more]', async (b) => { const s = stop(b.dataset.more), q = s.data.more[+b.dataset.q]; b.disabled = true; await TH.fill.put(o, day, s.id, q); TH.toast('已加入 ' + q.name); again(); });
     on('[data-nomeal]', async (b) => { await TH.auto.skipMeal(o, day, b.dataset.nomeal); again(); });
-    click('wmap', () => TH.tmap.trip(o, -1)); click('auto_go', () => TH.go('#/plan/' + tripId + '/auto')); click('tms', () => TH.auto.times(o, day, rt, again));
+    click('wmap', () => TH.tmap.trip(o, -1)); click('auto_go', () => TH.go('#/plan/' + tripId + '/auto')); click('edit', () => edit()); click('tms', () => TH.auto.times(o, day, rt, again));
     click('auto_undo', async () => { if (!confirm('行程會回到按「補滿整趟」之前的樣子。之後你自己新加的站會留著。確定？')) return; await TH.auto.undo(tripId); again(); TH.toast('已經回到之前'); });
     click('add', () => addStop(o, day, tracks.length ? rt.id : '', again)); click('tod', () => TH.go('#/today/' + tripId)); click('split', () => splitSheet(o, day, tracks, again));
     click('redo', () => confirm('重新引導會重排整趟。必去、約好時間、分開走和有票券的站會留著，其他會清掉重排。要繼續嗎？') && TH.go('#/plan/' + tripId + '/wizard/1')); click('hotel', () => TH.go('#/plan/' + tripId + '/wizard/3'));

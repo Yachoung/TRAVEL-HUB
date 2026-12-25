@@ -150,10 +150,12 @@
     const hotel = (b, at, head, sub) => '<div class="st bed"><i class="no">' + icon('hotel', 15) + '</i><div class="vcard"><span class="grow"><span class="tm">' + at + '<em>' + head + '</em></span><b>' + esc(b.name || '住宿') + '</b>' + (sub ? '<span class="nt">' + sub + '</span>' : '') + '</span></div></div>';
     let h = '<div class="vtl">';
     if (E.start && route.rows.length) h += hotel(E.start, D.T(route.start), '出發', E.swap ? '今天換飯店，退房帶行李' : E.last ? '退房，帶行李出發' : '');
+    const plus = (i) => (o.ins ? '<button class="ins" data-ins="' + i + '" aria-label="在這裡加行程">' + icon('plus', 18) + '</button>' : '');
     route.rows.forEach((r, ri) => {
       const gap = ri && r.fixed && plan && !(r.leg && TH.look.legIcon(r.leg) === 'plane') ? r.arrive - r.eta : 0;
       if (gap >= 20) h += '<div class="lg gap"><i>' + icon('clock', 16) + '</i><span>' + (r.leg && r.leg.set && !DD.isWalk(r.leg) ? '等車或自由活動 ' : '自由活動 ') + gapTxt(gap) + '</span></div>';
-      if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span></div>';
+      if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span>' + plus(ri) + '</div>';
+      else if (o.ins) h += '<div class="lg nl"><span>' + (r.unknown ? '交通時間算不出來' : '') + '</span>' + plus(ri) + '</div>';
       else if (r.unknown && o.d.stage !== 'review') h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
       const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), own = art && window.TH_ART.BY[art], img = own && own.day ? window.TH_ART.url(art) : k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', ph = TH.guide ? TH.guide.photos(x)[0] : null, big = !!(ph || (img && x.must)), n = route.rows.indexOf(r) + 1;
@@ -161,7 +163,7 @@
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
         '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + (TH.guide ? TH.guide.btn(x, r.s.id) : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + more(r) + '</div>' : '') + '</div></div>';
     });
-    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span></div>';
+    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span>' + plus(route.rows.length) + '</div>'; else if (o.ins && route.rows.length) h += '<div class="lg nl"><span></span>' + plus(route.rows.length) + '</div>';
     if (E.end && route.rows.length) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '');
     else if (E.missing && plan) h += '<div class="note amber sm">' + icon('hotel', 18) + '<span><b>今晚還沒設定住哪裡</b><br>明天的出發點也會不知道</span></div>';
     return h + '</div>';

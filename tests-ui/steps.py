@@ -18,7 +18,7 @@ def openc(n): g.click(f'.sh:has-text("{n}")');g.wait_for_timeout(250)
 openc('大阪城');g.select_option('[data-tr]',label='B 路線');g.wait_for_timeout(300);assert '大阪城' not in g.inner_text('.vtl');print('A 路線:',g.locator('.sh b').all_inner_texts())
 g.click('[data-route]:nth-child(2)');g.wait_for_timeout(200);print('B 路線:',g.locator('.sh b').all_inner_texts());assert '在這裡會合' in g.inner_text('.vtl')
 g.click('#add');g.wait_for_timeout(200);shot('5add',False);g.click('.tk:has-text("天王寺動物園")');g.wait_for_timeout(400);s=stops();print('加入:',s['天王寺動物園']['day'],s['天王寺動物園']['stay'],bool(s['天王寺動物園']['track']))
-openc('天王寺動物園');g.click('[data-up]');g.wait_for_timeout(300);print('往前:',g.locator('.sh b').all_inner_texts())
+openc('天王寺動物園');g.click('[data-ed]');g.wait_for_timeout(300);i=[x.strip() for x in g.locator('.er b').all_inner_texts()].index('天王寺動物園');g.locator('.grip').nth(i).focus();g.keyboard.press('ArrowUp');g.wait_for_timeout(200);g.click('[data-e=ok]');g.wait_for_selector('.dfb');g.wait_for_timeout(400);g.click('[data-b=x]');print('往前:',g.locator('.sh b').all_inner_texts())
 g.select_option('[data-stay]','120');g.wait_for_timeout(250);assert stops()['天王寺動物園']['stayLocked']
 g.fill('[data-at]','15:00');g.locator('[data-at]').blur();g.wait_for_timeout(250);assert stops()['天王寺動物園']['arrive']=='15:00'
 g.select_option('[data-mv]','4');g.wait_for_timeout(300);s=stops()['天王寺動物園'];assert s['day']==4 and not s['track'] and not s['arrive']
@@ -29,4 +29,4 @@ go('#/plan/'+T+'/3');openc('日本環球影城');g.select_option('[data-mv]','4'
 g.click('.sh');g.wait_for_timeout(200);g.click('[data-rp]');g.wait_for_timeout(200);g.click('.pick2 button');g.click('#r_ok');g.wait_for_timeout(300);assert '已經歇業' in g.inner_text('#view')
 r=g.evaluate("()=>TH.sync.run()");print('同步',r)
 # 只能看
-g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/plan/'+T+'/3');g.click('.sh');print('只能看的編輯鈕:',g.locator('#view select,#add,#split,[data-tg],[data-up]').count());go('#/today/'+T);print(g.locator('[data-addtk]').count())
+g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/plan/'+T+'/3');g.click('.sh');print('只能看的編輯鈕:',g.locator('#view select,#add,#split,[data-tg],#edit,[data-ins]').count());go('#/today/'+T);print(g.locator('[data-addtk]').count())

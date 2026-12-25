@@ -113,6 +113,13 @@
       if (b.dataset.gp) return TH.gplace(Object.assign({}, p, { wd: p.id }), (gid) => { p.gid = gid; }); mark(p, b.dataset.want ? '想去' : '不去', b.closest('.pcd'));
     };
   }
+  /** 給「加行程」用：這趟地區的景點庫（有存過就不用等） */
+  async function library(o) {
+    const areas = LIB.areas || (await cached('libareas', 'places.areas', {}, (r) => r.areas, (v) => TH.meta.set('libareas', { at: TH.now(), v }))), want = ((o.d.plan && o.d.plan.areas) || []).concat(String(o.d.city || '').split(/[、,，\/ ]+/)).filter(Boolean), out = [];
+    for (const a of areas.filter((x) => want.some((w) => x.area.includes(w) || w.includes(x.area.split('・')[0]))).slice(0, 4)) out.push(...(LIB.places[a.area] = LIB.places[a.area] || (await cached('lib:' + a.area, 'places.list', { area: a.area }, (r) => r.places, (v) => TH.meta.set('lib:' + a.area, { at: TH.now(), places: v })))));
+    return out;
+  }
+  TH.explore = { facts, pass, count, F0, filterSheet, library };
   function bindBar(view, f, items, isLib, fill, redraw) {
     const q = TH.$('#x_q', view); q.oninput = () => { f.q = q.value.trim(); clearTimeout(q._t); q._t = setTimeout(fill, 200); };
     TH.$('#x_f', view).onclick = () => filterSheet(f, items(), isLib, redraw);
