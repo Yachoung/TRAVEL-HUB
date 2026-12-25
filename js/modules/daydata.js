@@ -21,7 +21,7 @@
     const st = await TH.settings.all(), p = st.role ? null : await TH.people.me(), pid = st.personId || (p ? p.id : '');
     const me = members.find((m) => pid && m.data.personId === pid) || null;
     const base = (t.data.plan && t.data.plan.base) || null, dw = {}; places.forEach((x) => { if (x.data.dwell) dw[x.id] = x.data.dwell; });
-    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, me, base, dw, stepLimit: st.stepLimit || 18000, edit: st.role !== 'viewer' };
+    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, me, base, dw, stepLimit: st.stepLimit || 18000, stepMin: st.stepMin == null ? 8000 : +st.stepMin, edit: st.role !== 'viewer' };
   };
   const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
   /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
@@ -137,7 +137,7 @@
       const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), own = art && window.TH_ART.BY[art], img = own && own.day ? window.TH_ART.url(art) : k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', big = !!(img && x.must), n = route.rows.indexOf(r) + 1;
       h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic"><img src="' + img + '" alt=""><span class="vt must">必去</span></div>' : '') +
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
-        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + TH.look.todo(x, true) + TH.look.more(x) + more(r) + '</div>' : '') + '</div></div>';
+        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + more(r) + '</div>' : '') + '</div></div>';
     });
     if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '，回到住宿</span></div>';
     return h + '</div>';

@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.24.0';
+  TH.VERSION = '0.25.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -62,7 +62,7 @@
   };
 
   /* ---------- 設定（存在手機） ---------- */
-  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, hotelYears: 5, radarUrl: '' };
+  TH.DEFAULTS = { backendUrl: '', token: '', myName: '', stepLimit: 18000, stepMin: 8000, hotelYears: 5, radarUrl: '' };
   TH.settings = {
     async all() { return Object.assign({}, TH.DEFAULTS, await TH.meta.get('settings', {})); },
     async get(k) { return (await this.all())[k]; },

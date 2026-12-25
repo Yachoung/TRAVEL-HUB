@@ -21,6 +21,7 @@
       '<h2>我的設定</h2><div class="card">' +
       '<label class="f"><span>我的名字（記帳、伴手禮會顯示）</span><input type="text" id="s_name" value="' + esc(s.myName) + '"></label>' +
       '<div class="grid2"><label class="f"><span>每日步數上限</span><input type="number" id="s_steps" inputmode="numeric" step="500" value="' + esc(s.stepLimit) + '"></label>' +
+        '<label class="f"><span>每日步數下限（太少會提醒，0＝不提醒）</span><input type="number" id="s_min" inputmode="numeric" step="500" value="' + esc(s.stepMin) + '"></label>' +
       '<label class="f"><span>住宿開業幾年內</span><input type="number" id="s_years" inputmode="numeric" value="' + esc(s.hotelYears) + '"></label></div>' +
       '<button class="btn" id="s_save">儲存</button></div>' +
       '<h2>同步</h2><div class="card">' +
@@ -40,7 +41,7 @@
       '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
 
     TH.$('#s_save', view).onclick = async () => {
-      await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, hotelYears: Number(TH.$('#s_years', view).value) || 5 });
+      await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, stepMin: Math.max(0, Number(TH.$('#s_min', view).value) || 0), hotelYears: Number(TH.$('#s_years', view).value) || 5 });
       TH.toast('已儲存');
     };
     const sy = TH.$('#s_sync', view);

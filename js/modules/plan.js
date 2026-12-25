@@ -457,7 +457,9 @@
     }
     for (let j = 0; j < r.rest.length; j++) await TH.docs.save('stop', Object.assign({}, r.rest[j], { day: 0, order: j + 1 }), { trip: t.id });
     await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
-    TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個、待排 ' + r.rest.length + ' 個');
+    TH.toast('正在景點附近找休息站和當地的店…', 8000);
+    const more = TH.fill ? await TH.fill.auto(t.id) : { sights: 0, backups: 0 };
+    TH.toast('草稿完成：排了 ' + r.days.reduce((a, x) => a + x.length, 0) + ' 個' + (more.sights ? '，步數少的天補了 ' + more.sights + ' 個' : '') + (more.backups ? '，找了 ' + more.backups + ' 家休息和購物的備案' : '') + '、待排 ' + r.rest.length + ' 個');
   }
 
 

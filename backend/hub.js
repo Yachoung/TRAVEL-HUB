@@ -346,6 +346,7 @@ var HUB_EXPORT = (function () {
     'g.text': { per: 'month', max: 4000 },      // Text Search（Pro 每月免費 5,000）
     'g.details': { per: 'month', max: 800 },    // Place Details 含評論（Enterprise+Atmosphere 每月免費 1,000）
     'g.nearby': { per: 'month', max: 800 },     // Nearby Search 含評分（Enterprise 每月免費 1,000）
+    'g.local': { per: 'month', max: 800 },      // Text Search 含評分（Enterprise 每月免費 1,000）：找商店街、名產店
     'g.placename': { per: 'month', max: 2500 }, // Nearby Search 只要名字（Pro 每月免費 5,000）
     'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
@@ -737,7 +738,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 44 }; },
+    'ping': function () { return { pong: true, version: 45 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1031,6 +1032,24 @@ var HUB_EXPORT = (function () {
       });
       try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
       return out;
+    },
+
+    /** 附近的商店街、名產店、當地品牌：附近搜尋沒有這種分類，改用文字找（words 最多 2 個）。只回當下查到的，評分不長期存 */
+    'places.local': function (a, who) {
+      need_(who, 'viewer');
+      var lat = Number(a.lat), lng = Number(a.lng), rad = Math.min(2000, Number(a.radius) || 1200), words = (a.words || []).slice(0, 2).map(function (w) { return String(w).slice(0, 40); }).filter(Boolean);
+      if (!isFinite(lat) || !isFinite(lng) || a.lat == null) throw new Error('沒有位置'); if (!words.length) throw new Error('沒有要找的東西');
+      var cache = CacheService.getScriptCache(), ck = 'lo1_' + [lat.toFixed(3), lng.toFixed(3), rad].concat(words).join('_'), hit = cache.get(ck); if (hit) return JSON.parse(hit);
+      var seen = {}, out = [], dy = rad / 111320, dx = dy / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+      words.forEach(function (w) {
+        use_('g.local');
+        var j = gplaces_('places:searchText', { textQuery: w, languageCode: 'zh-TW', maxResultCount: 15, locationRestriction: { rectangle: { low: { latitude: lat - dy, longitude: lng - dx }, high: { latitude: lat + dy, longitude: lng + dx } } } },
+          'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.primaryTypeDisplayName,places.location,places.businessStatus,places.regularOpeningHours');
+        (j.places || []).forEach(function (x) { var p = slimPlace_(x); if (seen[p.gid] || p.lat == null || /^CLOSED/.test(p.status) || (p.rating || 0) < 3.6 || p.count < 20 || /restaurant|cafe|lodging|hotel|parking|station/.test(x.primaryType || '')) return;
+          seen[p.gid] = 1; out.push({ gid: p.gid, name: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', lat: p.lat, lng: p.lng, periods: p.periods }); });
+      });
+      var r = { places: out }; try { cache.put(ck, JSON.stringify(r), 21600); } catch (e) {}
+      return r;
     },
 
     /** 景點特色：維基百科原文 → AI 整理成「這裡要做什麼」。每一條都要附原文，原文裡找不到就丟掉；不寫票價、時間。

@@ -122,6 +122,12 @@ test('附近點心和購物：歇業、評分低、評論少的不要', () => {
   const f = fake({ fetch: () => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify({ places: [P('好', 4.3, 200, 'OPERATIONAL'), P('歇', 4.8, 900, 'CLOSED_PERMANENTLY'), P('低', 3.1, 900, 'OPERATIONAL'), P('少', 5, 3, 'OPERATIONAL')] }) }) });
   const r = f.call('places.around', { lat: 34, lng: 133 }); A.deepEqual(r.eat.map((p) => p.gid), ['好']); A.equal(r.shop.length, 1); A.throws(() => f.call('places.around', {}), /沒有位置/);
 });
+test('places.local：找當地店家，去掉餐廳、歇業、評論太少和重複', () => {
+  const P = (id, t, r, c, s) => ({ id, displayName: { text: id }, rating: r, userRatingCount: c, businessStatus: s || 'OPERATIONAL', location: { latitude: 34, longitude: 133 }, primaryType: t }), q = [];
+  const f = fake({ fetch: (u, o) => { q.push(JSON.parse(o.payload)); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ places: [P('商店街', 'market', 4.1, 900), P('食堂', 'japanese_restaurant', 4.6, 900), P('歇', 'store', 4.6, 900, 'CLOSED_PERMANENTLY'), P('少', 'store', 5, 3)] }) }; } });
+  A.deepEqual(f.call('places.local', { lat: 34, lng: 133, words: ['商店街', '名産', '第三個'] }).places.map((p) => p.gid), ['商店街']); A.equal(q.length, 2); A.ok(q[0].locationRestriction.rectangle.low.latitude < 34);
+  A.throws(() => f.call('places.local', { words: ['x'] }), /沒有位置/); A.throws(() => f.call('places.local', { lat: 34, lng: 133 }), /沒有要找/);
+});
 test('AI 太忙（503）會換下一個模型，額度用完（429）就停', () => {
   const run = (code, times = 1) => { const seen = []; const f = withSheets(fake({ fetch: (u, o) => { if (!/generativelanguage/.test(u)) return guideFetch({}, [])(u, o); seen.push(u); return { getResponseCode: () => (seen.length <= times ? code : 200), getContentText: () => JSON.stringify(seen.length <= times ? { error: { message: 'busy' } } : { candidates: [{ content: { parts: [{ text: '{"places":[]}' }] } }] }) }; } })); try { f.call('places.guide', { items: [{ id: 'a', name: 'x', wd: 'Q1' }] }); } catch (e) { /* 429 */ } return seen.length; };
   A.equal(run(503), 2); A.equal(run(429), 1); A.equal(run(503, 3), 4);
