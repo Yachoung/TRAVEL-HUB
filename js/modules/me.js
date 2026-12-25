@@ -97,6 +97,9 @@
       '<label class="f"><span>Gemini 金鑰（只存進後端，不會出現在 App 或手機裡）</span><input type="password" id="k_val" autocomplete="off" placeholder="AIza…"></label>' +
       '<div class="row"><button class="btn" id="k_save">儲存</button><button class="btn sec" id="k_test">測試</button></div>' +
       '<p class="small muted" style="margin:8px 0 0">用途：影片重點、截圖辨識店名。到 aistudio.google.com/apikey 建立（選「新專案」才是免費版）。</p></div>' +
+      (owner ? '<h2>照片放在 NAS</h2><div class="card"><div class="small" id="n_st">讀取中…</div>' +
+        '<label class="f" style="margin-top:10px"><span>設定碼（NAS 上「設定碼.txt」整行，像密碼一樣）</span><input type="password" id="n_val" autocomplete="off" placeholder="https://…"></label>' +
+        '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="n_save">儲存</button><button class="btn sec" id="n_who" hidden></button><button class="btn sec" id="n_off" hidden>改回雲端照片</button></div></div>' : '') +
       (owner ? '<h2>📲 iPhone 捷徑（一鍵收藏）</h2><div class="card" id="sc_box"><p class="small" style="margin-top:0">截圖 → 分享 →「存到口袋名單」：iPhone 辨識文字，AI 找出店名、商品、價格，自動定位存進口袋名單。<br>要給家人用：捷徑 App 長按「存到口袋名單」→ 分享 →「拷貝 iCloud 連結」私訊給他。</p>' +
         '<button class="btn block" id="sc_make">' + (s.shortcutToken ? '看捷徑設定' : '產生捷徑設定') + '</button><div id="sc_out"></div></div>' +
         '<h2>機票雷達</h2><div class="card"><label class="f"><span>機票雷達網址</span><input type="url" id="s_radar" value="' + esc(s.radarUrl) + '" placeholder="https://script.google.com/macros/s/…/exec"></label><button class="btn sec small" id="s_rsave">儲存</button></div>' +
@@ -136,6 +139,21 @@
       try { await TH.api('config.set', { name: 'GEMINI_KEY', value: v }); $('k_val').value = ''; TH.toast('已儲存'); kload(); } catch (e) { TH.toast('儲存失敗：' + e.message); }
     };
     $('k_test').onclick = async () => { kst.textContent = '測試中…'; try { const r = await TH.api('ai.ping'); TH.toast('AI 正常：' + r.reply); kload(); } catch (e) { kst.textContent = '測試失敗：' + e.message; } };
+    // 照片放在 NAS
+    if ($('n_st')) {
+      const nst = $('n_st'), nset = async (name, value, say) => { try { await TH.api('config.set', { name, value }); TH.toast(say); nload(); return true; } catch (e) { TH.toast(e.message, 5000); } };
+      const nload = async () => {
+        let r; try { r = await TH.api('config.status'); } catch (e) { nst.textContent = '要先設定雲端同步（' + e.message + '）'; return; }
+        const on = !!r.NAS_IMG, all = r.NAS_IMG_WHO === 'all'; $('n_who').hidden = $('n_off').hidden = !on; $('n_who').textContent = all ? '改成只有我' : '開放給大家'; $('n_who').onclick = () => nset('NAS_IMG_WHO', all ? '' : 'all', all ? '改成只有你用 NAS 照片' : '大家都改看 NAS 照片了');
+        if (!on) { nst.textContent = '還沒設定，現在看的是雲端照片。'; return; }
+        const who = all ? '大家看的都是 NAS 照片。' : '目前只有你看 NAS 照片，其他人還是看雲端。'; nst.textContent = who + '測試連線中…';
+        const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 12000);
+        try { const q = await fetch(r.NAS_IMG + '/ok', { signal: ac.signal, cache: 'no-store' }); if (!q.ok) throw 0; nst.textContent = '✅ 連得到 NAS。' + who; } catch (e) { nst.textContent = '⚠️ 現在連不到 NAS。' + who; } clearTimeout(tm);
+      };
+      if (s.backendUrl) nload(); else nst.textContent = '要先設定上面的雲端同步';
+      $('n_save').onclick = async () => { const v = $('n_val').value.trim(); if (!v) return TH.toast('先貼上設定碼'); if (await nset('NAS_IMG', v, '已儲存')) $('n_val').value = ''; };
+      $('n_off').onclick = () => { if (confirm('改回雲端照片？\n還沒上傳到雲端的照片會先看不到。')) nset('NAS_IMG', '', '改回雲端照片了'); };
+    }
     // 機票雷達、備份
     if ($('s_rsave')) $('s_rsave').onclick = async () => { await TH.settings.set({ radarUrl: $('s_radar').value.trim() }); TH.toast('已儲存'); };
     if ($('s_export')) $('s_export').onclick = () => {
