@@ -222,14 +222,17 @@
     const b = document.getElementById('back');
     b.hidden = !back; b.onclick = back ? () => TH.go(back) : null;
   };
+  let rNo = 0, rDone = 0;
   TH.render = async function () {
-    const parts = (location.hash.replace(/^#\/?/, '') || 'trips').split('/').map(decodeURIComponent);
+    const no = ++rNo, at = location.hash, parts = (location.hash.replace(/^#\/?/, '') || 'trips').split('/').map(decodeURIComponent);
     const m = TH.modules.find((x) => x.id === parts[0]) || TH.modules[0];
     document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('cur', a.dataset.id === (m.parent || m.id)));
     const view = document.getElementById('view');
     TH._day = new Date().toDateString();
     TH.setTitle(m.title, null);
     try { await m.render(view, parts.slice(1)); } catch (e) { console.error(e); view.innerHTML = '<div class="empty">畫面出錯：' + TH.esc(e.message) + '</div>'; }
+    /* 舊頁面畫得慢（例如正在同步），畫完時已經換到別頁而且那頁先畫好了 → 會被蓋掉，重畫現在這頁 */
+    if (no === rNo) rDone = no; else if (at !== location.hash && rDone === rNo) return TH.render();
     view.focus({ preventScroll: true });
   };
 
