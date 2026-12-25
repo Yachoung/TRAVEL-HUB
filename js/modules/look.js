@@ -44,17 +44,18 @@
   L.what = (x, at) => { const k = L.kind(x); return k === 'food' ? (/咖啡|酒/.test(cat(x)) ? cat(x) : at < 630 ? '早餐' : at < 900 ? '午餐' : at < 1020 ? '點心' : '晚餐') : k === 'hotel' ? '住宿' : k === 'move' ? '交通' : cat(x); };
   L.legIcon = (l) => (DD.isWalk(l) ? 'footprints' : /航|飛|CI\d|BR\d/.test(l.mode) ? 'plane' : /渡輪|船/.test(l.mode) ? 'ship' : /計程車|開車|自駕/.test(l.mode) ? 'car' : /巴士|接駁|公車/.test(l.mode) && !/電車/.test(l.mode) ? 'bus' : 'train-front');
   /** 路線示意：照真實座標的相對位置畫，太遠的點（例如台灣的機場）不畫 */
-  L.map = (rows) => {
-    let p = rows.map((r, i) => ({ n: i + 1, x: r.s.data })).filter((q) => D.located(q.x));
+  L.map = (rows, ends) => {
+    const E = ends || {}, bed = (b) => (D.located(b) ? [{ n: '住', bed: 1, x: b }] : []);
+    let p = bed(E.start).concat(rows.map((r, i) => ({ n: i + 1, x: r.s.data })), bed(E.end)).filter((q) => D.located(q.x));
     p = p.filter((q) => p.some((w) => w !== q && TH.plan.km(q.x, w.x) < 200)); if (p.length < 2) return '';
     const W = 326, H = 168, PD = 28, k = Math.cos((p[0].x.lat * Math.PI) / 180), xs = p.map((q) => q.x.lng * k), ys = p.map((q) => -q.x.lat), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys), z = Math.min((W - PD * 2) / Math.max(b - a, 1e-4), (H - PD * 2) / Math.max(d - c, 1e-4));
     p.forEach((q, i) => { q.px = W / 2 + (xs[i] - (a + b) / 2) * z; q.py = H / 2 + (ys[i] - (c + d) / 2) * z; });
-    const g = []; p.forEach((q) => { const f = g.find((w) => Math.hypot(w.px - q.px, w.py - q.py) < 25); if (f) f.ns.push(q.n); else g.push({ px: q.px, py: q.py, ns: [q.n], x: q.x }); });
+    const g = []; p.forEach((q) => { const f = g.find((w) => Math.hypot(w.px - q.px, w.py - q.py) < 25); if (f) { if (!f.ns.includes(q.n)) f.ns.push(q.n); } else g.push({ px: q.px, py: q.py, ns: [q.n], x: q.x }); });
     let line = ''; p.forEach((q, i) => { if (!i) { line = 'M' + q.px.toFixed(1) + ' ' + q.py.toFixed(1); return; } const o = p[i - 1], mx = (o.px + q.px) / 2 + (q.py - o.py) * 0.14, my = (o.py + q.py) / 2 - (q.px - o.px) * 0.14; line += 'Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + q.px.toFixed(1) + ' ' + q.py.toFixed(1); });
     let grid = ''; for (let i = 1; i < 9; i++) grid += 'M' + i * 37 + ' 0V' + H; for (let i = 1; i < 5; i++) grid += 'M0 ' + i * 35 + 'H' + W;
     const pt = (x) => x.lat + ',' + x.lng, mid = p.slice(1, -1).slice(0, 9).map((q) => pt(q.x)).join('|'), url = 'https://www.google.com/maps/dir/?api=1&origin=' + pt(p[0].x) + '&destination=' + pt(p[p.length - 1].x) + (mid ? '&waypoints=' + encodeURIComponent(mid) : '');
     return '<a class="rmap" target="_blank" rel="noopener" href="' + esc(url) + '" aria-label="在 Google 地圖看這天的路線"><svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><path d="' + grid + '" stroke="#e4e6df" stroke-width="1"/><path d="' + line + '" fill="none" stroke="#1f2937" stroke-width="2" stroke-dasharray="1 6" stroke-linecap="round"/>' +
-      g.map((q) => { const t = q.ns.length > 2 ? q.ns[0] + '–' + q.ns[q.ns.length - 1] : q.ns.join('·'), w = t.length > 1 ? 12 + t.length * 7.5 : 24; return '<rect x="' + (q.px - w / 2).toFixed(1) + '" y="' + (q.py - 12).toFixed(1) + '" width="' + w + '" height="24" rx="12" fill="' + (rows[q.ns[0] - 1].s.data.must || q.ns.some((n) => rows[n - 1].s.data.must) ? '#c2410c' : '#1f2937') + '" stroke="#fff" stroke-width="2"/><text x="' + q.px.toFixed(1) + '" y="' + (q.py + 4.5).toFixed(1) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + t + '</text>'; }).join('') + '</svg><span>' + icon('map-pinned', 16) + '用 Google 地圖看路線</span></a>';
+      g.map((q) => { const nn = q.ns.filter((n) => n !== '住'), t = (nn.length < q.ns.length ? '住' + (nn.length ? '·' : '') : '') + (nn.length > 2 ? nn[0] + '–' + nn[nn.length - 1] : nn.join('·')), w = t.length > 1 ? 12 + t.length * 7.5 + (t[0] === '住' ? 6 : 0) : 24; return '<rect x="' + (q.px - w / 2).toFixed(1) + '" y="' + (q.py - 12).toFixed(1) + '" width="' + w + '" height="24" rx="12" fill="' + (nn.some((n) => rows[n - 1].s.data.must) ? '#c2410c' : '#1f2937') + '" stroke="#fff" stroke-width="2"/><text x="' + q.px.toFixed(1) + '" y="' + (q.py + 4.5).toFixed(1) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + t + '</text>'; }).join('') + '</svg><span>' + icon('map-pinned', 16) + '用 Google 地圖看路線</span></a>';
   };
   /** 名稱後面括號的說明另外放小字 */
   L.name = (n) => { const m = /^(.+?)\s*[（(]([^（）()]+)[）)]$/.exec(n || ''); return m ? [m[1], m[2]] : [n || '', '']; };

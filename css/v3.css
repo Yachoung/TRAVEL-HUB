@@ -39,3 +39,7 @@
 
 .tshop{padding:12px 0}.tshop+.tshop{border-top:1px solid #ece8df}.tshop small{display:block;font-size:13px;line-height:1.5}.tb,.tb2{display:flex;gap:8px;margin-top:8px}.tb .vbtn,.tb2 .vbtn{flex:1;margin:0;padding:10px 6px;font-size:14px;text-decoration:none;justify-content:center;display:flex;align-items:center;min-height:44px}.vchips.near em{font-style:normal;font-size:11px;margin-left:6px;opacity:.8}.bk{gap:10px;align-items:center}.bk p{flex:1;margin:4px 0}.bk button{flex:none;border:0;border-radius:99px;padding:8px 14px;min-height:36px;background:var(--ink);color:#fff;font-size:13px}#teab{display:flex;flex-direction:column;gap:12px}
 .tshop small.hot{color:#9a3412}#teab h2.sec{margin:4px 0 -4px}#teab .vchips{margin:0}
+
+/* 每天從住宿出發、回到住宿 */
+.st.bed .no{top:50%;transform:translateY(-50%);background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink),0 0 0 4px var(--bg)}.st.bed .vcard{background:#eceae4;box-shadow:none;padding:13px 18px;display:flex}.st.bed .tm{display:block;font-size:15px}.st.bed .tm em{font-style:normal;color:var(--sub);margin-left:10px}.st.bed b{display:block;font-size:17px;margin-top:2px}.st.bed .nt{display:block;font-size:14px;color:var(--sub);margin-top:2px}
+.lg.gap span{color:#9a3412}

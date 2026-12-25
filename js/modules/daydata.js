@@ -27,7 +27,16 @@
   /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
   DD.nights = (o, d) => { const L = (o.d.plan && o.d.plan.bases) || []; return L.length ? L.find((b) => d >= b.from && d <= b.to) || null : o.base; };
   DD.startBase = (o, d) => DD.nights(o, ((o.d.plan && o.d.plan.bases) || []).length ? d - 1 : d);
-  DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.startBase(o, day), fn, DD.nights(o, day));
+  /** 一天的頭尾（畫面顯示用）。start、end＝住宿；swap＝今天換飯店；missing＝晚上沒有設定住宿。
+   *  第一天從機場或車站開始、最後一天在機場結束的，不會畫成從飯店出發或回飯店 */
+  DD.ends = (o, day) => {
+    const L = o.stops.filter((s) => s.data.day === day).sort((a, b) => a.data.order - b.data.order), hub = (s) => !!s && TH.look.kind(s.data) === 'move', same = (a, b) => !!a && !!b && (a === b || a.name === b.name);
+    const start = day === 1 && hub(L[0]) ? null : DD.startBase(o, day), end = day === o.n && (hub(L[L.length - 1]) || ((o.d.plan && o.d.plan.bases) || []).length) ? null : DD.nights(o, day), swap = !!(start && end && !same(start, end));
+    return { start, end, swap, missing: !end && day < o.n && L.length > 0, last: day === o.n, drop: L.findIndex((s) => TH.look.kind(s.data) === 'hotel') };
+  };
+  /** 換飯店那天，新飯店之前就排了景點或餐廳＝拖著行李玩 */
+  DD.dragging = (o, day) => { const e = DD.ends(o, day); if (!e.swap) return []; const L = o.stops.filter((s) => s.data.day === day).sort((a, b) => a.data.order - b.data.order); return (e.drop < 0 ? L : L.slice(0, e.drop)).filter((s) => /sight|food|shop/.test(TH.look.kind(s.data)) && !s.data.bagOk); };
+  DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.ends(o, day).start, fn, DD.ends(o, day).end);
   DD.limitOf = (o, r) => { const ms = r.members.length ? o.members.filter((m) => r.members.includes(m.id)) : o.members; const l = ms.map((m) => Number(m.data.stepLimit) || 0).filter(Boolean); return l.length ? Math.min(...l) : o.stepLimit; };
   /** 預設看自己那條路線 */
   DD.myRoute = (o, dy, want) => dy.routes.find((r) => r.id === want) || dy.routes.find((r) => o.me && r.members.includes(o.me.id)) || dy.routes[0];
@@ -129,8 +138,13 @@
   };
   /** 時間軸。more(row) 回傳展開後的內容 */
   DD.timeline = function (o, dy, route, open, more) {
+    const day = route.rows.length ? route.rows[0].s.data.day : 0, E = DD.ends(o, day), plan = o.d.stage !== 'review', gapTxt = (m) => (m >= 60 ? Math.floor(m / 60) + ' 小時' + (m % 60 ? ' ' + (m % 60) + ' 分' : '') : m + ' 分');
+    const hotel = (b, at, head, sub) => '<div class="st bed"><i class="no">' + icon('hotel', 15) + '</i><div class="vcard"><span class="grow"><span class="tm">' + at + '<em>' + head + '</em></span><b>' + esc(b.name || '住宿') + '</b>' + (sub ? '<span class="nt">' + sub + '</span>' : '') + '</span></div></div>';
     let h = '<div class="vtl">';
-    route.rows.forEach((r) => {
+    if (E.start) h += hotel(E.start, D.T(route.start), '出發', E.swap ? '今天換飯店，退房帶行李' : E.last ? '退房，帶行李出發' : '');
+    route.rows.forEach((r, ri) => {
+      const gap = ri && r.fixed && plan && !(r.leg && TH.look.legIcon(r.leg) === 'plane') ? r.arrive - r.eta : 0;
+      if (gap >= 20) h += '<div class="lg gap"><i>' + icon('clock', 16) + '</i><span>' + (r.leg && r.leg.set && !DD.isWalk(r.leg) ? '等車或自由活動 ' : '自由活動 ') + gapTxt(gap) + '</span></div>';
       if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span></div>';
       else if (r.unknown && o.d.stage !== 'review') h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
@@ -139,7 +153,9 @@
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
         '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + more(r) + '</div>' : '') + '</div></div>';
     });
-    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '，回到住宿</span></div>';
+    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span></div>';
+    if (E.end) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '');
+    else if (E.missing && plan) h += '<div class="note amber sm">' + icon('hotel', 18) + '<span><b>今晚還沒設定住哪裡</b><br>明天的出發點也會不知道</span></div>';
     return h + '</div>';
   };
   DD.routeSeg = (o, dy, cur) => (dy.routes.length < 2 ? '' : '<div class="vseg" style="grid-template-columns:repeat(' + dy.routes.length + ',minmax(0,1fr))">' + dy.routes.map((r) => '<button data-route="' + r.id + '" aria-pressed="' + (r.id === cur.id) + '"><b>' + esc(r.name) + '</b><small>' + (r.members.length + ' 人' + (o.me && r.members.includes(o.me.id) ? '，你在這條' : '')) + '</small></button>').join('') + '</div>');
