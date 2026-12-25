@@ -69,7 +69,7 @@
     const io = new IntersectionObserver((es) => es.forEach((e) => {
       if (!e.isIntersecting) return; const im = e.target.firstChild, w = SIZE[cols]; if (+im.dataset.w >= w) return;
       const x = o.items[e.target.dataset.i]; im.dataset.w = w;
-      if (!im.src) { im.onerror = () => TH.nasDown(x.fid); im.src = url(x.fid, w); return; }
+      if (!im.src) { let k = 0; im.onerror = () => { if (++k > 2) return TH.nasDown(x.fid); setTimeout(() => { if (im.isConnected) im.src = url(x.fid, SIZE[cols]) + (TH.photoIsNas(x.fid) ? '?r=' + k : ''); }, 1500 * k); }; im.src = url(x.fid, w); return; }   /* 家裡網路偶爾斷一下：先自己再試兩次 */
       const n = new Image(); n.onload = () => { if (+im.dataset.w === w) im.src = n.src; }; n.src = url(x.fid, w);
     }), { rootMargin: '700px 0px' });
     const watch = () => { io.disconnect(); tiles.forEach((t) => io.observe(t)); };

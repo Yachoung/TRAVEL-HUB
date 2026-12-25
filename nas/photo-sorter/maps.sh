@@ -5,7 +5,7 @@
 # 只抓公開資料，不碰照片。要加國家：這裡的 REGIONS、js/lib/maptiles.js 的 SETS、backend/hub.js 的 maps.files 三個地方一起改。
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
-IMG=protomaps/go-pmtiles:v1.30.1; SRC=${MAPS_SRC:-https://build.protomaps.com}; NEED_GB=${MAPS_NEED_GB:-30}; STOP=${MAPS_STOP-1750}
+IMG=protomaps/go-pmtiles:v1.30.1; SRC=${MAPS_SRC:-https://build.protomaps.com}; NEED_GB=${MAPS_NEED_GB:-30}; STOP=${MAPS_STOP-2200}
 # 日本用多邊形，避開韓國和俄羅斯；其他用方框
 REGIONS='jp [[122.6,23.8],[143,23.8],[143,33],[146.3,42],[146.3,45.8],[139,45.8],[137,38.8],[131,36.6],[129,34.9],[128,33.5],[122.6,26],[122.6,23.8]]
 tw [[118.1,21.8],[122.1,21.8],[122.1,26.4],[118.1,26.4],[118.1,21.8]]

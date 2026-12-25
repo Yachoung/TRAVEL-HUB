@@ -9,4 +9,4 @@
 .artg figcaption{font-size:13px;margin-top:8px;color:var(--ink)}
 .jr canvas{width:100%;height:auto;display:block;border-radius:16px;box-shadow:0 12px 32px rgba(31,41,55,.12);background:#fbf7ee}
 .jr .acts{display:grid;grid-template-columns:1fr;gap:10px}
-.pw{position:relative;touch-action:none}.pw canvas{width:100%;display:block;border-radius:16px;background:#f6f3ec}
+.pntw{position:relative;touch-action:none}.pntw canvas{width:100%;display:block;border-radius:16px;background:#f6f3ec}
