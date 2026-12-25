@@ -305,6 +305,6 @@ test('自己加另一台裝置：同一個人、同權限、只能用兩次；�
   f.call('invite.redeem', { code: a.code }); A.throws(() => f.call('invite.redeem', { code: a.code }), /太多次/);
   const v = f.call('invite.redeem', { code: f.call('invite.create', { member: wife, role: 'viewer', trip: 'trp_x', name: '太太' }).code });
   const w = f.call('invite.redeem', { code: f.call('invite.self', { member: me, role: 'editor' }, v.token).code }); A.deepEqual([w.member, w.role, w.trip, w.name], [wife, 'viewer', 'trp_x', '太太']); // 不能冒充別人或升權限
-  A.throws(() => f.call('invite.self', { member: wife }), /找不到你的名字/); A.throws(() => f.call('invite.self', {}, 'ED'), /沒有連到你的名字/);
+  A.throws(() => f.call('invite.self', { member: wife }), /找不到你的名字/); f.sheets.tokens.rows.push(['NONAME', '', 'editor', '', '']); A.throws(() => f.call('invite.self', {}, 'NONAME'), /沒有連到你的名字/);
   A.ok(f.call('invite.revokeMember', { member: wife }).revoked >= 2); A.throws(() => f.call('sync.pull', { since: 0 }, w.token), /作廢/);
 });
