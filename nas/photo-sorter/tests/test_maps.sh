@@ -12,7 +12,7 @@ cat > "$T/bin/docker" <<D
 echo "\$*" >> $T/docker.txt; o=\$(echo "\$*" | grep -o '/data/[a-z]*\.part'); [[ "\$o" == */kr.part ]] && { echo 'network error' >&2; exit 1; }; printf 'PMTilesDATA' > "maps/\${o#/data/}"
 D
 chmod +x "$T"/bin/*
-bash maps.sh check | grep -q 還沒開; [ ! -d maps ]                                 # 出口沒開：不下載
+bash maps.sh check > out.txt; grep -q 還沒開 out.txt; [ -s maps/jp.pmtiles ]; [ ! -e maps/tw.pmtiles ]; [ "$(wc -l < "$T/docker.txt")" = 1 ]; rm -rf maps; : > "$T/curl.txt"; : > "$T/docker.txt"   # 出口沒開：只抓日本
 touch state/nas_images; if bash maps.sh check > out.txt; then echo 有失敗卻回傳成功; cat out.txt "$T/docker.txt"; exit 1; fi
 [ "$(cat maps/jp.pmtiles)" = PMTilesDATA ]; [ -s maps/tw.pmtiles ]; [ -s maps/vn.pmtiles ]; [ ! -e maps/kr.pmtiles ]; [ ! -e maps/kr.part ]; grep -q 'kr：下載失敗：network error' out.txt
 python3 -c 'import json,glob;[json.load(open(f)) for f in glob.glob("maps/*.geojson")]'; [ "$(wc -l < "$T/curl.txt")" = 2 ]

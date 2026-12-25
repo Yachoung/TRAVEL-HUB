@@ -86,3 +86,4 @@
 button.edf{border:0;text-align:left;color:var(--ink);cursor:pointer;width:100%;position:relative}.edt{grid-column:1/-1;display:flex;align-items:center;gap:4px;font-size:13px;font-weight:700}.cmo p{margin:2px 0 10px!important;line-height:1.6}.cmo p:last-child{margin-bottom:0!important}
 .edt i{font-style:normal;color:#9a3412}body:has(.dfb) #toast,body:has(.dfb) .toast{bottom:calc(var(--tabh) + var(--safe-b) + 92px)}
 .mperr{padding:140px 28px 0!important}.mperr p{font-size:16px;line-height:1.6;overflow-wrap:anywhere}
+#pk h2.sec{margin:2px 4px -4px}#pk h2.sec small{font-size:14px;font-weight:400;color:var(--sub);margin-left:8px}

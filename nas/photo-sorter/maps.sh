@@ -1,6 +1,6 @@
 #!/bin/bash
 # 離線地圖的圖磚（使用者 2026-12-25）：從 Protomaps 每天的版本切出要去的國家，放在 maps/，手機從照片出口分段下載。
-#   bash maps.sh check   每天整理照片時自動跑：沒有的下載，超過 60 天的更新。照片出口沒開就什麼都不做
+#   bash maps.sh check   每天整理照片時自動跑：沒有的下載，超過 60 天的更新。照片出口還沒開時先只抓日本
 #   bash maps.sh now     馬上全部更新
 # 只抓公開資料，不碰照片。要加國家：這裡的 REGIONS、js/lib/maptiles.js 的 SETS、backend/hub.js 的 maps.files 三個地方一起改。
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
@@ -25,6 +25,6 @@ get() { # 名稱 範圍
   else rm -f "maps/$k.part"; echo "$k：下載失敗：$(tail -n 1 "maps/$k.log" | cut -c1-200)"; return 1; fi
 }
 MODE=$1; case "$MODE" in check|now) ;; *) echo "用法：maps.sh check｜now"; exit 2 ;; esac
-[ -f state/nas_images ] || { echo "照片出口還沒開，不用地圖"; exit 0; }
+[ -f state/nas_images ] || { echo "照片出口還沒開，先只抓日本（約 2.6 GB，使用者 2026-12-25 同意）"; REGIONS=$(head -n 1 <<< "$REGIONS"); }
 mkdir -p maps; exec 9> maps/.lock; flock -n 9 || { echo "上一次還在下載"; exit 0; }
 bad=0; while read -r k area; do get "$k" "$area" < /dev/null || bad=1; done <<< "$REGIONS"; exit "$bad"
