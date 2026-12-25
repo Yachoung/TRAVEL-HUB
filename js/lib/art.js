@@ -82,6 +82,8 @@
     ['bg-old-town-clock', '老街鐘樓', 'background', 1080, 612, 'photo'],
   ].map((a) => ({ id: a[0], zh: a[1], cat: a[2], w: a[3], h: a[4], src: a[5] }));
   const BY = {}; LIST.forEach((a) => (BY[a.id] = a));
+  /* 每天一張：用那天自己拍的照片畫的，只給那趟用，不放進素材庫頁。檔案在 img/day */
+  'eu-2 eu-3 eu-5 eu-6 eu-8 eu-9 eu-10 eu-11 eu-12 eu-13 eu-14 kix-1 kix-2 kix-3 kix-4 kix-5 kix-7 kix-8 kix-9 sel-2 sel-3 sel-6 sel-7 tyo-1 tyo-2 tyo-3 tyo-4 tyo-5 vn-1 vn-2 vn-3 vn-4 vn-5 vn-7 vn-8'.split(' ').forEach((id) => (BY[id] = { id, zh: '', cat: 'background', day: true }));
 
   /* [要畫的東西, 名稱裡有這些字, 素材編號（空白＝還沒畫）, 分類]。由上往下，先對到先用；越專有的放越上面。
    * 畫好新素材：LIST 加一行，這裡把編號填上，「待畫」就會自己消失。 */
@@ -122,6 +124,6 @@
     const m = {}; (list || []).forEach((x) => { const c = concept(x); if (c && !c[2]) (m[c[0]] = m[c[0]] || { zh: c[0], cat: c[3], from: [] }).from.push(x.name); });
     return Object.values(m).map((q) => Object.assign(q, { from: [...new Set(q.from)] })).sort((a, b) => b.from.length - a.from.length);
   }
-  const api = { CATS, LIST, BY, CONCEPTS, find, missing, url: (id) => (BY[id] ? 'img/art/' + id + '.webp' : '') };
+  const api = { CATS, LIST, BY, CONCEPTS, find, missing, url: (id) => (BY[id] ? (BY[id].day ? 'img/day/' : 'img/art/') + id + '.webp' : '') };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_ART = api;
 })(this);

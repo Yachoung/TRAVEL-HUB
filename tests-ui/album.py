@@ -3,7 +3,7 @@ from playwright.sync_api import sync_playwright
 import subprocess,time,os,atexit,json,re
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));O='/tmp/shots/album/';os.makedirs(O,exist_ok=True)
 sv=subprocess.Popen(['node','backend/tests/server.js'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=R);atexit.register(sv.kill);time.sleep(1)
-PIC=[open(f'{R}/img/scenes/{n}.svg','rb').read() for n in ('castle','garden','town','sakura','museum','onsen','sea')]
+PIC=[open(f'{R}/img/scenes/{n}.webp','rb').read() for n in ('castle','garden','town','sakura','museum','onsen','sea')]
 DAYS=[('2026-12-05','Day1 12-05'),('2026-12-06','Day2 12-06'),('2026-12-07','Day3 12-07'),('2026-12-08','Day4 12-08')]
 IT=[]
 for d,(day,f) in enumerate(DAYS):
@@ -16,8 +16,8 @@ def start(p,vw=390,vh=844,**k):
     g.errs=[];g.on('pageerror',lambda e:g.errs.append(str(e)))
     def pic(r):
         m=re.search(r'/d/([FB])(\d+)',r.request.url);s=PIC[int(m[2])%len(PIC)]
-        if m[1]=='B': s=s.replace(b'<svg ',b'<svg style="filter:brightness(.72) saturate(.6)" ',1)
-        r.fulfill(body=s,content_type='image/svg+xml',headers={'Access-Control-Allow-Origin':'*'})
+        pass
+        r.fulfill(body=s,content_type='image/webp',headers={'Access-Control-Allow-Origin':'*'})
     g.route('**/lh3.googleusercontent.com/**',pic);g.goto('http://127.0.0.1:8765/')
     g.evaluate("""async M=>{await TH.settings.set({backendUrl:location.origin+'/exec',token:'OWN',myName:'我'});const f=TH.api;TH.api=async(a,x)=>a==='album.manifest'?JSON.parse(JSON.stringify(M)):a==='album.placeNames'?{names:x.pts.map(()=>'')}:f(a,x)}""",MAN)
     return b,g
@@ -75,7 +75,7 @@ if __name__=='__main__':
     g.unroute('**/lh3.googleusercontent.com/**');hold=[];g.route('**/lh3.googleusercontent.com/**',lambda r:hold.append(r));g.click('.pw-bar [data-b=ok]');g.wait_for_timeout(300);assert '準備中 1／3' in g.inner_text('#dl_t');shot('11_download');g.click('#dl_no');[r.abort() for r in hold];g.wait_for_timeout(200);assert g.locator('#sheet').is_hidden();assert g.locator('.pw-bar').is_hidden()
     g.click('#ph_more');g.wait_for_timeout(300);shot('12_more');g.click('[data-who="iPhone"]');g.wait_for_timeout(400);g.unroute('**/lh3.googleusercontent.com/**');assert g.locator('.pw-t').count()==sum(x['src']=='iPhone' for x in IT)
     # 分享網址：沒有選取、下載、修圖前
-    M=dict(MAN,canDownload=False,exp=1900000000000,items=[{k:v for k,v in x.items() if k!='bfid'} for x in IT]);g.route('**/lh3.googleusercontent.com/**',lambda r:r.fulfill(body=PIC[0],content_type='image/svg+xml'))
+    M=dict(MAN,canDownload=False,exp=1900000000000,items=[{k:v for k,v in x.items() if k!='bfid'} for x in IT]);g.route('**/lh3.googleusercontent.com/**',lambda r:r.fulfill(body=PIC[0],content_type='image/webp'))
     g.evaluate("M=>{window.fetch=async()=>({json:async()=>({ok:true,data:M})});TH.go('#/s/x')}",M);g.wait_for_timeout(700);assert g.locator('#ph_sel').count()==0;g.click('.pw-t[data-i="0"]');g.wait_for_timeout(400);assert g.locator('.av-dl,.av-ba button').count()==0;assert '還沒上傳' not in g.inner_text('#album-viewer');g.click('.av-x')
     # 照片很多：後端分幾次數，畫面有進度；連不上時講人話、可以重試
     b.close();b,g=start(p);shot=lambda n:g.screenshot(path=O+n+'.png')

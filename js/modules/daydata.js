@@ -134,7 +134,7 @@
       if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span></div>';
       else if (r.unknown && o.d.stage !== 'review') h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
-      const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), img = k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', big = !!(img && x.must), n = route.rows.indexOf(r) + 1;
+      const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), own = art && window.TH_ART.BY[art], img = own && own.day ? window.TH_ART.url(art) : k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', big = !!(img && x.must), n = route.rows.indexOf(r) + 1;
       h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic"><img src="' + img + '" alt=""><span class="vt must">必去</span></div>' : '') +
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
         '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + TH.look.todo(x, true) + TH.look.more(x) + more(r) + '</div>' : '') + '</div></div>';
@@ -175,5 +175,5 @@
     if (op && op.gone) return 'Google 顯示' + op.gone; if (op) return op.closed.length ? '這天公休' : '這天 ' + op.from + '–' + op.to + (op.gap ? '（中間有休息）' : ''); if (!c || c.date !== date) return '這天的營業時間還沒查'; const n = Math.floor((TH.now() - c.at) / 864e5);
     return (c.bad && c.bad !== '沒有資料' ? '查過：這天' + c.bad : c.bad ? 'Google 沒有營業時間資料' : '查過，這天有開') + '（' + (n ? n + ' 天前' : '今天') + (n >= 7 ? '，該重查了' : '') + '）'; };
 
-  DD.scene = (d, city) => { const s = [city, d.city, d.name].join(' '); return 'img/scenes/' + (/京都/.test(city || '') ? 'kyoto' : /大阪/.test(city || '') ? 'osaka' : /大阪/.test(s) ? 'osaka' : /京都/.test(s) ? 'kyoto' : /北海道|札幌|小樽|函館|旭川|富良野|青森|長野/.test(s) ? 'snow' : /奈良|金澤|鎌倉/.test(s) ? 'temple' : 'fuji') + '.svg'; };
+  DD.scene = (d, city) => { const s = [city, d.city, d.name].join(' '); return 'img/scenes/' + (/京都/.test(city || '') ? 'kyoto' : /大阪/.test(city || '') ? 'osaka' : /大阪/.test(s) ? 'osaka' : /京都/.test(s) ? 'kyoto' : /北海道|札幌|小樽|函館|旭川|富良野|青森|長野/.test(s) ? 'snow' : /奈良|金澤|鎌倉/.test(s) ? 'temple' : 'fuji') + '.webp'; };
 })();
