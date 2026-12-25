@@ -505,7 +505,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     rows = []
     batch = todo[: cfg["max_per_run"]]
     end = time.time() + cfg["max_minutes"] * 60
-    if os.environ.get("SORTER_STOP"):                   # 白天跑的：留半小時做展示版，不拖過 18:00
+    if os.environ.get("SORTER_STOP"):                   # 白天跑的：留半小時做展示版，不拖過 收工時間
         end = min(end, float(os.environ["SORTER_STOP"]) - 1800)
     for i, (p, r, size, old) in enumerate(batch):
         if time.time() > end:                           # 新旅程一次進來很多張：做到時間到，其餘下次接著修

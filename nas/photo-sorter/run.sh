@@ -7,8 +7,8 @@ export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
 mkdir -p logs state
 # 白天 07:00 跑（12/24 使用者改；原本 03:00，硬碟聲影響睡眠）。盤中的股票程式也在這台，CPU 不夠時讓它們先用
-# 白天開始的，18:00 後不再開始新的影片（要回家備份、晚上要安靜）；晚上手動跑的不限
-H=$(date +%-H); [ -n "$SORTER_STOP" ] || { [ "$H" -ge 6 ] && [ "$H" -lt 18 ] && export SORTER_STOP=$(date -d 18:00 +%s); }
+# 23:00 後不再開始新的影片、小圖和修圖（使用者 2026-12-25 改，原本 18:00）；23:00 後手動跑的不限
+H=$(date +%-H); [ -n "$SORTER_STOP" ] || { [ "$H" -ge 6 ] && [ "$H" -lt 23 ] && export SORTER_STOP=$(date -d 23:00 +%s); }
 docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_STOP "$@"; else command docker "$@"; fi; }
 # 上一次還沒跑完就不要再開一次（不更新、不動檔案）
 if [[ " $* " == *" --execute "* ]] && [ -n "$(docker ps -q -f name=photo-sorter- -f name=phone-import)" ]; then
@@ -146,7 +146,7 @@ if [ -n "$EXEC" ] && [ -f state/nas_images ]; then { date '+%F %T'; bash ./photo
 if [ -n "$EXEC" ] && [ -f maps.sh ]; then ( bash ./maps.sh check > logs/離線地圖.txt 2>&1 & ); fi
 small
 publish
-# 照片先上傳，影片再慢慢轉（做到 18:00，沒做完隔天接著做）
+# 照片先上傳，影片再慢慢轉（做到 23:00，沒做完隔天接著做）
 if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
   # 人物：認出每張有誰（每晚最多 90 分鐘，只看展示版）
   docker run --rm --name photo-sorter-people --memory 1536m -e TZ=Asia/Taipei \
