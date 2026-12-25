@@ -33,3 +33,6 @@ with sync_playwright() as p:
     # 刪除：圖磚清掉
     g.evaluate("async T=>TH.tmap.sheet(await TH.dd.load(T))",T);g.wait_for_timeout(700);g.locator('[data-rm]').first.click();g.wait_for_timeout(900);assert g.evaluate("async()=>(await TH.tmap.areas()).length")==0
     assert not errs,errs;print('地圖通過')
+# 裝置不能畫地圖（沒有 WebGL）：要說人話，不能冒出英文錯誤
+with sync_playwright() as p:
+    b=p.chromium.launch(args=['--disable-gpu','--disable-3d-apis','--disable-software-rasterizer']);g=b.new_page();g.goto('http://127.0.0.1:8765/');g.wait_for_timeout(500);g.evaluate("()=>TH.tmap.open({groups:[{day:1,name:'Day 1',color:'#000',pts:[{id:'',n:1,name:'甲',sub:'',lat:43,lng:141,x:{}},{id:'',n:2,name:'乙',sub:'',lat:43.01,lng:141.01,x:{}}]}],day:1})");g.wait_for_timeout(1500);t=g.inner_text('body');assert '這台裝置畫不出地圖' in t and 'requestedAttributes' not in t,t[:500];print('沒有 WebGL 有說明')

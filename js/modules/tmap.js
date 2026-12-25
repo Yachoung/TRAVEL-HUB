@@ -121,7 +121,7 @@
     try {
       const first = K.groups(pts(), 150).sort((a, b) => b.length - a.length)[0], map = await make($('.mp'), first, { pad: 60, fail: () => TH.toast('地圖載入失敗，請確認網路', 3500) }); if (full !== me) return map.remove(); me.map = map; M._last = map;
       if (map._mode === 'off') $('.dch').insertAdjacentHTML('beforeend', '<span class="offt">離線地圖</span>'); map.on('click', () => card(null)); map.on('load', () => paint(true));
-    } catch (e) { $('.mp').innerHTML = '<div class="empty"><p>' + esc(e.message) + '</p></div>'; }
+    } catch (e) { console.error(e); $('.mp').innerHTML = '<div class="empty mperr"><p>' + esc(/webgl/i.test(e.message) ? '這台裝置畫不出地圖。重開 App 再試；還是不行，回行程頁按「用 Google 地圖看交通路線」。' : e.message) + '</p></div>'; }
   };
   M.trip = (o, day) => M.open({ groups: M.groupsOf(o), day, trip: o });
 
