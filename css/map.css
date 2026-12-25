@@ -11,3 +11,8 @@
 .fpr .yr{flex:none;max-width:38%;text-align:right}.fcard{border:0;padding:14px 16px 16px;width:100%;text-align:left;color:var(--ink);cursor:pointer}.fcard .btw{margin-top:10px}.fcard b{display:block;font-size:18px}.fcard small{font-size:14px;color:var(--sub)}
 .ftrip{overflow:hidden}.ftrip img{display:block;width:100%;height:150px;object-fit:cover}.ftrip .pad{padding:14px 16px}.ftrip b{display:block;font-size:17px}.ftrip small{color:var(--sub);font-size:14px}
 .fpr .cap{overflow-wrap:anywhere}.chips.fregs{flex-wrap:wrap;margin:6px 0 12px;max-height:38vh;overflow:auto}.sheet-card .fpr small.cap{display:block}
+/* 每天自動收集 */
+.gat{gap:16px}.gcard .grow b{display:block;font-size:17px}.gcard small,.gst small,.gi small,.gh small{display:block;font-size:14px;color:var(--sub);line-height:1.55;font-weight:400}.gat .hot,.gcard .hot{color:#9a3412}.gat .good{color:#2f6b45}
+.gst b{font-size:17px}.gst .vbtn{width:auto;flex:none;min-height:44px}.gst .cap{margin-top:8px}.glist{display:flex;flex-direction:column;gap:12px}.gi b,.gh b{font-size:18px;line-height:1.4;overflow-wrap:anywhere}.gi details{margin-top:6px;font-size:14px}.gi summary{min-height:32px;cursor:pointer}
+.gh{overflow:hidden}.gh>img{display:block;width:100%;height:150px;object-fit:cover}.gh .btw{align-items:flex-start}.gp2{flex:none;font-size:18px;font-weight:700;text-align:right}.gat .vseg small:empty{display:none}
+.vcard.gcard{background:#fff;padding:16px 18px}.gh .pad{padding:14px 18px 18px}.gat label.f{margin:0}#gp{display:flex;flex-direction:column;gap:12px}#gp .cap{margin:2px 0 -6px}#gp .vbtn.main{margin-top:8px}.gh .tb{margin-top:12px}.gi .tb{margin-top:12px}

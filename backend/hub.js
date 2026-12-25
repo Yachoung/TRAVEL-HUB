@@ -7,7 +7,7 @@ var HUB_EXPORT = (function () {
   'use strict';
   var RANK = { viewer: 1, editor: 2, owner: 3 };
   var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event',
-    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict'];
+    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather'];
   var SENSITIVE = ['confirmCode', 'privateNote', 'files']; // 只能看的人收不到這些欄位
   var MAX_JSON = 45000; // 試算表一格最多 5 萬字
   var RADAR_SHEET = '1Yoe2-8CTtU0AMxvrW73zQKfGJktvl8UiL8H8nF-kqAE';   // 機票雷達（價格紀錄、追蹤城市）
@@ -47,7 +47,7 @@ var HUB_EXPORT = (function () {
     throw new Error('權杖無效或已作廢');
   }
   function need_(who, role) { if (RANK[who.role] < RANK[role]) throw new Error('權限不足'); }
-  var SHARED = ['place', 'souvenir', 'source', 'person'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
+  var SHARED = ['place', 'souvenir', 'source', 'person', 'gather'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
   function inScope_(who, doc) { return !who.trip || doc.trip === who.trip || doc.id === who.trip || (!doc.trip && SHARED.indexOf(doc.kind) >= 0); }
 
   /* ---------- 檔案：把截圖（data URL）存到 Drive，換成 drive:<編號> ---------- */
@@ -736,9 +736,128 @@ var HUB_EXPORT = (function () {
     var salt = PropertiesService.getScriptProperties().getProperty('HUB_FOLDER') || 'travel-hub';
     return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pin, Utilities.Charset.UTF_8));
   }
+
+  /* ---------- 每天自動收集：選定地區後，每天找幾家餐廳、購物、景點，飯店記價格 ----------
+   * Google 的店名、評分不能長期存 → 工作表只留地點編號、排序分數和日期，要看的時候才即時查。
+   * 飯店價格來自 SerpApi，存名稱和每次查到的價格，看得出有沒有變便宜。 */
+  var GA_COLS = 10;   // target, kind, key, word, area, score, first, last, hide, json
+  var GA_WORDS = {
+    jp: { eat: ['名物 鄉土料理', '拉麵 烏龍麵', '咖啡 甜點', '壽司 海鮮', '居酒屋', '早餐', '燒肉', '老店 洋食'], shop: ['商店街', '名產 お土産', '百貨公司', '市場', '藥妝', '在地品牌 雜貨'], sight: ['必去景點', '神社 寺廟', '庭園 公園', '美術館 博物館', '展望台 夜景', '溫泉', '老街'] },
+    all: { eat: ['當地特色餐廳', '人氣餐廳', '咖啡 甜點', '小吃', '海鮮', '早餐', '老店'], shop: ['購物街', '伴手禮', '百貨公司', '市場', '超市', '在地品牌 設計小物'], sight: ['必去景點', '歷史建築', '公園 花園', '美術館 博物館', '觀景台 夜景', '老城區'] }
+  };
+  function today_() { return Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd'); }
+  function days_(a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); }
+  function gaSheet_() {
+    var sh = sheet_('gather');
+    if (!sh) { sh = ss_().insertSheet('gather'); sh.appendRow(['target', 'kind', 'key', 'word', 'area', 'score', 'first', 'last', 'hide', 'json']); }
+    return sh;
+  }
+  function gaRows_(sh) { var n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, GA_COLS).getValues(); }
+  function gaDate_(v) { return v instanceof Date ? Utilities.formatDate(v, 'Asia/Taipei', 'yyyy-MM-dd') : String(v || '').slice(0, 10); }
+  function gaDoc_(who, id) {
+    var t = readDocs_(), i = t.index[id]; if (i === undefined) throw new Error('找不到這個收集地區');
+    var d = JSON.parse(t.rows[i][3]); if (d.kind !== 'gather' || d.deleted || !inScope_(who, d)) throw new Error('找不到這個收集地區'); return d;
+  }
+  /** 出發當天起、或關掉就不再收集 */
+  function gaActive_(d) { return !d.deleted && d.data.on !== false && (!d.data.start || d.data.start > today_()) && (!d.data.until || d.data.until >= today_()); }
+  function gaPut_(sh, rows, target, kind, key, word, area, score, json) {
+    var t = today_();
+    for (var i = 0; i < rows.length; i++) if (rows[i][0] === target && rows[i][1] === kind && rows[i][2] === key) {
+      rows[i][5] = score; rows[i][7] = t; if (json) rows[i][9] = json; sh.getRange(i + 2, 1, 1, GA_COLS).setValues([rows[i]]); return 0;
+    }
+    var r = [target, kind, key, word, area, score, t, t, '', json || '']; sh.appendRow(r); rows.push(r); return 1;
+  }
+  /** 一個地區收集一輪：餐廳、購物、景點各查一次（字詞和城市每天輪流），飯店看日期決定要不要查 */
+  function gaRound_(doc) {
+    var d = doc.data, p = PropertiesService.getScriptProperties(), nk = 'ga_n_' + doc.id, n = Number(p.getProperty(nk) || 0), sh = gaSheet_(), rows = gaRows_(sh), out = { added: {}, errors: [] };
+    var areas = (d.areas || []).filter(Boolean); if (!areas.length) areas = [d.name];
+    var W = GA_WORDS[/日本/.test(d.country || '') ? 'jp' : 'all'], u = usage_()['g.local'], area = areas[n % areas.length], turn = Math.floor(n / areas.length);
+    ['eat', 'shop', 'sight'].forEach(function (k) {
+      var w = W[k][turn % W[k].length];
+      try {
+        if (u.used + 3 > 600) throw new Error('這個月 Google 免費次數快用完，先停到下個月');   // 留 200 次給排行程用
+        use_('g.local');
+        var j = gplaces_('places:searchText', { textQuery: [d.country, area, w].filter(Boolean).join(' '), languageCode: 'zh-TW', maxResultCount: 20 }, 'places.id,places.rating,places.userRatingCount,places.businessStatus,places.primaryType');
+        var l = (j.places || []).filter(function (x) { return !/^CLOSED/.test(x.businessStatus || '') && (x.rating || 0) >= 3.8 && (x.userRatingCount || 0) >= 50 && !/lodging|hotel|parking|travel_agency/.test(x.primaryType || ''); })
+          .map(function (x) { return { id: x.id, s: Math.round(x.rating * Math.log(1 + x.userRatingCount) * 10) / 10 }; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 12);
+        out.added[k] = l.reduce(function (c, x) { return c + gaPut_(sh, rows, doc.id, k, x.id, w, area, x.s); }, 0);
+      } catch (e) { out.errors.push(String(e.message || e)); }
+    });
+    var left = d.start ? days_(today_(), d.start) : -1, hk = 'ga_h_' + doc.id, last = p.getProperty(hk) || '';
+    if (d.start && d.end && left > 0 && left <= 330 && d.lat != null && (!last || days_(last, today_()) >= (left <= 60 ? 1 : 3))) {
+      try {
+        var bs = (d.bases || []).filter(function (b) { return b.lat != null && b.ci && b.co; }), b = bs.length ? bs[n % bs.length] : { lat: d.lat, lng: d.lng, ci: d.start, co: d.end, city: areas[0] };
+        var r = API['hotels.search']({ lat: b.lat, lng: b.lng, city: b.city || area, ci: b.ci, co: b.co, adults: d.adults || 2 }, { role: 'owner' });
+        out.added.hotel = r.hotels.filter(function (h) { return h.name && h.price && (h.rating || 0) >= 3.8 && (h.km == null || h.km < 8); }).slice(0, 12).reduce(function (c, h) {
+          var old = rows.filter(function (x) { return x[0] === doc.id && x[1] === 'hotel' && x[2] === h.name; })[0], hist = old ? (JSON.parse(old[9] || '{}').hist || []) : [];
+          hist = hist.filter(function (x) { return x[0] !== today_(); }).concat([[today_(), h.price]]).slice(-40);
+          return c + gaPut_(sh, rows, doc.id, 'hotel', h.name, '', b.city || area, Math.round((h.rating || 0) * Math.log(1 + (h.reviews || 0)) * 10) / 10,
+            JSON.stringify({ name: h.name, price: h.price, rating: h.rating, reviews: h.reviews, cls: h.cls, station: h.station, img: h.img, link: h.link, lat: h.lat, lng: h.lng, ci: b.ci, co: b.co, hist: hist }));
+        }, 0);
+        p.setProperty(hk, today_());
+      } catch (e) { out.errors.push('飯店：' + String(e.message || e)); }
+    }
+    p.setProperty(nk, String(n + 1)); p.setProperty('ga_d_' + doc.id, today_()); p.setProperty('ga_r_' + doc.id, JSON.stringify({ at: today_(), added: out.added, errors: out.errors.slice(0, 3) }));
+    return out;
+  }
+  /** 每天凌晨 4 點後，每 10 分鐘做一個地區，全部做完就等明天 */
+  function gaDaily_() {
+    var p = PropertiesService.getScriptProperties(), t = today_(); if (p.getProperty('ga_all') === t || Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) < 4) return { idle: true };
+    var list = readDocs_().rows.filter(function (r) { return r[1] === 'gather' && !r[5]; }).map(function (r) { return JSON.parse(r[3]); }).filter(gaActive_).slice(0, 3);   // 最多 3 個地區，免費次數才夠
+    var next = list.filter(function (d) { return p.getProperty('ga_d_' + d.id) !== t; })[0];
+    if (!next) { p.setProperty('ga_all', t); return { done: list.length }; }
+    return { target: next.id, r: gaRound_(next) };
+  }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 45 }; },
+    'ping': function () { return { pong: true, version: 46 }; },
+    /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
+    'tick': function (a, who) {
+      need_(who, 'owner');
+      var sh = sheet_('commands'), rows = sh.getDataRange().getValues(), me = -1, other = [];
+      for (var i = 1; i < rows.length; i++) if (rows[i][0] === 'tick') { if (!rows[i][2] && me < 0) me = i; else other.push(i); }
+      other.forEach(function (k) { sh.getRange(k + 1, 3, 1, 3).setValues([['', '', '']]); });
+      return gaDaily_();
+    },
+    /** 馬上收集一輪（剛選好地區時）。每個地區一天最多 3 次 */
+    'gather.run': function (a, who) {
+      need_(who, 'editor');
+      var d = gaDoc_(who, a.id), p = PropertiesService.getScriptProperties(), k = 'ga_m_' + d.id, c = String(p.getProperty(k) || '').split('|'), n = c[0] === today_() ? Number(c[1]) : 0;
+      if (!gaActive_(d)) throw new Error('這個地區已經停止收集'); if (n >= 3) throw new Error('今天已經手動找過 3 次，明天會自動再找');
+      p.setProperty(k, today_() + '|' + (n + 1)); return gaRound_(d);
+    },
+    /** 各地區目前的數量、今天新增、上次結果 */
+    'gather.status': function (a, who) {
+      need_(who, 'viewer');
+      var t = readDocs_(), rows = gaRows_(gaSheet_()), p = PropertiesService.getScriptProperties(), out = {};
+      t.rows.forEach(function (r) { if (r[1] !== 'gather' || r[5]) return; var d = JSON.parse(r[3]); if (inScope_(who, d)) out[d.id] = { n: { eat: 0, shop: 0, sight: 0, hotel: 0 }, fresh: 0, active: gaActive_(d), last: JSON.parse(p.getProperty('ga_r_' + d.id) || 'null') }; });
+      rows.forEach(function (r) { var o = out[r[0]]; if (!o || r[8]) return; o.n[r[1]]++; if (gaDate_(r[6]) === today_()) o.fresh++; });
+      return { targets: out, usage: usage_()['g.local'], today: today_() };
+    },
+    /** 看收集到的：依評分排序，一次 8 個。店家資料當場向 Google 查，不存 */
+    'gather.view': function (a, who) {
+      need_(who, 'viewer');
+      var d = gaDoc_(who, a.id), kind = String(a.kind || 'eat'), from = Math.max(0, Number(a.from) || 0), rows = gaRows_(gaSheet_()).filter(function (r) { return r[0] === d.id && r[1] === kind && !r[8]; });
+      if (a.area) rows = rows.filter(function (r) { return r[4] === a.area; });
+      rows.sort(kind === 'hotel' && a.sort !== 'score' ? function (x, y) { return JSON.parse(x[9]).price - JSON.parse(y[9]).price; } : function (x, y) { return y[5] - x[5]; });
+      var page = rows.slice(from, from + 8), out = { total: rows.length, next: from + 8 < rows.length ? from + 8 : null, items: [] }, cache = CacheService.getScriptCache(), need = [];
+      if (kind === 'hotel') { out.items = page.map(function (r) { var h = JSON.parse(r[9]); h.key = r[2]; h.area = r[4]; h.last = gaDate_(r[7]); return h; }); return out; }
+      var got = {}; page.forEach(function (r) { var c = cache.get('gb_' + r[2]); if (c) got[r[2]] = JSON.parse(c); else need.push(r[2]); });
+      if (need.length) {
+        use_('g.details', need.length);
+        var res = UrlFetchApp.fetchAll(need.map(function (id) { return { url: 'https://places.googleapis.com/v1/places/' + encodeURIComponent(id) + '?languageCode=zh-TW', method: 'get', muteHttpExceptions: true,
+          headers: { 'X-Goog-Api-Key': key_('GOOGLE_MAPS_KEY'), 'X-Goog-FieldMask': 'id,displayName,rating,userRatingCount,primaryTypeDisplayName,businessStatus,regularOpeningHours,googleMapsUri,location,priceLevel,formattedAddress' } }; }));
+        res.forEach(function (x, i) { if (x.getResponseCode() !== 200) return; var j = JSON.parse(x.getContentText()), q = slimPlace_(j); q.addr = j.formattedAddress || ''; got[need[i]] = q; try { cache.put('gb_' + need[i], JSON.stringify(q), 21600); } catch (e) {} });
+      }
+      page.forEach(function (r) { var q = got[r[2]]; if (q && !/^CLOSED_PERM/.test(q.status)) out.items.push(Object.assign({}, q, { key: r[2], word: r[3], area: r[4], fresh: gaDate_(r[6]) === today_() })); });
+      return out;
+    },
+    'gather.hide': function (a, who) {
+      need_(who, 'editor');
+      var d = gaDoc_(who, a.id), sh = gaSheet_(), rows = gaRows_(sh), n = 0;
+      rows.forEach(function (r, i) { if (r[0] === d.id && r[2] === a.key) { r[8] = a.off ? '' : 1; sh.getRange(i + 2, 1, 1, GA_COLS).setValues([r]); n++; } });
+      return { n: n };
+    },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');

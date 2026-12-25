@@ -31,7 +31,7 @@ for f in load('50m_admin_0_countries'):
     g = shape(f['geometry']).buffer(0).intersection(clip)
     west = g.intersection(box(-180, -90, -170, 90)); g = unary_union([g.difference(box(-180, -90, -170, 90)), af.translate(west, 360)]) if not west.is_empty else g   # 俄羅斯東端接到右邊
     if g.is_empty: continue
-    big = max(p2.area for p2 in polys(g)); w.append([c, ZH.get(c) or p['NAME_ZHT'] or p['NAME'], path(g, fx, fy, .28, max(.6, big * .004))])
+    big = max(p2.area for p2 in polys(g)); w.append([c, ZH.get(c) or p['NAME_ZHT'] or p['NAME'], path(g, fx, fy, .28, max(.6, big * .004)), {'Asia': 1, 'Europe': 2, 'North America': 3, 'South America': 3, 'Oceania': 4, 'Africa': 5}.get(p['CONTINENT'], 0)])
 W = {'w': 1000, 'h': round(fy(-56)), 'p': [-170, 79, round(s, 5), 1], 'r': w}
 adm = load('10m_admin_1_states_provinces')
 def region(admin, main, height, insets, tol, extra=[]):

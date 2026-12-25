@@ -145,14 +145,14 @@
       if (!q) return true;
       return [d.name, d.country, d.city, d.area, d.type, d.note, (d.tags || []).join(' ')].join(' ').toLowerCase().includes(q);
     });
-    view.innerHTML = segHTML() +
+    view.innerHTML = segHTML() + (all.length || (await TH.settings.get('backendUrl')) ? '<button class="vcard pad lnb gcard" id="gat" style="margin-bottom:12px">' + TH.icon('sparkles', 22) + '<span class="grow"><b>每天自動收集</b><small>選地區，每天找餐廳、購物、景點，記錄飯店價格</small></span>' + TH.icon('chevron-right', 20) + '</button>' : '') +
       '<div class="searchbar"><input type="text" id="q" placeholder="搜尋名稱、地區、標籤" value="' + esc(filter.q) + '"></div>' +
       (areas.length ? '<div class="chips"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' +
         areas.map((a) => '<button data-a="' + esc(a) + '" class="' + (filter.area === a ? 'cur' : '') + '">' + esc(a) + '</button>').join('') + '</div>' : '') +
       (shown.length ? '<div class="v2 plist">' + shown.map(card).join('') + '</div>' :
         '<div class="empty"><div class="big">📌</div><p>口袋名單是空的</p><p class="muted">在 IG、脆、FB 看到想去的店或景點，按「＋ 收藏」把網址和截圖存進來。</p></div>') +
       '<button class="btn fab" id="add">＋ 收藏</button>';
-    dwellSweep(view);
+    dwellSweep(view); const gb = TH.$('#gat', view); if (gb) gb.onclick = () => TH.go('#/gather');
     const qi = TH.$('#q', view);
     qi.oninput = () => { filter.q = qi.value; clearTimeout(qi._t); qi._t = setTimeout(() => list(view).then(() => { const n = TH.$('#q', view); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }), 250); };
     view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { filter.area = b.dataset.a; list(view); }));

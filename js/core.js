@@ -30,7 +30,7 @@
   }
   TH.PREFIX = { trip: 'trp', member: 'mem', place: 'plc', source: 'src', souvenir: 'svn', stop: 'stp',
     booking: 'bkg', watch: 'wch', expense: 'exp', photo: 'pho', event: 'evt', person: 'per',
-    track: 'trk', meet: 'met', leg: 'leg', todo: 'tdo', fest: 'fst', vote: 'vot', change: 'chg', check: 'chk', visit: 'vst', rating: 'rat', phrase: 'phr', pack: 'pck', art: 'art', report: 'rpt', conflict: 'cfl' };
+    track: 'trk', meet: 'met', leg: 'leg', todo: 'tdo', fest: 'fst', vote: 'vot', change: 'chg', check: 'chk', visit: 'vst', rating: 'rat', phrase: 'phr', pack: 'pck', art: 'art', report: 'rpt', conflict: 'cfl', gather: 'gat' };
   TH.newId = (kind) => (TH.PREFIX[kind] || kind.slice(0, 3)) + '_' + ulid();
 
   /* ---------- 手機本機資料庫（IndexedDB） ---------- */

@@ -112,7 +112,7 @@
     }).join('') + '</div></section>';
     view.innerHTML = '<div class="v2 trip"><div class="hero"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><div class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span><button class="hp" id="edit">' + icon('pencil', 16) + '修改</button></div><div class="hb"><div class="l">' + esc([d.country, d.city].filter(Boolean).join('，')) + '<h1 class="serif">' + esc(TH.look.name(d.name)[0]) + '</h1>' + (TH.look.name(d.name)[1] ? esc(TH.look.name(d.name)[1]) + '，' : '') + esc(d.start ? d.start.replace(/-/g, '/') + (d.end ? ' – ' + d.end.slice(5).replace('-', '/') : '') : '日期未定') + (countdown(d) ? '，' + esc(countdown(d)) : '') + '</div></div></div>' +
       (todo.length && d.stage !== 'review' ? '<button class="note amber" data-go="#/before/' + id + '/book">' + icon('ticket', 22) + '<span><b>' + todo.length + ' 個要先訂</b><br>' + esc(todo.map((x) => x.data.name).join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : '') +
-      '<div class="tl2">' + tools(t) + '</div>' + days +
+      '<div class="tl2">' + tools(t) + '</div>' + (await TH.gather.card(t)) + days +
       (d.appUrl ? '<a class="vcard pad lnb" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">' + icon('external-link', 20) + '打開這趟的旅行 App' + icon('chevron-right', 20) + '</a>' : '') +
       (/^https:\/\//.test(d.docUrl || '') ? '<a class="vcard pad lnb" href="' + esc(d.docUrl) + '" target="_blank" rel="noopener">' + icon('file-text', 20) + '<span class="grow">原始行程檔<br><small class="muted">' + esc(d.docName || '') + '</small></span>' + icon('chevron-right', 20) + '</a>' : '') +
       '<section><h2 class="sec">成員</h2><div class="vcard pad">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
@@ -123,7 +123,7 @@
       '<div style="margin-top:10px"><button class="btn sec small" id="addM">＋ 加成員</button></div></div></section>' +
       '<button class="vbtn ghost bad" id="del">刪除這趟旅程</button></div>';
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => TH.go(b.dataset.go)));
-    TH.$('#edit', view).onclick = () => editTrip(t);
+    TH.$('#edit', view).onclick = () => editTrip(t); TH.gather.bind(view, t);
     TH.$('#addM', view).onclick = () => TH.people.pickForTrip(t, members, () => editMember(id, null, true));
     const jm = TH.$('#joinMe', view); if (jm) jm.onclick = () => TH.people.joinTrip(t);
     view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => editMember(id, await TH.docs.get(b.dataset.m))));
