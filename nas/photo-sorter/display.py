@@ -391,7 +391,7 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
         spots = []
     return {"trip": trip.id, "name": trip.name, "folder": trip.folder, "start": trip.start.isoformat(),
             "end": trip.end.isoformat(), "photos": n_photo, "videos": sum(1 for e in photos if e["kind"] == "video"),
-            "covers": covers, "place": "・".join(spots), "made": made, "befores": befores, "skipped": skipped, "removed": removed, "errors": errors}
+            "checked": sum(1 for e in photos if e.get("chk")), "covers": covers, "place": "・".join(spots), "made": made, "befores": befores, "skipped": skipped, "removed": removed, "errors": errors}
 
 
 def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]:
@@ -412,6 +412,13 @@ def run_display(cfg_all: dict, base: Path, ps, execute: bool, log) -> list[dict]
                  trip.name, r["photos"], r["made"], r["skipped"], r["removed"], r["errors"], r["videos"])
         results.append(r)
     if execute:
+        # 第一批（國外）照片都檢查過修圖了 → 第二批（國內）明天開始。少數修不了、用原檔的不算，所以是 98%
+        first = {t.id for t in trips if t.wave == 1 and not t.hold}
+        n, ok = sum(r["photos"] for r in results if r["trip"] in first), sum(r["checked"] for r in results if r["trip"] in first)
+        flag = Path(cfg_all.get("state_dir", base / "state")) / ps.WAVE2
+        if n and ok >= n * .98 and not flag.exists():
+            flag.write_text(f"{dt.datetime.now():%F %T} 國外 {ok}/{n} 張整理好，開始整理國內\n", encoding="utf-8")
+            log.info("國外都整理好了，下次開始整理國內的旅程")
         index = {"version": 1, "generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
                  "trips": [{k: r[k] for k in ("trip", "name", "folder", "start", "end", "photos", "videos", "covers", "place")} for r in results if r["photos"] or r["videos"]]}
         (display_root / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")

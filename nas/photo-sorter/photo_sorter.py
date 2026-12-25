@@ -118,6 +118,7 @@ class Trip:
     exclude: set = field(default_factory=set)         # 不要放進 App 的原名，例：IMG_1234（不刪檔案）
     hold: bool = False                                # True＝只能試跑，--execute 會跳過這趟（等使用者看過報告）
 
+    wave: int = 1                                     # 2＝第二批：第一批都整理好才開始
     near_home: bool = False                           # True＝在住家縣市玩的（婚紗、市區半日遊）：在家附近拍的也收
     away: bool = False                                # True＝「其他小旅行」：只收手機備份裡有位置、不在住家縣市、當天至少 5 個的
 
@@ -130,6 +131,9 @@ class Trip:
         return f"Day{n} {d:%m-%d}"
 
 
+WAVE2 = "wave2_start.txt"
+
+
 def load_trips(path: Path):
     data = json.loads(path.read_text(encoding="utf-8"))
     cams = []
@@ -139,12 +143,13 @@ def load_trips(path: Path):
                            clock_tz=c.get("clock_tz", ""), shift_minutes=int(c.get("shift_minutes", 0)),
                            check_clock=bool(c.get("check_clock", False)), note=c.get("note", "")))
     trips = []
+    second = (path.parent / "state" / WAVE2).exists()      # 國外都整理好了（display.py 寫的），第二批才開始
     for t in data.get("trips", []):
         trip = Trip(id=t["id"], name=t.get("name", t["id"]), folder=t["folder"],
                     start=dt.date.fromisoformat(t["start"]), end=dt.date.fromisoformat(t["end"]),
                     tz=ZoneInfo(t.get("timezone", "Asia/Taipei")),
                     file_time_rules=t.get("file_time_rules", []), sources=list(t.get("sources", [])), default_source=t.get("default_source", ""),
-                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)), portrait=bool(t.get("portrait", False)),
+                    camera_clock=dict(t.get("camera_clock", {})), hold=bool(t.get("hold", False)) or (t.get("wave") == 2 and not second), wave=int(t.get("wave", 1)), portrait=bool(t.get("portrait", False)),
                     phone=bool(t.get("phone", False)), near_home=bool(t.get("near_home", False)), away=bool(t.get("away", False)), exclude=set(t.get("exclude", [])))
         for d in t.get("days", []):
             trip.days[dt.date.fromisoformat(d["date"])] = d["folder"]

@@ -72,10 +72,13 @@ def local_day(plc):
     return plc.local.date()
 
 
-def month_dirs(me: Path, trips) -> list:
+def month_dirs(me: Path, trips, photo: Path) -> list:
     """家人的備份只開旅程那幾個月的資料夾（Synology Photos 照 年/月 放）。看不出年月的資料夾不讀。"""
     want = set()
     for t in trips:
+        if t.away:                                                      # 其他小旅行：只看我自己也有出去玩的那幾天
+            want |= {(f"{t.start.year}", d.name[:2]) for d in (photo / t.folder).glob("[01][0-9]-[0-3][0-9]") if d.is_dir()}
+            continue
         d = t.start - dt.timedelta(1)
         while d <= t.end + dt.timedelta(1):
             want.add((f"{d.year}", f"{d.month:02d}"))
@@ -87,8 +90,8 @@ def month_dirs(me: Path, trips) -> list:
 
 
 def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache: Path, say, min_age=600, family: str = "", clock=None):
-    trips = [t for t in trips if t.phone and not t.hold and not (family and t.away)]   # 其他小旅行沒有名單，家人的不收
-    items, _ = ts.scan(month_dirs(me, trips) if family else [me], cache, say)
+    trips = [t for t in trips if t.phone and not t.hold]
+    items, _ = ts.scan(month_dirs(me, trips, photo) if family else [me], cache, say)
     out, rows, stat = [], [], {t.id: Counter() for t in trips}
     have = {t.id: existing(t, photo, cams) for t in trips}
     when = {t.id: defaultdict(list) for t in trips}                     # 家人：同一秒拍的再比畫面（互傳的、相機傳到手機的，檔名會不一樣）
@@ -136,6 +139,9 @@ def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache
                 continue
         elif t.away:
             c["沒有位置"] += 1
+            continue
+        if family and t.away and not (photo / t.folder / plc.day_folder).is_dir():
+            c["那天我沒有出去玩"] += 1
             continue
         by, exact = have[t.id]
         local = plc.local.replace(microsecond=0)
