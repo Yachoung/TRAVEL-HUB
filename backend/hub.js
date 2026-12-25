@@ -825,7 +825,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 48 }; },
+    'ping': function () { return { pong: true, version: 49 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1548,6 +1548,22 @@ var HUB_EXPORT = (function () {
       sheet_('tokens').appendRow([tok, a.member || '', role, a.trip || '', '', String(a.name || '').slice(0, 40), code, exp, 0]);
       return { code: code, exp: exp, role: role };
     },
+    /** 已經加入的人，自己加另一台手機、平板、電腦：同一個人、同樣權限、同樣範圍。1 天內有效、最多用 2 次（Safari 和主畫面 App 各一次） */
+    'invite.self': function (a, who) {
+      var own = who.role === 'owner', member = own ? String(a.member || '') : who.member;
+      if (!member) throw new Error('這台裝置沒有連到你的名字，請跟邀請你的人拿新的邀請碼');
+      var cache = CacheService.getScriptCache(), ck = 'self_' + member, k = Number(cache.get(ck) || 0);
+      if (k >= 5) throw new Error('今天產生太多次了，請晚點再試');
+      cache.put(ck, String(k + 1), 21600);
+      var role = own ? 'editor' : who.role, name = '', d = readDocs_().rows.filter(function (x) { return x[0] === member && !x[5]; })[0];
+      if (own && (!d || d[1] !== 'person' || !JSON.parse(d[3]).data.isOwner)) throw new Error('找不到你的名字，請先在「我」填好名字再試');
+      try { name = JSON.parse(d[3]).data.name || ''; } catch (e) {}
+      var abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', code = '';
+      for (var i = 0; i < 6; i++) code += abc.charAt(Math.floor(Math.random() * abc.length));
+      var exp = Date.now() + 864e5;
+      sheet_('tokens').appendRow([Utilities.getUuid().replace(/-/g, ''), member, role, own ? '' : who.trip || '', '', String(name).slice(0, 40), code, exp, 3]);
+      return { code: code, exp: exp, role: role };
+    },
     'invite.redeem': function (a) {
       var code = String(a.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       var cache = CacheService.getScriptCache(), bad = Number(cache.get('inv_bad') || 0);
@@ -1559,7 +1575,7 @@ var HUB_EXPORT = (function () {
           var r = vals[i];
           if (r[6] !== code) continue;
           if (r[4]) throw new Error('這個邀請已經停用，請跟邀請你的人拿新的');
-          if (Number(r[7]) < Date.now()) throw new Error('邀請碼過期了（7 天），請跟邀請你的人拿新的');
+          if (Number(r[7]) < Date.now()) throw new Error('邀請碼過期了，請跟邀請你的人拿新的');
           if (Number(r[8]) >= 5) throw new Error('這個邀請碼用太多次了，請跟邀請你的人拿新的');
           sh.getRange(i + 2, 9).setValue(Number(r[8]) + 1);
           var trip = r[3] ? (readDocs_().rows.filter(function (x) { return x[0] === r[3]; })[0] || null) : null;

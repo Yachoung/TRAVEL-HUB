@@ -296,3 +296,15 @@ test('離線地圖：沒開照片出口就沒有；有開給簽章網址，別�
   A.deepEqual(f.call('maps.files'), {}); f.call('config.set', { name: 'NAS_IMG', value: 'https://trip-photos.t1.ts.net#' + key }); const r = f.call('maps.files'); A.equal(r.base, 'https://trip-photos.t1.ts.net');
   const m = /^t\/(\d{10})\/([\w-]{22})\/jp\.pmtiles$/.exec(r.files.jp); A.equal(m[2], C.createHash('md5').update(m[1] + '/maps/jp.pmtiles ' + key).digest('base64url')); A.ok(!JSON.stringify(r).includes(key)); A.deepEqual(f.call('maps.files', {}, 'ED'), {});
 });
+test('自己加另一台裝置：同一個人、同權限、只能用兩次；沒有名字的權杖不行', () => {
+  const f = fake(), me = id('per', 1), wife = id('per', 2);
+  f.call('sync.push', { docs: [{ id: me, kind: 'person', trip: null, v: 1, data: { name: '我', isOwner: true } }, { id: wife, kind: 'person', trip: null, v: 1, data: { name: '太太' } }] });
+  const a = f.call('invite.self', { member: me }); A.equal(a.role, 'editor'); A.ok(a.exp < Date.now() + 9e7);
+  const t = f.call('invite.redeem', { code: a.code }); A.deepEqual([t.member, t.role, t.trip, t.name], [me, 'editor', '', '我']);
+  A.throws(() => f.call('stats', {}, t.token), /權限不足/);                                   // 平板不會拿到管理權限
+  f.call('invite.redeem', { code: a.code }); A.throws(() => f.call('invite.redeem', { code: a.code }), /太多次/);
+  const v = f.call('invite.redeem', { code: f.call('invite.create', { member: wife, role: 'viewer', trip: 'trp_x', name: '太太' }).code });
+  const w = f.call('invite.redeem', { code: f.call('invite.self', { member: me, role: 'editor' }, v.token).code }); A.deepEqual([w.member, w.role, w.trip, w.name], [wife, 'viewer', 'trp_x', '太太']); // 不能冒充別人或升權限
+  A.throws(() => f.call('invite.self', { member: wife }), /找不到你的名字/); A.throws(() => f.call('invite.self', {}, 'ED'), /沒有連到你的名字/);
+  A.ok(f.call('invite.revokeMember', { member: wife }).revoked >= 2); A.throws(() => f.call('sync.pull', { since: 0 }, w.token), /作廢/);
+});

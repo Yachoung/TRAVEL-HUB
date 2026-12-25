@@ -86,5 +86,31 @@
     };
   };
 
+  /* ---------- 自己加另一台裝置（使用者 12/25：已經加入的手機可以自己開放給自己的平板，不用再找管理員） ---------- */
+  TH.selfDevice = async function () {
+    const s = await TH.settings.all(), own = !s.role, me = own ? await TH.people.me() : null;
+    const c = TH.sheet.open('<h3>加我的另一台裝置</h3><p class="muted">平板、電腦或另一支手機，都算同一個人，這支不會被登出。</p>' +
+      (own ? '<p class="small muted">新裝置可以看和編輯所有旅程。金鑰這類管理員設定，要輸入管理員密碼才進得去。</p>' : '') +
+      '<button class="btn block" id="sd_go">產生加入碼</button><div id="sd_out"></div><p class="small muted">加入碼 1 天內有效，只給自己用，不要傳給別人。</p>' +
+      (own ? '<button class="btn sec block" id="sd_off" style="color:var(--bad)">停用我加的其他裝置</button>' : '<p class="small muted">裝置弄丟了，請告訴邀請你的人停用。</p>'));
+    TH.$('#sd_go', c).onclick = async () => {
+      const b = TH.$('#sd_go', c); b.disabled = true; b.textContent = '產生中…';
+      try {
+        if (own) await TH.sync.run();
+        const r = await TH.api('invite.self', own ? { member: me && me.id } : {}), link = TH.appUrl() + '#/join/' + r.code;
+        TH.$('#sd_out', c).innerHTML = '<div class="card" style="margin-top:10px"><div style="text-align:center"><div class="small muted">加入碼</div><div style="font-size:34px;font-weight:800;letter-spacing:6px">' + r.code + '</div></div>' +
+          '<ol style="padding-left:20px;margin:8px 0"><li>按下面的按鈕，用 AirDrop 或 LINE 傳到新裝置。</li><li>在新裝置打開連結（iPad、iPhone 用 Safari）。</li><li>加到主畫面，打開後再輸入一次加入碼。</li></ol><button class="btn block" id="sd_share">傳到我的新裝置</button></div>';
+        TH.$('#sd_share', c).onclick = () => TH.share({ title: '加我的另一台裝置', text: '加入碼：' + r.code, url: link });
+        b.textContent = '再產生一組';
+      } catch (e) { TH.toast('失敗：' + e.message, 4000); b.textContent = '產生加入碼'; }
+      b.disabled = false;
+    };
+    const off = TH.$('#sd_off', c);
+    if (off) off.onclick = async () => {
+      if (!confirm('停用後，你用加入碼加的其他裝置都不能同步，這支手機照常。確定？')) return;
+      try { const r = await TH.api('invite.revokeMember', { member: me && me.id }); TH.toast('已停用 ' + r.revoked + ' 組'); TH.sheet.close(); } catch (e) { TH.toast('失敗：' + e.message); }
+    };
+  };
+
   TH.register({ id: 'join', title: '加入旅程', tab: null, render });
 })();
