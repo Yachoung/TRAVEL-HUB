@@ -72,6 +72,14 @@
     ['bg-maple-garden', '紅葉庭園', 'background', 1080, 720, 'photo'],
     ['bg-osaka-castle', '大阪城石牆', 'background', 620, 1080, 'photo'],
     ['bg-red-roofs', '紅屋頂老城', 'background', 1080, 577, 'photo'],
+    ['bg-seto-castle', '瀨戶內海與城', 'background', 1080, 615, 'drawn'],
+    ['bg-snow-town', '雪國鐘樓', 'background', 1080, 615, 'drawn'],
+    ['bg-pine-isles', '松島海灣', 'background', 1080, 615, 'drawn'],
+    ['bg-seoul-palace', '首爾宮殿', 'background', 1080, 541, 'photo'],
+    ['bg-maple-pavilion', '楓湖亭子', 'background', 1080, 720, 'photo'],
+    ['bg-asakusa', '淺草寺塔', 'background', 1080, 548, 'photo'],
+    ['bg-hoi-an', '會安橋', 'background', 1080, 686, 'photo'],
+    ['bg-old-town-clock', '老街鐘樓', 'background', 1080, 612, 'photo'],
   ].map((a) => ({ id: a[0], zh: a[1], cat: a[2], w: a[3], h: a[4], src: a[5] }));
   const BY = {}; LIST.forEach((a) => (BY[a.id] = a));
 
@@ -96,7 +104,7 @@
     ['大阪燒', /大阪燒|お好み焼|廣島燒/, 'okonomiyaki', 'food'], ['咖哩', /咖哩|カレー|curry|豬排|とんかつ/i, 'curry', 'food'], ['煎餃', /餃子|煎餃/, 'gyoza', 'food'], ['丼飯', /丼|親子/, 'donburi', 'food'], ['炸物', /炸魚|アジフライ|海鮮/, 'fried-fish', 'food'], ['可樂餅', /可樂餅|コロッケ/, 'croquette', 'food'], ['炸雞', /炸雞|唐揚/, 'karaage', 'food'], ['三明治', /三明治|サンド/, 'sandwich', 'food'],
     ['費南雪', /費南雪|フィナンシェ|financier/i, 'financier-set', 'food'], ['抹茶冰淇淋', /抹茶|冰淇淋|ソフトクリーム|gelato/i, 'matcha-ice', 'food'], ['糰子', /糰子|団子|だんご|和菓子|甘味/, 'dango', 'food'], ['提拉米蘇', /提拉米蘇|蛋糕|甜點|ケーキ|洋菓子|パティスリー/, 'tiramisu', 'food'], ['草莓', /草莓|いちご|水果/, 'strawberry', 'food'], ['扭結麵包', /扭結|pretzel|麵包|ベーカリー|パン屋/i, 'pretzel', 'food'], ['吐司', /吐司|早餐|トースト/, 'toast', 'food'], ['啤酒', /啤酒|居酒屋|酒吧|ビール|beer/i, 'beer', 'food'], ['咖啡', /咖啡|珈琲|カフェ|cafe|coffee|喫茶/i, 'latte', 'food'],
     ['飛機', /機場|空港|airport|飛機|航班/i, 'plane', 'transport'], ['新幹線', /新幹線|のぞみ|特急/, 'shinkansen', 'transport'], ['郵輪', /郵輪|クルーズ|cruise/i, 'cruise', 'transport'], ['遊船', /遊船|渡輪|搭船|水上巴士|フェリー/, 'boat', 'transport'], ['纜車', /纜車|ロープウェイ|ケーブルカー/, '', 'transport'], ['路面電車', /路面電車|電車道|tram/i, 'tram', 'transport'], ['馬車', /馬車/, 'carriage', 'transport'], ['巴士', /巴士|バス|公車/, 'bus', 'transport'], ['火車', /車站|駅|火車|鐵道|鉄道/, 'train-red', 'transport'],
-    ['鳥居', /稻荷|稲荷|鳥居/, 'torii', 'sight'], ['溫泉', /溫泉|温泉|湯$/, 'onsen', 'thing'], ['楓葉', /紅葉|楓|もみじ/, 'maple-leaf', 'thing'], ['銀杏', /銀杏/, 'ginkgo', 'thing'], ['櫻花', /櫻|桜/, 'sakura', 'thing'], ['竹林', /竹林/, 'bg-bamboo', 'background'],
+    ['鳥居', /稻荷|稲荷|鳥居/, 'torii', 'sight'], ['溫泉', /溫泉|温泉|銭湯|の湯$/, 'onsen', 'thing'], ['楓葉', /紅葉|楓|もみじ/, 'maple-leaf', 'thing'], ['銀杏', /銀杏/, 'ginkgo', 'thing'], ['櫻花', /櫻|桜/, 'sakura', 'thing'], ['竹林', /竹林/, 'bg-bamboo', 'background'],
     ['水族館', /水族館|海遊館/, '', 'sight'], ['動物園', /動物園/, '', 'sight'], ['摩天輪', /摩天輪|観覧車/, '', 'sight'], ['主題樂園', /環球影城|樂園|ランド/, '', 'sight'], ['海灘', /海灘|海岸|ビーチ/, '', 'background'],
     ['教堂', /教堂|church|dom$/i, 'church-white', 'sight'], ['神社', /神社|神宮|大社|天滿宮|天満宮/, 'gate', 'sight'], ['寺', /寺|院$|塔$/, 'tahoto', 'sight'],
   ];

@@ -119,8 +119,8 @@
   DD.unsure = (x) => !D.located(x) || ['待確認', '區域', '未定位'].includes(x.geoLevel);
   DD.tags = function (o, dy, r, noMust) {
     const x = r.s.data, out = [];
-    if (DD.unsure(x)) out.push(['amber', D.located(x) ? '位置待確認' : '還沒定位']);
-    if (r.late) out.push(['amber', '趕不上']);
+    if (DD.unsure(x) && (o.d.stage !== 'review' || D.located(x))) out.push(['amber', D.located(x) ? '位置待確認' : '還沒定位']);
+    if (r.late && o.d.stage !== 'review') out.push(['amber', '趕不上']);
     if (x.must && !noMust) out.push(['must', '必去']);
     if (Number(x.stay)) out.push(['', '停留 ' + DD.stayTxt(x.stay)]);
     if (DD.booked(o, r.s.id)) out.push(['', '有票券']); else if (x.needBook) out.push(['amber', '還沒訂']);
@@ -132,7 +132,7 @@
     let h = '<div class="vtl">';
     route.rows.forEach((r) => {
       if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span></div>';
-      else if (r.unknown) h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
+      else if (r.unknown && o.d.stage !== 'review') h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
       const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), img = k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', big = !!(img && x.must), n = route.rows.indexOf(r) + 1;
       h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic"><img src="' + img + '" alt=""><span class="vt must">必去</span></div>' : '') +
