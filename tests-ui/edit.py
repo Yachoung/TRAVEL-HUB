@@ -32,7 +32,7 @@ with sync_playwright() as p:
     # 完整比較：退回原本，再上一步拿回來
     g.click('[data-e=cmp]');g.wait_for_timeout(300);t=g.inner_text('#sheet');assert '交通費（估）' in t and '全天時間' in t and '結束時間' in t and '門票、餐費' in t and '採用新的' in t,t;pic('e8-compare');g.click('#cm_no');g.wait_for_timeout(300);assert rows()==[x[0] for x in b0];g.click('[data-e=back]');g.wait_for_timeout(200);assert rows()==n
     assert st(1)==b0,'還沒儲存就改到資料'
-    g.click('[data-e=ok]');g.wait_for_selector('.dfb');g.wait_for_timeout(500);s=st(1);assert [x[0] for x in s]==n and [x[3] for x in s]==list(range(1,len(s)+1)),s;assert s[-1][1]=='18:00' and not s[1][2],s;assert '大通公園' in [x[0] for x in st(0)];assert '交通' in g.inner_text('.dfb');pic('e9-saved');g.click('[data-b=all]');g.wait_for_timeout(300);assert '前後差別' in g.inner_text('#sheet');g.click('.sheet-x')
+    g.click('[data-e=ok]');g.wait_for_selector('.dfb');g.wait_for_timeout(500);s=st(1);assert [x[0] for x in s]==n and [x[3] for x in s]==list(range(1,len(s)+1)),s;assert s[-1][1]=='18:00' and not s[1][2],s;assert '大通公園' in [x[0] for x in st(0)];assert '交通' in g.inner_text('.dfb');g.wait_for_timeout(3000);pic('e9-saved');g.click('[data-b=all]');g.wait_for_timeout(300);assert '前後差別' in g.inner_text('#sheet');g.click('.sheet-x')
     # 再進去：重新開始；從行程頁直接插入
     g.locator('[data-ins]').nth(1).click();g.wait_for_timeout(500);assert g.locator('#pk').is_visible() and '還沒有修改' in g.inner_text('.ehs');g.click('.sheet-x');g.click('[data-e=no]');g.wait_for_timeout(200);assert g.locator('.edp').count()==0
     # 復原整次修改
