@@ -22,6 +22,7 @@ import sys
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import photo_sorter as ps
 import trip_scan as ts
@@ -85,7 +86,7 @@ def month_dirs(me: Path, trips) -> list:
     return out
 
 
-def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache: Path, say, min_age=600, family: str = ""):
+def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache: Path, say, min_age=600, family: str = "", clock=None):
     trips = [t for t in trips if t.phone and not t.hold]
     items, _ = ts.scan(month_dirs(me, trips) if family else [me], cache, say)
     out, stat = [], {t.id: Counter() for t in trips}
@@ -107,6 +108,8 @@ def plan(me: Path, photo: Path, trips, cams, places, home: str, done: set, cache
         try:
             st = p.stat()
             info = ps.read_media_info(p)
+            if family and clock and info.naive and not info.aware and info.model and not info.make.lower().startswith("apple") and not ps.find_camera(cams, info.make, info.model):
+                info.aware = info.naive.replace(tzinfo=clock)               # 家人的相機出國不調時間：照片沒寫時區時當台灣時間
             plc, _, _ = ps.place(info, p, st.st_mtime, cams, near)
         except OSError:
             continue
@@ -174,12 +177,13 @@ def main(argv=None) -> int:
     def say(s):
         print(f"{dt.datetime.now():%H:%M:%S} {s}", flush=True)
 
+    clock = json.loads(Path(a.trips).read_text(encoding="utf-8")).get("family_camera_clock")
     places = ts.Places(Path(__file__).with_name("places.json.gz"))
     cams, trips = ps.load_trips(Path(a.trips))
     led = out / "imported.list"
     done = set(led.read_text(encoding="utf-8").split("\0")) if led.exists() else set()
     rows, stat, trips = plan(Path(a.me), Path(a.photo), trips, cams, places, places.home_county(a.home), done,
-                             out / "scan_cache.json", say, a.min_age, a.family)
+                             out / "scan_cache.json", say, a.min_age, a.family, ZoneInfo(clock) if clock else None)
     with open(out / "import_plan.part", "wb") as f:
         for r in rows:
             f.write(b"".join(x.encode("utf-8") + b"\0" for x in r))

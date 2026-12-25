@@ -1,5 +1,6 @@
 {
-  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。 sources＝收件夾以外、也要收照片的資料夾（只收這趟日期內的）。hold: true＝只能試跑，等使用者看過報告才拿掉。 phone: true＝從自己的手機備份帶照片和影片進來（只複製，不動備份）。exclude＝不要放進 App 的原名（不刪檔案）。",
+  "_說明": "旅程設定。folder＝共用空間裡的旅程資料夾；days＝每天的資料夾名稱（沒列到的日期會自動叫 DayN MM-DD）。timezone 用旅程當地時區。 sources＝收件夾以外、也要收照片的資料夾（只收這趟日期內的）。hold: true＝只能試跑，等使用者看過報告才拿掉。 phone: true＝從自己的手機備份帶照片和影片進來（只複製，不動備份）。exclude＝不要放進 App 的原名（不刪檔案）。 family_camera_clock＝家人的相機（不是手機、上面沒列到型號）時鐘是哪個時區。",
+  "family_camera_clock": "Asia/Taipei",
   "cameras": [
     {
       "match": {
