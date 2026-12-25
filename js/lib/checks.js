@@ -46,9 +46,11 @@
       const lim = r.limit || day.stepLimit;
       if (lim && steps > lim) add('錯誤', r.name, '', '步數超過上限', '約 ' + steps.toLocaleString('en-US') + ' 步，上限 ' + lim.toLocaleString('en-US'));
       const ts = (r.stops || []).filter((s) => M(s.arrive) != null);
+      const off = day.mealOff || [];   // 使用者說不要的那餐不提醒
+      if (day.breakfast && ts.length > 1 && M(ts[0].arrive) <= 630 && !off.includes('早餐') && !ts.some((s) => s.meal && M(s.arrive) < 630)) add('提醒', r.name, '', '沒排早餐', '早上沒有留吃早餐的時間');
       if (ts.length > 1) [['午餐', 690, 810], ['晚餐', 1050, 1170]].forEach(([n, a, b]) => {
         const first = M(ts[0].arrive), e = ts[ts.length - 1], last = M(e.arrive) + (e.stay || 0);
-        if (first <= a && last >= b && !ts.some((s) => s.meal && M(s.arrive) < b + 60 && M(s.arrive) + (s.stay || 0) > a - 30)) add('提醒', r.name, '', '沒排' + n, T(a) + ' 到 ' + T(b) + ' 沒有吃飯的地方');
+        if (first <= a && last >= b && !off.includes(n) && !ts.some((s) => s.meal && M(s.arrive) < b + 60 && M(s.arrive) + (s.stay || 0) > a - 30)) add('提醒', r.name, '', '沒排' + n, T(a) + ' 到 ' + T(b) + ' 沒有吃飯的地方');
       });
     });
     (day.meets || []).forEach((m) => (m.routes || []).forEach((n) => {

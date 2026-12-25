@@ -119,6 +119,6 @@
     rows.forEach((r, i) => { const n = rows[i + 1], gap = n ? n.arrive - r.leave - (n.leg || 0) + (n.fixed ? 0 : 45) : Math.max(0, (day.end || 1050) - r.leave); if (gap >= 45 && (!b || gap > b.gap)) { const d = n ? km(r, n) : 0; b = { gap, after: r.id, name: r.name, next: n && n.name, lat: n && d <= 5 ? (r.lat + n.lat) / 2 : r.lat, lng: n && d <= 5 ? (r.lng + n.lng) / 2 : r.lng, km: d }; } });
     return b;
   }
-  const api = { plan, thin, anchors, openAt, km, walkMin, tea, near, squeeze, low, middle };
+  const api = { score, plan, thin, anchors, openAt, km, walkMin, tea, near, squeeze, low, middle };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_FILL = api;
 })(this);

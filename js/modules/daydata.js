@@ -34,7 +34,7 @@
     const start = day === 1 && hub(L[0]) ? null : DD.startBase(o, day), end = day === o.n && (hub(L[L.length - 1]) || ((o.d.plan && o.d.plan.bases) || []).length) ? null : DD.nights(o, day), swap = !!(start && end && !same(start, end));
     return { start, end, swap, missing: !end && day < o.n && L.length > 0, last: day === o.n, drop: L.findIndex((s) => TH.look.kind(s.data) === 'hotel') };
   };
-  DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.ends(o, day).start, fn, DD.ends(o, day).end);
+  DD.day = (o, day) => { const t = ((o.d.plan && o.d.plan.times) || {})[day]; return D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.ends(o, day).start, fn, DD.ends(o, day).end, t && t.start ? D.M(t.start) : null); };
   /** 整趟檢查（規則在 js/lib/tripcheck.js）。分開走時每條路線都查，同樣的只列一次 */
   DD.tripCheck = (o) => {
     const mk = (pick) => window.TH_TRIPCHECK.run({ n: o.n, bases: (o.d.plan && o.d.plan.bases) || [], days: Array.from({ length: o.n }, (_, i) => {
@@ -149,7 +149,7 @@
     const day = route.rows.length ? route.rows[0].s.data.day : 0, E = DD.ends(o, day), plan = o.d.stage !== 'review', gapTxt = (m) => (m >= 60 ? Math.floor(m / 60) + ' 小時' + (m % 60 ? ' ' + (m % 60) + ' 分' : '') : m + ' 分');
     const hotel = (b, at, head, sub) => '<div class="st bed"><i class="no">' + icon('hotel', 15) + '</i><div class="vcard"><span class="grow"><span class="tm">' + at + '<em>' + head + '</em></span><b>' + esc(b.name || '住宿') + '</b>' + (sub ? '<span class="nt">' + sub + '</span>' : '') + '</span></div></div>';
     let h = '<div class="vtl">';
-    if (E.start) h += hotel(E.start, D.T(route.start), '出發', E.swap ? '今天換飯店，退房帶行李' : E.last ? '退房，帶行李出發' : '');
+    if (E.start && route.rows.length) h += hotel(E.start, D.T(route.start), '出發', E.swap ? '今天換飯店，退房帶行李' : E.last ? '退房，帶行李出發' : '');
     route.rows.forEach((r, ri) => {
       const gap = ri && r.fixed && plan && !(r.leg && TH.look.legIcon(r.leg) === 'plane') ? r.arrive - r.eta : 0;
       if (gap >= 20) h += '<div class="lg gap"><i>' + icon('clock', 16) + '</i><span>' + (r.leg && r.leg.set && !DD.isWalk(r.leg) ? '等車或自由活動 ' : '自由活動 ') + gapTxt(gap) + '</span></div>';
@@ -162,7 +162,7 @@
         '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + (TH.guide ? TH.guide.btn(x, r.s.id) : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + more(r) + '</div>' : '') + '</div></div>';
     });
     if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span></div>';
-    if (E.end) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '');
+    if (E.end && route.rows.length) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '');
     else if (E.missing && plan) h += '<div class="note amber sm">' + icon('hotel', 18) + '<span><b>今晚還沒設定住哪裡</b><br>明天的出發點也會不知道</span></div>';
     return h + '</div>';
   };
@@ -182,6 +182,7 @@
     if (at != null && q.length > 1) { const v = q.find((x) => at >= D.M(x.o) && at < end(x)); if (v) return { closed: [], from: v.o, to: v.c, gap: true }; const n = q.find((x) => at < D.M(x.o)); if (n && n !== q[0]) return { closed: [], from: n.o, to: n.c, gap: true, rest: true }; }
     const cl = q.map((v) => v.c).sort(); const night = q.find((v) => v.c <= v.o); return { closed: [], from: q.map((v) => v.o).sort()[0], to: night ? night.c : cl[cl.length - 1], gap: q.length > 1 }; };
   DD.openOf = (o, s, date, at) => { const h = s.data.gid && HOURS[s.data.gid]; if (h) return toOpen(h, new Date(date + 'T00:00:00Z').getUTCDay(), at); const c = s.data.hoursChk; return c && c.date === date && TH.now() - c.at < 7 * 864e5 && !c.bad ? false : null; };
+  DD.putHours = (gid, g) => { HOURS[gid] = g; };
   DD.checkHours = async function (o, rows, date) {
     let ok = 0, miss = 0;
     for (const r of rows) {

@@ -104,6 +104,7 @@
     }
     return n;
   };
+  T.around = around; T.shops = shops; T.catFor = CAT;
   /* ---------- 這裡要做什麼：還沒寫的景點，在背景請後端整理（維基百科原文 → AI，逐條對過原文） ---------- */
   let busy = false;
   T.lack = (s) => TH.look.kind(s.data) === 'sight' && !(s.data.do || []).length;

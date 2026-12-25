@@ -176,7 +176,7 @@
       w.all = all;
       if (!Object.keys(w.picked).length) {
         // 預設勾：口袋名單、標過想去的、人氣前 12 名
-        all.forEach((x, i) => { if (x.mine || x.want || (i < 12 && x.pop >= 4)) w.picked[x.key] = true; });
+        let hot = 0; all.forEach((x) => { const sight = x.cat !== '其他' && !X.isFest(x.name); if (x.mine || x.want || (sight && x.pop >= 4 && hot++ < 12)) w.picked[x.key] = true; });
       }
       const n = dayCount(d);
       const cnt = () => Object.values(w.picked).filter(Boolean).length;
@@ -525,5 +525,5 @@
     id: 'plan', title: '行程規劃', tab: null, parent: 'trips',
     render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : TH.board(view, args[0], args[1])),
   });
-  TH.plan = { draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
+  TH.plan = { centerOf, draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
 })();

@@ -10,11 +10,12 @@
   const located = (x) => !!x && x.lat != null && x.lat !== '' && isFinite(x.lat);
 
   /** base＝早上出發的住宿，endBase＝晚上回去的住宿（換飯店那天不同，null＝沒有）。
+   *  startAt＝自己訂的出門時間（分鐘）；第一站有約好時間的話以那個為準。
    *  stop.data.move {mode, min, note, steps}＝自己填的移動（例如查好的特急、船班），優先於估算。
    *  fn: {leg(a,b,rt), steps(data)}；hold: 會合點要等到幾點 */
-  function route(list, base, fn, hold, endBase) {
+  function route(list, base, fn, hold, endBase, startAt) {
     if (endBase === undefined) endBase = base;
-    const rows = []; let prev = located(base) ? base : null, t = START, steps = BASE_STEPS, out = null;
+    const rows = []; let prev = located(base) ? base : null, t = startAt == null ? START : startAt, steps = BASE_STEPS, out = null;
     list.forEach((s, i) => {
       const x = s.data, known = located(x), mv = x.move && x.move.min ? { mode: x.move.mode || '移動', min: +x.move.min, steps: x.move.steps == null ? 900 : +x.move.steps, note: x.move.note || '', real: true, set: true } : null,
         l = mv || (prev && known ? fn.leg(prev, x, x.rt) : null), fixed = M(x.arrive);
@@ -31,13 +32,13 @@
   }
 
   /** 回傳每條路線的時間表。tracks 空白就只有一條「大家一起」 */
-  function day(stops, tracks, base, fn, endBase) {
+  function day(stops, tracks, base, fn, endBase, startAt) {
     const list = stops.slice().sort((a, b) => a.data.order - b.data.order), ids = tracks.map((t) => t.id);
     const mine = (id) => list.filter((s) => !s.data.track || ids.indexOf(s.data.track) < 0 || s.data.track === id);
     const defs = tracks.length ? tracks.map((t) => ({ id: t.id, name: t.data.name, members: t.data.members || [], list: mine(t.id) })) : [{ id: '', name: '大家一起', members: [], list }];
     let hold = {}, out = [];
     for (let k = 0; k < (tracks.length ? 6 : 1); k++) {
-      out = defs.map((d) => Object.assign({ id: d.id, name: d.name, members: d.members }, route(d.list, base, fn, hold, endBase)));
+      out = defs.map((d) => Object.assign({ id: d.id, name: d.name, members: d.members }, route(d.list, base, fn, hold, endBase, startAt)));
       const h = {}; out.forEach((r) => r.rows.forEach((x) => { if (!x.s.data.track) h[x.s.id] = Math.max(h[x.s.id] || 0, x.arrive); }));
       if (JSON.stringify(h) === JSON.stringify(hold)) break; hold = h;
     }
@@ -48,7 +49,7 @@
 
   /** 轉成檢查小幫手看得懂的格式。opt: {date, limits:{路線:步數}, booked(id), open(stop)} */
   function forChecks(d, opt) {
-    return { date: opt.date,
+    return { date: opt.date, breakfast: !!opt.breakfast, mealOff: opt.mealOff || [],
       meets: d.meets.map((id) => { const r = d.routes.map((x) => x.rows.find((y) => y.s.id === id)).find(Boolean); return { name: r.s.data.name, at: T(r.arrive), routes: d.routes.map((x) => x.name) }; }),
       routes: d.routes.map((r) => ({ name: r.name, baseSteps: r.steps, limit: opt.limits[r.id],
         stops: r.rows.map((x) => { const o = opt.open(x.s, x.arrive), s = x.s.data; return { id: x.s.id, name: s.name, arrive: T(x.arrive), stay: Number(s.stay) || 0, lat: located(s) ? s.lat : null, geoLevel: s.geoLevel || '', open: o || null, needOpen: o !== false,
