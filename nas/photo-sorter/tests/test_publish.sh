@@ -25,4 +25,8 @@ echo 'rm -r "display_work/新旅程"; CODE=1' > act.sh; if bash run.sh --execute
 echo 'rm -rf display_work/*' > act.sh; bash run.sh --execute > /dev/null; [ -f "$D1/a.jpg" ]                  # 沒做出來就不清空
 n=$(wc -l < calls.txt); BUSY=abc bash run.sh --execute | grep -q 還在跑; [ "$(wc -l < calls.txt)" = "$n" ]          # 上一次還在跑：不重複開
 grep -q -- '--cpu-shares 128' calls.txt
+# 照片改由 NAS 直接給：雲端那份完全不動；會做小圖、檢查出口
+printf '#!/bin/bash\necho "$1" >> server.txt; echo 照片出口正常\n' > photo_server.sh; mkdir -p state; touch state/nas_images
+echo 'mkdir -p "display_work/又一趟"; echo c > "display_work/又一趟/c.jpg"; echo 33 > display_work/index.json' > act.sh
+bash run.sh --execute > /dev/null; [ ! -e "display/又一趟" ]; [ "$(cat display/index.json)" != 33 ]; [ -f "$D1/a.jpg" ]; grep -q small server.txt; grep -q check server.txt
 echo "展示版複製 全部通過"

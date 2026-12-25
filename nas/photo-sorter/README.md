@@ -253,3 +253,12 @@ v1 已用京阪紅葉旅的真實照片（iPhone 16 Pro Max ×3、X-T5 ×3，含
 - 展示區超過 13.5 GB 時先不加家人的照片（免費 15 GB）。
 - 跟別人拍到同一幅畫、同一道菜（沒有人、10 分鐘內、同地點、取景差不多）：App 只顯示最清楚的一張，其他先收起來，不刪檔（display.py hide_alike）。
 - 紀錄：`logs/家人匯入.txt`（只有張數）、`scan/family/<帳號>/`（只有 root 能看）。
+
+## 照片由 NAS 直接給 App（photo_server.sh，2026-12-25）
+- 使用者同意只開放一個唯讀的照片出口。DSM、原檔、個人空間都不開放。沒執行過 `setup` 之前，每天的整理跟原本完全一樣。
+- 兩個容器：`photo-web`（nginx，沒有對外網路，只掛 display_work 和 thumbs、唯讀）；`photo-gate`（Tailscale，自己的身分，Funnel 只接 photo-web，看不到照片檔）。
+- 每個檔案的網址各自簽章，2～4 天失效；清單檔（有拍照位置）只有後端拿得到，5 分鐘失效。沒有簽章、過期、改檔名都是 404。
+- 設定：DSM 任務排程（root，手動執行一次）`cd /volume1/docker/photo-sorter && bash photo_server.sh setup`，照 `photo-server/下一步.txt` 做，最後把 `設定碼.txt` 貼進 App 管理員設定。密鑰不進 GitHub。
+- `newkey`：所有發出去的網址馬上失效。`off`：馬上關掉。`check`：每天整理時自動跑，每兩週更新 nginx 和 Tailscale。紀錄 `logs/照片出口.txt`。
+- 開了以後不再更新 display（雲端那份停在原地當退路），Cloud Sync 不用再開。
+- 測試：`python3 tests/test_thumbs.py`、`bash tests/test_photo_server.sh`（要有 docker；真的 nginx＋假的 Tailscale，Funnel 本身沒辦法在這裡測）。

@@ -264,3 +264,30 @@ test('相簿名稱帶年份；只被邀請進某一趟的人看得到那一趟�
   f.sheets.tokens.rows.push(['FR', 'per_y', 'viewer', 'trp_a', '']);
   A.deepEqual(f.call('album.trips', {}, 'FR').trips.map((t) => t.folder), ['K']); A.throws(() => f.call('album.manifest', { folder: 'E' }, 'FR'));
 });
+
+test('照片在 NAS：只有設定好才用、每個檔案各自簽章、清單直接跟 NAS 要、斷線先用舊的、別人先看雲端', () => {
+  const C = require('crypto'), key = 'a'.repeat(64), it = (l) => { let i = 0; return { hasNext: () => i < l.length, next: () => l[i++] }; };
+  const man = { trip: { folder: '2026 京都', name: '京都', start: '2026-12-05' }, days: [], items: [{ id: 'a', kind: 'photo', file: 'Day1 12-05/IMG_1 (1).jpg', before: 'Day1 12-05/IMG_1 (1)__before.jpg', edited: true, gps: [1, 2] }, { id: 'b', kind: 'photo', file: 'Day1 12-05/IMG_2.jpg' }, { id: 'v', kind: 'video', file: 'Day1 12-05/v.mp4', poster: 'Day1 12-05/v__poster.jpg', dur: 9 }, { id: 'w', kind: 'video', file: null }] };
+  let down = false, hits = 0; const sigOk = (u) => { const m = /^https:\/\/trip-photos\.t1\.ts\.net\/j\/(\d+)\/([\w-]{22})\/(.+)$/.exec(u), p = decodeURIComponent(m[3]); A.equal(m[2], C.createHash('md5').update(m[1] + '/' + p + ' ' + key).digest('base64url')); A.ok(m[1] * 1000 - Date.now() <= 300000); return p; };
+  const fetch = (u) => { hits++; if (down) throw new Error('timeout'); const p = sigOk(u); const b = p === 'index.json' ? { generated: 'g1', trips: [{ folder: '2026 京都', name: '京都', start: '2026-12-05', photos: 2 }] } : p === 'people.json' ? { groups: [] } : man; return { getResponseCode: () => 200, getContentText: () => JSON.stringify(b) }; };
+  const drv = { getName: () => 'x', getId: () => 'R', setSharing() {}, getFilesByName: (n) => it(n === 'index.json' ? [{ getBlob: () => ({ getDataAsString: () => JSON.stringify({ trips: [{ folder: 'OLD', name: '雲端', start: '2024-01-01' }] }) }) }] : []), getFoldersByName: () => it([]), getFolders: () => it([]) };
+  const mem = {}, f = fake({ fetch, cache: mem, drive: { Access: {}, Permission: {}, getFolderById: () => drv, getFoldersByName: () => it([drv]) } }); f.sheets.shares = { rows: [], getLastRow: () => 0 };
+  A.deepEqual(f.call('album.trips', { nas: 1 }).trips.map((t) => t.folder), ['OLD']); A.equal(hits, 0);
+  A.throws(() => f.call('config.set', { name: 'NAS_IMG', value: 'https://evil.com#' + key }), /設定碼/); A.throws(() => f.call('config.set', { name: 'NAS_IMG', value: 'x' }, 'ED'), /權限/);
+  f.call('config.set', { name: 'NAS_IMG', value: ' https://trip-photos.t1.ts.net#' + key + '\n' }); A.equal(f.call('config.status').NAS_IMG, 'https://trip-photos.t1.ts.net'); A.ok(!JSON.stringify(f.call('config.status')).includes('aaaa'));
+  let r = f.call('album.manifest', { folder: '2026 京都', nas: 1 }); A.equal(r.nas, 'https://trip-photos.t1.ts.net'); A.equal(r.items.length, 2); A.equal(r.videos.length, 1); A.equal(r.pending, 0); A.equal(r.more, false);
+  const chk = (ref, p) => { const m = /^nas\/(\d{10})\/([\w-]{22})\/(.+)$/.exec(ref); A.equal(m[3], p); A.equal(m[2], C.createHash('md5').update(m[1] + '/' + p + ' ' + key).digest('base64url')); const d = m[1] - Date.now() / 1000; A.ok(d > 172800 - 5 && d <= 345600, d); };
+  chk(r.items[0].fid, '2026 京都/Day1 12-05/IMG_1 (1).jpg'); chk(r.items[0].bfid, '2026 京都/Day1 12-05/IMG_1 (1)__before.jpg'); chk(r.videos[0].vid, '2026 京都/Day1 12-05/v.mp4'); chk(r.videos[0].fid, '2026 京都/Day1 12-05/v__poster.jpg');
+  A.ok(!JSON.stringify(r).includes(key));
+  const t = f.call('album.trips', { nas: 1 }); A.equal(t.trips[0].covers.length, 2); chk(t.trips[0].covers[0], '2026 京都/Day1 12-05/IMG_1 (1).jpg');
+  // 沒開放給大家之前：別人、舊版 App 都還是雲端
+  A.deepEqual(f.call('album.trips', { nas: 1 }, 'ED').trips.map((x) => x.folder), ['OLD']); A.deepEqual(f.call('album.trips').trips.map((x) => x.folder), ['OLD']);
+  f.call('config.set', { name: 'NAS_IMG_WHO', value: 'all' }); A.equal(f.call('album.manifest', { folder: '2026 京都', nas: 1 }, 'ED').items.length, 2);
+  // 分享網址：沒有位置、沒有修圖前
+  const sr = [['id'], ['s1', '2026 京都', Date.now() + 1e6, '']]; f.sheets.shares = { getLastRow: () => 2, getRange: () => ({ getValues: () => sr.slice(1) }) };
+  const s = f.call('album.shared', { id: 's1', nas: 1 }); A.equal(s.items.length, 2); A.equal(s.items[0].bfid, undefined); A.equal(s.items[0].gps, undefined); A.equal(s.canDownload, false);
+  // 快取、斷線
+  hits = 0; f.call('album.manifest', { folder: '2026 京都', nas: 1 }); A.equal(hits, 0);
+  const real = Date.now; Date.now = () => real() + 400000; try { down = true; A.equal(f.call('album.manifest', { folder: '2026 京都', nas: 1 }).items.length, 2); Object.keys(mem).forEach((k) => delete mem[k]); A.throws(() => f.call('album.manifest', { folder: '2026 京都', nas: 1 }), /連不到家裡的 NAS/); } finally { Date.now = real; }
+  f.call('config.set', { name: 'NAS_IMG', value: '' }); A.deepEqual(f.call('album.trips', { nas: 1 }).trips.map((x) => x.folder), ['OLD']);
+});

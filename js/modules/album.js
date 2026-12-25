@@ -1,5 +1,5 @@
 /* 模組：相簿（旅行回顧）。
- * 照片來源：NAS 每晚整理、修圖、做展示版（長邊 2560）＋清單檔 → Cloud Sync 上傳到 Drive「TRAVEL-HUB 展示區」→ 後端 album.* 給清單。
+ * 照片來源：NAS 每天整理、修圖、做展示版（長邊 2560）＋清單檔。清單檔經 Drive 給後端 album.*；照片從家裡 NAS（簽章網址）或 Drive 直接載入，由後端決定。
  * #/album                 所有旅程的相簿
  * #/album/<資料夾>/<天>    一趟旅程的回顧（天＝all 或 2026-12-06）
  * #/s/<分享編號>            分享網址：只能看、不能下載、沒有位置（沒加入的親友、長輩用）
@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const esc = (s) => TH.esc(s);
-  const img = (fid, w) => 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(fid) + '=w' + w;
+  const img = TH.photoUrl;
   const WD = ['日', '一', '二', '三', '四', '五', '六'];
   const GAP_MIN = 45; // 拍攝間隔超過 45 分鐘就分一段
   let cache = {}; // 資料夾 → 清單（同一次開 App 內重複用）
@@ -108,16 +108,19 @@
   /* 上次看過的清單存在手機：打開先顯示，再到背景跟後端對一次。換了權杖就不用舊的；後端說沒有權限就刪掉 */
   const KEEP = 600000;   // 這次開 App 內，10 分鐘內看過的不再問
   async function owner() { const x = await TH.settings.all(), t = x.backendUrl + '|' + x.token; let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0; return h; }
+  /* 照片在 NAS 時網址會過期（7～14 天）：太舊的清單不用，重新跟後端要 */
+  function usable(d) { const f = d.trips ? (d.trips.find((t) => (t.covers || []).length) || { covers: [] }).covers[0] : (d.items[0] || (d.videos || [])[0] || {}).fid; if (TH.photoStale(f)) return null; TH.setNas(d.nas); return d; }
   const saved = {
-    async get(k) { try { const v = await TH.meta.get('album:' + k); return v && v.who === await owner() ? JSON.parse(v.d) : null; } catch (e) { return null; } },
+    async get(k) { try { const v = await TH.meta.get('album:' + k); return v && v.who === await owner() ? usable(JSON.parse(v.d)) : null; } catch (e) { return null; } },
     async set(k, d) { try { const t = JSON.stringify(d); await TH.meta.set('album:' + k, { who: await owner(), d: t }); } catch (e) { /* 手機空間不夠：不存也能用 */ } },
     async del(k) { try { await TH.meta.set('album:' + k, null); } catch (e) { /* 沒存過 */ } },
   };
   const sig = (d) => JSON.stringify(d.trips ? [d.trips, d.canShare] : [d.trip, d.days, d.items, d.videos, d.pending, d.pendingVideos, d.canDownload, d.canShare]);
   const isNet = (e) => e instanceof TypeError || /Load failed|Failed to fetch|NetworkError/i.test(e.message);
   let turn = 0;   // 每次畫相簿加 1：背景回來時已經換頁就不要動畫面
+  const got = (d) => { TH.setNas(d.nas); return d; };
   async function fetchTrip(folder, view) {
-    const d = await loadAll(() => TH.api('album.manifest', { folder }), view);
+    const d = await loadAll(() => TH.api('album.manifest', { folder, nas: 1 }).then(got), view);
     if (!d.more) { await saved.set(folder, d); cache[folder] = { d, at: Date.now(), sig: sig(d) }; }
     return d;
   }
@@ -152,7 +155,7 @@
         (items.length || TH.faces.on(st.face) || st.who || st.hid ? '<div class="ph-days"><div class="ph-ds">' + days.map((d) => '<button data-day="' + esc(d.date) + '">' + esc(names[d.date].split('・')[0] + ' ' + d.date.slice(5).replace('-', '/')) + '</button>').join('') + '</div>' + (faces && !st.hid ? '<button id="ph_who" class="ph-b" aria-pressed="' + TH.faces.on(st.face) + '">篩選</button>' : '') + (opt.canDownload ? '<button id="ph_sel" class="ph-b">選取</button>' : '') + (opt.canDownload || srcs.length > 1 ? '<button class="ph-b ph-m" id="ph_more" aria-label="更多">' + TH.icon('ellipsis', 20) + '</button>' : '') + '</div><div class="pw">' + (items.length ? '' : '<div class="empty">沒有符合的照片</div>') + '</div>' : '<div class="empty">這趟還沒有照片</div>') +
         (data.pending || data.pendingVideos ? '<div class="muted small" style="margin:12px 16px">還有 ' + [data.pending ? data.pending + ' 張照片' : '', data.pendingVideos ? data.pendingVideos + ' 部影片' : ''].filter(Boolean).join('、') + '正在準備，晚一點再來看。</div>' : '');
       const fw = view.querySelector('#ph_who'), fx = view.querySelector('#ph_clr'), setF = (f) => { st.face = f; draw(); scrollTo(0, 0); };
-      if (fw) fw.onclick = () => TH.faces.pick({ folder: opt.folder, items: data.items, st: st.face, onApply: setF, async onChanged() { try { const d = await TH.api('album.manifest', { folder: opt.folder }), by = {}; d.items.forEach((q) => (by[q.id] = q)); data.items.forEach((q) => { const n = by[q.id]; if (n && q.kind !== 'video') { q.who = n.who; q.ask = n.ask; } }); const all = new Set(data.items.flatMap((q) => q.who || [])); st.face.names = st.face.names.filter((n) => all.has(n)); saved.del(opt.folder); draw(true); } catch (e) { TH.toast('名字存好了，重新整理照片就會更新'); } } });
+      if (fw) fw.onclick = () => TH.faces.pick({ folder: opt.folder, items: data.items, st: st.face, onApply: setF, async onChanged() { try { const d = await TH.api('album.manifest', { folder: opt.folder, nas: 1 }).then(got), by = {}; d.items.forEach((q) => (by[q.id] = q)); data.items.forEach((q) => { const n = by[q.id]; if (n && q.kind !== 'video') { q.who = n.who; q.ask = n.ask; } }); const all = new Set(data.items.flatMap((q) => q.who || [])); st.face.names = st.face.names.filter((n) => all.has(n)); saved.del(opt.folder); draw(true); } catch (e) { TH.toast('名字存好了，重新整理照片就會更新'); } } });
       const bk = view.querySelector('#ph_back'); if (bk) bk.onclick = () => { st.hid = false; draw(); scrollTo(0, 0); };
       if (fx) fx.onclick = () => setF({ names: [], all: false });
       document.documentElement.style.setProperty('--top', document.getElementById('top').offsetHeight + 'px');
@@ -196,7 +199,7 @@
       card.querySelector('#sgo').onclick = async (e) => {
         e.target.disabled = true;
         try {
-          const r = await TH.api('album.shareCreate', { folder: album.folder, days: card.querySelector('#sd').value, note: card.querySelector('#sn').value });
+          const r = await TH.api('album.shareCreate', { nas: 1, folder: album.folder, days: card.querySelector('#sd').value, note: card.querySelector('#sn').value });
           const url = TH.appUrl() + '#/s/' + r.id;
           await TH.share({ title: album.name + ' 相簿', text: album.name + ' 的旅行照片（只能看）', url });
           list();
@@ -218,7 +221,7 @@
       const me = ++turn, old = await saved.get('trips');
       if (old) this.home(view, old); else view.innerHTML = '<div class="empty">讀取相簿中…</div>';
       let r;
-      try { r = await TH.api('album.trips'); } catch (e) {
+      try { r = got(await TH.api('album.trips', { nas: 1 })); } catch (e) {
         if (!isNet(e)) await saved.del('trips');
         if (me === turn && location.hash === '#/album' && !(old && isNet(e))) failed(view, e);
         return;
@@ -283,10 +286,10 @@
       view.innerHTML = '<div class="empty">讀取照片中…</div>';
       try {
         const data = await loadAll(async () => {
-          const res = await fetch(TH.HOME_BACKEND, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'album.shared', args: { id: parts[0] || '' } }) });
+          const res = await fetch(TH.HOME_BACKEND, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'album.shared', args: { id: parts[0] || '', nas: 1 } }) });
           const j = await res.json();
           if (!j.ok) throw new Error(j.error || '讀取失敗');
-          return j.data;
+          return got(j.data);
         }, view);
         TH.setTitle(data.trip.name, null);
         view.classList.add('shared');

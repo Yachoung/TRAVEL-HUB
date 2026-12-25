@@ -6,12 +6,12 @@ set -e
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 BASE=${SORTER_BASE:-https://raw.githubusercontent.com/Yachoung/TRAVEL-HUB/main/nas/photo-sorter}
 cd "${1:-/volume1/docker/photo-sorter}"
-FILES="photo_sorter.py cull.py clock_check.py enhance.py display.py display_video.py people.py phone_import.py trip_scan.py places.json.gz trips.json retouch_standard.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md"
+FILES="photo_sorter.py cull.py clock_check.py enhance.py display.py display_video.py people.py phone_import.py trip_scan.py thumbs.py photo_server.sh photo_server.conf places.json.gz trips.json retouch_standard.json requirements.txt Dockerfile docker-compose.yml run.sh update.sh README.md"
 # 全部下載好、檢查過才一起換，不會新舊混在一起
 rm -rf .new && mkdir .new
 trap 'rm -rf .new' EXIT
 for f in $FILES; do curl -fsSL --retry 2 --max-time 120 "$BASE/$f" -o ".new/$f"; done
-bash -n .new/run.sh && bash -n .new/update.sh || { echo "新版檢查沒過，不更新"; exit 1; }
+bash -n .new/run.sh && bash -n .new/update.sh && bash -n .new/photo_server.sh || { echo "新版檢查沒過，不更新"; exit 1; }
 if docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   docker run --rm -v "$PWD/.new":/new:ro photo-sorter:1 python -c 'import ast, glob, json
 for f in glob.glob("/new/*.py"): ast.parse(open(f, encoding="utf-8").read(), f)
