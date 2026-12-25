@@ -156,10 +156,10 @@
       if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span></div>';
       else if (r.unknown && o.d.stage !== 'review') h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
-      const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), own = art && window.TH_ART.BY[art], img = own && own.day ? window.TH_ART.url(art) : k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', big = !!(img && x.must), n = route.rows.indexOf(r) + 1;
-      h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic"><img src="' + img + '" alt=""><span class="vt must">必去</span></div>' : '') +
+      const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), own = art && window.TH_ART.BY[art], img = own && own.day ? window.TH_ART.url(art) : k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', ph = TH.guide ? TH.guide.photos(x)[0] : null, big = !!(ph || (img && x.must)), n = route.rows.indexOf(r) + 1;
+      h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic' + (ph ? ' ph' : '') + '"><img src="' + esc(ph ? ph.url : img) + '" alt=""' + (ph ? ' loading="lazy"' : '') + '>' + (x.must ? '<span class="vt must">必去</span>' : '') + (ph ? '<small class="cr">' + TH.guide.credit(ph) + '</small>' : '') + '</div>' : '') +
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
-        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + more(r) + '</div>' : '') + '</div></div>';
+        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + (TH.guide ? TH.guide.btn(x, r.s.id) : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + more(r) + '</div>' : '') + '</div></div>';
     });
     if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span></div>';
     if (E.end) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '');
@@ -169,6 +169,8 @@
   DD.routeSeg = (o, dy, cur) => (dy.routes.length < 2 ? '' : '<div class="vseg" style="grid-template-columns:repeat(' + dy.routes.length + ',minmax(0,1fr))">' + dy.routes.map((r) => '<button data-route="' + r.id + '" aria-pressed="' + (r.id === cur.id) + '"><b>' + esc(r.name) + '</b><small>' + (r.members.length + ' 人' + (o.me && r.members.includes(o.me.id) ? '，你在這條' : '')) + '</small></button>').join('') + '</div>');
   DD.bindTimeline = (view, st, redraw) => {
     view.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => { st.open = st.open === b.dataset.open ? '' : b.dataset.open; redraw(); }));
+    view.querySelectorAll('[data-guide]').forEach((b) => (b.onclick = async () => { const s = await TH.docs.get(b.dataset.guide); if (s) TH.guide.open(s); }));
+    view.querySelectorAll('.pic.ph img').forEach((i) => (i.onerror = () => { i.closest('.pic').remove(); }));
     view.querySelectorAll('[data-route]').forEach((b) => (b.onclick = () => { st.route = b.dataset.route; st.open = ''; redraw(); }));
   };
 

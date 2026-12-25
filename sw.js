@@ -4,7 +4,7 @@ const CACHE = 'travelhub-v48';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'css/art.css', 'manifest.webmanifest',
   'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/art.js', 'js/lib/flat.js', 'js/lib/dayplan.js', 'js/lib/fill.js', 'js/lib/checks.js', 'js/lib/tripcheck.js', 'js/lib/prep.js', 'js/lib/countries.js',
-  'js/modules/daydata.js', 'js/modules/look.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/fill.js', 'js/modules/before.js', 'js/modules/journal.js', 'js/lib/paint.js',
+  'js/modules/daydata.js', 'js/modules/look.js', 'js/modules/today.js', 'js/modules/board.js', 'js/modules/guide.js', 'js/modules/fill.js', 'js/modules/before.js', 'js/modules/journal.js', 'js/lib/paint.js',
   'img/scenes/osaka.webp', 'img/scenes/kyoto.webp', 'img/scenes/temple.webp', 'img/scenes/fuji.webp', 'img/scenes/snow.webp', 'img/scenes/castle.webp', 'img/scenes/onsen.webp', 'img/scenes/sea.webp', 'img/scenes/garden.webp', 'img/scenes/town.webp', 'img/scenes/museum.webp', 'img/scenes/sakura.webp', 'img/scenes/flight.webp', 'img/scenes/alps.webp',
   'js/modules/trips.js', 'js/modules/explore.js', 'js/modules/watch.js', 'js/modules/photos.js', 'js/modules/faces.js', 'js/modules/album.js', 'js/modules/me.js', 'js/modules/plan.js', 'js/modules/video.js', 'js/modules/budget.js', 'js/modules/join.js', 'js/modules/souvenir.js', 'js/modules/people.js',
   /* 手繪素材（共約 2 MB），離線也要看得到 */
