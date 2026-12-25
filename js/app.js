@@ -12,6 +12,7 @@
   TH.render();
   TH.sync.status();
   TH.sync.soon();
+  setTimeout(() => TH.extras.hours(), 6000);   // 快出發的旅程：自動重查營業時間
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     const hadCtrl = !!navigator.serviceWorker.controller;
     let reloaded = false;

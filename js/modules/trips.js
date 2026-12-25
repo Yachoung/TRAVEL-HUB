@@ -30,7 +30,7 @@
       const allStops = await TH.docs.list('stop'), of = (t) => allStops.filter((s) => s.trip === t.id), md = (x) => (x ? x.slice(5).split('-').map(Number).join('/') : '');
       const when = (d) => (d.start ? d.start.slice(0, 4) + ' 年 ' + md(d.start) + (d.end ? '–' + md(d.end) : '') : '日期未定');
       const up = trips.filter((t) => !past(t)), old = trips.filter(past).reverse(), n = up[0];
-      let h = jc;
+      let h = jc + (await TH.extras.confCard());
       if (n) {
         const o = await TH.dd.load(n.id), d = n.data, todo = TH.look.unbooked(o), sights = o.stops.filter((s) => s.data.day && TH.look.kind(s.data) === 'sight').length;
         h += '<section class="next"><button class="hero big" data-id="' + esc(n.id) + '"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><span class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span></span><span class="hb"><span class="l">' + esc([countdown(d) || '日期未定', TH.look.name(d.name)[1]].filter(Boolean).join('，')) + '<strong class="serif">' + esc(TH.look.name(d.name)[0]) + '</strong>' + esc([d.city, when(d)].filter(Boolean).join('，')) + '</span></span></button>' +
@@ -40,6 +40,7 @@
       if (up.length > 1) h += '<h2 class="sec">再之後</h2>' + up.slice(1).map((t) => cover(t, 'wide')).join('');
       if (old.length) h += '<h2 class="sec">回憶</h2><div class="two">' + old.map((t) => cover(t, 'half')).join('') + '</div>';
       view.innerHTML = '<div class="v2 home">' + h + '</div>';
+      const cg = TH.$('#cf_go', view); if (cg) cg.onclick = () => TH.go('#/conflict');
       view.querySelectorAll('[data-id]').forEach((c) => (c.onclick = () => TH.go('#/trips/' + c.dataset.id)));
     }
     TH.joinBind(view);
@@ -61,8 +62,9 @@
       '<label class="f"><span>階段</span><select id="f_stage">' +
       STAGES.map((s) => '<option value="' + s[0] + '"' + (s[0] === d.stage ? ' selected' : '') + '>' + s[1] + '</option>').join('') +
       '</select></label>' +
-      '<button class="btn block" id="f_save">儲存</button>',
+      (doc ? '<button class="btn sec block" id="f_cover" style="margin-bottom:8px">換封面</button>' : '') + '<button class="btn block" id="f_save">儲存</button>',
       (card) => {
+        const cv = TH.$('#f_cover', card); if (cv) cv.onclick = () => { TH.sheet.close(); TH.extras.cover(doc, () => TH.render()); };
         TH.$('#f_save', card).onclick = async () => {
           const name = TH.$('#f_name', card).value.trim();
           if (!name) return TH.toast('請輸入名稱');
@@ -103,14 +105,14 @@
     const myPid = st.personId || (myP ? myP.id : '');
     if (myP) { const om = members.find((m) => m.data.role === 'owner' && !m.data.personId); if (om) { om.data = Object.assign({}, om.data, { personId: myP.id }); await TH.docs.save('member', om.data, { id: om.id, trip: id }); } }
     const notIn = st.backendUrl && myPid && !members.some((m) => m.data.personId === myPid) && st.role !== 'viewer';
-    const o = await TH.dd.load(id), todo = TH.look.unbooked(o);
+    const o = await TH.dd.load(id), todo = TH.look.unbooked(o), miss = st.role === 'viewer' ? [] : TH.extras.missed(o);
     const days = !o.stops.some((x) => x.data.day) ? '' : '<section><h2 class="sec">每天去哪裡</h2><div class="vcard rows dl">' + Array.from({ length: o.n }, (_, i) => {
       const k = i + 1, L = TH.look.day(o, k), rt = L.list.length ? TH.dd.myRoute(o, TH.dd.day(o, k)) : null, nt = TH.dd.nights(o, k), over = rt && rt.steps > TH.dd.limitOf(o, rt), was = k > 1 ? TH.dd.nights(o, k - 1) : null, moved = nt && nt.name && (!was || was.name !== nt.name);
       return '<button data-go="#/plan/' + id + '/' + k + '">' + (L.pic || !L.lead ? '<img src="' + L.img + '" alt="" loading="lazy">' : TH.look.thumb(L.lead)) + '<span class="grow"><small>Day ' + k + (d.start ? '　' + TH.plan.dateOf(d, k) : '') + '</small><b>' + esc(L.title) + '</b><small>' + (rt ? '<span class="' + (over ? 'bad' : '') + '">約 ' + rt.steps.toLocaleString() + ' 步</span>' : '還沒安排') + (moved ? '，' + (was ? '換住 ' : '住 ') + esc(nt.name) : '') + '</small></span>' + icon('chevron-right', 20) + '</button>';
     }).join('') + '</div></section>';
     view.innerHTML = '<div class="v2 trip"><div class="hero"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><div class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span><button class="hp" id="edit">' + icon('pencil', 16) + '修改</button></div><div class="hb"><div class="l">' + esc([d.country, d.city].filter(Boolean).join('，')) + '<h1 class="serif">' + esc(TH.look.name(d.name)[0]) + '</h1>' + (TH.look.name(d.name)[1] ? esc(TH.look.name(d.name)[1]) + '，' : '') + esc(d.start ? d.start.replace(/-/g, '/') + (d.end ? ' – ' + d.end.slice(5).replace('-', '/') : '') : '日期未定') + (countdown(d) ? '，' + esc(countdown(d)) : '') + '</div></div></div>' +
       (todo.length && d.stage !== 'review' ? '<button class="note amber" data-go="#/before/' + id + '/book">' + icon('ticket', 22) + '<span><b>' + todo.length + ' 個要先訂</b><br>' + esc(todo.map((x) => x.data.name).join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : '') +
-      '<div class="tl2">' + tools(t) + '</div>' + days +
+      TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + '</div>' + days + TH.extras.missedCard(miss) +
       (d.appUrl ? '<a class="vcard pad lnb" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">' + icon('external-link', 20) + '打開這趟的旅行 App' + icon('chevron-right', 20) + '</a>' : '') +
       (/^https:\/\//.test(d.docUrl || '') ? '<a class="vcard pad lnb" href="' + esc(d.docUrl) + '" target="_blank" rel="noopener">' + icon('file-text', 20) + '<span class="grow">原始行程檔<br><small class="muted">' + esc(d.docName || '') + '</small></span>' + icon('chevron-right', 20) + '</a>' : '') +
       '<section><h2 class="sec">成員</h2><div class="vcard pad">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
@@ -122,6 +124,7 @@
       '<button class="vbtn ghost bad" id="del">刪除這趟旅程</button></div>';
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => TH.go(b.dataset.go)));
     TH.$('#edit', view).onclick = () => editTrip(t);
+    view.querySelectorAll('[data-miss]').forEach((b) => (b.onclick = async () => { b.disabled = true; await TH.extras.keep(o, b.dataset.miss === 'all' ? miss : [miss[+b.dataset.miss]]); TH.toast('已存進收藏'); TH.render(); }));
     TH.$('#addM', view).onclick = () => TH.people.pickForTrip(t, members, () => editMember(id, null, true));
     const jm = TH.$('#joinMe', view); if (jm) jm.onclick = () => TH.people.joinTrip(t);
     view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => editMember(id, await TH.docs.get(b.dataset.m))));

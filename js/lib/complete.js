@@ -23,6 +23,7 @@
     const due = { 早餐: !has.早餐 && !off.includes('早餐') && start <= 600, 午餐: !has.午餐 && !off.includes('午餐') && start <= 750, 晚餐: !has.晚餐 && !off.includes('晚餐') && end >= 1110 };
     const go = (s) => { if (!cur || s.lat == null || cur.lat == null) return { min: 0, steps: 0 }; return I.leg(cur, s); };
     const eat = (k, from, at) => { const w = Math.max(0, at - t); idle += w; t += w; items.push({ type: 'meal', meal: k, at: t, leave: t + MEAL[k], near: from, wait: w }); t += MEAL[k]; steps += 300; due[k] = false; };
+    if (d.bag && due.早餐) eat('早餐', cur, t);   // 換飯店那天：先在原本的地方吃，再搬
     if (d.bag) { const l = go(d.bag); travel += l.min; steps += l.steps; t += l.min; items.push({ type: 'bag', name: d.bag.name, lat: d.bag.lat, lng: d.bag.lng, at: t, leave: t + 20, leg: l }); t += 20; cur = d.bag; }
     if (due.早餐) eat('早餐', cur, t);
     seq.forEach((s) => {

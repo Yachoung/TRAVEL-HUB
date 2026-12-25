@@ -87,3 +87,9 @@ button.edf{border:0;text-align:left;color:var(--ink);cursor:pointer;width:100%;p
 .edt i{font-style:normal;color:#9a3412}body:has(.dfb) #toast,body:has(.dfb) .toast{bottom:calc(var(--tabh) + var(--safe-b) + 92px)}
 .mperr{padding:140px 28px 0!important}.mperr p{font-size:16px;line-height:1.6;overflow-wrap:anywhere}
 #pk h2.sec{margin:2px 4px -4px}#pk h2.sec small{font-size:14px;font-weight:400;color:var(--sub);margin-left:8px}
+/* 每晚住哪裡、換封面、選要留哪個 */
+.stay{padding:4px 0}.stay+.stay{border-top:1px solid #f0ede6;margin-top:10px;padding-top:12px}.stay b{display:block;font-size:17px;overflow-wrap:anywhere}.stay small{font-size:14px;color:var(--sub)}.stp{display:flex;align-items:center;gap:4px;flex:none}.stp button{width:44px;height:44px;border:0;border-radius:12px;background:#f3f1ec;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}.stp button:disabled{opacity:.35}.stp em{font-style:normal;font-weight:700;min-width:44px;text-align:center}.v2 .lk{min-height:44px}
+.cvs{display:grid;grid-template-columns:1fr 1fr;gap:10px}.cvs button{border:0;padding:0;border-radius:14px;overflow:hidden;background:#eee;cursor:pointer;aspect-ratio:16/10}.cvs img{width:100%;height:100%;object-fit:cover;display:block}.cvs [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:2px}
+.cf1{padding-top:14px}.cf1 .two{margin-top:6px}.cf1 .two button{border:0;border-radius:14px;background:#f3f1ec;color:var(--ink);text-align:left;padding:12px;min-height:64px;cursor:pointer}.cf1 small{display:block;font-size:13px;color:var(--sub)}.cf1 b{font-size:16px;overflow-wrap:anywhere}#miss .ckr button,.v2.trip .ckr button{align-self:center}
+.stay .lk{border:0;background:#f3f1ec;border-radius:12px;padding:0 12px;margin-top:8px;cursor:pointer}
+#miss .vbtn{margin-top:14px}.stay+.cap,.stay~.vchips,#stays .vcard .f{margin-top:12px}

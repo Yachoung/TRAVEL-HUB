@@ -15,7 +15,8 @@
 
   /* ---------- 把旅程換成算法看得懂的樣子 ---------- */
   function input(o, st) {
-    const limit = o.members.length ? DD.limitOf(o, { members: [] }) : o.stepLimit, booked = (s) => DD.booked(o, s.id), guess = !o.base || o.base.guess, fake = st.center && { name: '住宿（還沒訂）', lat: st.center.lat, lng: st.center.lng };
+    if (st.bases) o = Object.assign({}, o, { d: Object.assign({}, o.d, { plan: Object.assign({}, o.d.plan, { bases: st.bases }) }) }); const many = ((o.d.plan && o.d.plan.bases) || []).length > 0;
+    const limit = o.members.length ? DD.limitOf(o, { members: [] }) : o.stepLimit, booked = (s) => DD.booked(o, s.id), guess = many ? ((o.d.plan || {}).bases).some((b) => b.guess) : !o.base || o.base.guess, fake = st.center && { name: '住宿（還沒訂）', lat: st.center.lat, lng: st.center.lng };
     const days = [], free = [], fest = [], lost = [], gone = [];
     const stop = (s) => { const x = s.data, c = X.catOf(x.cat, x.name), g = G[s.id]; return { id: s.id, name: x.name, lat: D.located(x) ? +x.lat : null, lng: +x.lng, stay: Number(x.stay) || 60, steps: X.steps(c), cat: c, kind: TH.look.kind(x), icon: A.why(o, st, s) !== '' || st.keep.has(s.id), periods: g ? g.periods : null, arrive: null, meal: '' }; };
     for (let day = 1; day <= o.n; day++) {
@@ -29,7 +30,7 @@
         const q = stop(s); q.pin = true; q.meal = meal; q.arrive = x.arrive && !auto ? D.M(x.arrive) : meal === '午餐' ? 720 : meal === '晚餐' ? 1080 : null; pins.push(q);
       });
       const first = pins[0], last = pins[pins.length - 1], hub1 = first && first.kind === 'move' && first.arrive != null, hub2 = day === o.n && last && last.kind === 'move' && last.arrive != null, edge = day === 1 || day === o.n;
-      const base = day === 1 && hub1 ? null : E.start || fake, endBase = hub2 ? null : E.end || (day === o.n ? E.start : null) || fake;
+      const base = day === 1 && hub1 ? null : E.start || (many ? (day === 1 ? E.end : null) : fake), endBase = hub2 ? null : E.end || (day === o.n ? E.start : null) || (many ? null : fake);
       let start = T0 && T0.start ? D.M(T0.start) : day === 1 ? 840 : 510, end = T0 && T0.end ? D.M(T0.end) : day === o.n ? 780 : 1230;
       if (day === 1 && hub1) { start = first.arrive; off.push('早餐'); } else if (first && first.arrive != null && !(T0 && T0.start)) { const l = D.located(base) && first.lat != null ? TH.plan.leg(base, first).min : 0; start = Math.min(start, first.arrive - l - (off.includes('早餐') || first.meal === '早餐' ? 0 : 45)); }
       if (hub2) end = last.arrive + last.stay;
@@ -87,12 +88,15 @@
     const draw = () => {
       const n = R.days.reduce((m, d) => m + d.seq.length, 0), zones = pts.filter((p) => Q.I.days[1] && D.located(Q.I.days[1].base) && C.dist(p, Q.I.days[1].base) > 60).length, base = o.base && !o.base.guess && o.base.lat != null ? o.base : null;
       let hotel = ''; if (!base && !(pl.bases || []).some((b) => b.lat != null)) hotel = '<b>還沒訂住宿</b><br>先用「到各景點移動最少的位置」來算。訂好後再按一次，會更準'; else if (base && !(pl.bases || []).length) { const alt = C.run(Object.assign({}, Q.I, { days: Q.I.days.map((d) => Object.assign({}, d, { base: d.base && st.center, endBase: d.endBase && st.center })) })), save = R.travel - alt.travel; if (save >= 60 && save > R.travel * 0.15) hotel = '<b>住宿可以更順路</b><br>改住景點中間的位置，整趟大約少搭 ' + hm(r5(save)) + '的車'; }
-      if (zones >= 3) hotel += (hotel ? '<br>' : '') + '<b>有 ' + zones + ' 個景點離住宿超過 60 公里</b>，建議分兩個地方住';
+      const cut = st.bases || (pl.bases || []).length ? null : window.TH_BASES.split(o.stops.filter((s) => D.located(s.data) && !st.out.has(s.id) && TH.look.kind(s.data) === 'sight' && !X.isFest(s.data.name)).map((s) => ({ name: s.data.name, lat: +s.data.lat, lng: +s.data.lng, stay: s.data.stay })), o.n, Q.I.days[0].base === null && Q.I.days[0].pins[0], (Q.I.days[o.n - 1].pins || []).slice(-1)[0]);
+      if (cut) { const ck = JSON.stringify([cut, R.travel, R.drop.length]), r2 = st.cutK === ck ? st.cutR : (st.cutR = C.run(input(o, Object.assign({}, st, { bases: cut })).I)); st.cutK = ck; st.cut = cut; hotel = '<b>景點分成 ' + cut.length + ' 個相隔很遠的區域</b><br>' + cut.map((b) => esc(b.name) + ' ' + (b.to - b.from + 1) + ' 晚').join(' → ') + (R.travel - r2.travel >= 30 ? '，路上約少 ' + hm(r5(R.travel - r2.travel)) : '') + (r2.drop.length < R.drop.length ? '，少拿掉 ' + (R.drop.length - r2.drop.length) + ' 個景點' : ''); }
+      else if (st.bases) hotel = ''; else if (zones >= 3) hotel += (hotel ? '<br>' : '') + '<b>有 ' + zones + ' 個景點離住宿超過 60 公里</b>，建議分兩個地方住';
       const drops = R.drop.map((d) => ({ id: d.id, name: d.name, why: d.save >= 10 ? '拿掉可以少搭約 ' + d.save + ' 分的車' : '時間或步數排不下' }));
       const odd = o.stops.filter((s) => s.data.wd && s.data.cat === '其他' && X.catOf('其他', s.data.name) === '其他' && !s.data.must && !X.isFest(s.data.name) && !st.out.has(s.id) && !st.keep.has(s.id) && D.located(s.data)), airy = R.days.filter((d) => d.idle >= 120 || (!Q.I.days[d.day - 1].edge && !d.seq.length)).length;
       view.innerHTML = '<div class="v2 plan" id="auto"><div><h1 class="serif">幫你排好了</h1><p class="cap" id="au_m">' + (st.msg ? esc(st.msg) : '排進 ' + n + ' 站' + (drops.length ? '，建議拿掉 ' + drops.length + ' 個' : '') + '。確認後才會改行程') + '</p></div><button class="vbtn soft" id="au_map">' + icon('map', 20) + '在地圖上看每天怎麼走</button>' +
         (st.err ? '<div class="note amber sm"><span>有些資料沒查到：' + esc(st.err) + '</span></div>' : '') +
-        (hotel ? '<div class="note amber">' + icon('hotel', 22) + '<span class="grow">' + hotel + '</span><button id="au_h">找飯店</button></div>' : '') +
+        (hotel ? '<div class="note amber">' + icon('hotel', 22) + '<span class="grow">' + hotel + '</span>' + (cut ? '<button id="au_cut">分開住</button>' : '<button id="au_h">找飯店</button>') + '</div>' : '') +
+        (st.bases ? '<section class="vcard pad"><h2>分 ' + st.bases.length + ' 個地方住</h2>' + st.bases.map((b, i) => TH.stays.row(o, b, i, st.bases.length)).join('') + (TH.stays.msg(o, st.bases) ? '<p class="hot">' + TH.stays.msg(o, st.bases) + '</p>' : '') + '<p class="cap">還沒訂，先用景點中間的位置算。換飯店那天先去放行李，只排附近。</p><button class="vbtn ghost" id="au_one">改回住同一間</button></section>' : '') +
         (R.stuck.length ? '<section class="vcard pad"><h2>這幾天排太滿，請你決定</h2><p class="cap">剩下的都是指標景點或必去，程式不會自己刪。</p>' + R.stuck.map((x) => '<div class="ckr"><span class="grow"><b>Day ' + x.day + '，' + x.why + '</b></span></div><div class="vchips">' + x.ids.map((i) => '<button data-out="' + esc(i) + '">拿掉 ' + esc(nameOf(i)) + '</button>').join('') + '</div>').join('') + '</section>' : '') +
         (drops.length || st.keep.size || st.out.size ? '<section class="vcard pad"><h2>建議拿掉</h2><p class="cap">排不下，從最繞路的開始挑。會放回待排，不會刪除。</p>' + drops.map((d) => '<div class="ckr"><span class="grow"><b>' + esc(d.name) + '</b><small>' + d.why + '</small></span><button data-keep="' + esc(d.id) + '">我要去</button></div>').join('') +
           [...st.keep].map((i) => '<div class="ckr"><span class="grow"><b>' + esc(nameOf(i)) + '</b><small>你說要去，已經排進去</small></span><button data-unkeep="' + esc(i) + '">改回建議</button></div>').join('') + [...st.out].map((i) => '<div class="ckr"><span class="grow"><b>' + esc(nameOf(i)) + '</b><small>你拿掉的，會放回待排</small></span><button data-back="' + esc(i) + '">放回來</button></div>').join('') + '</section>' : '') +
@@ -115,7 +119,7 @@
       on('[data-meal]', (b) => { const d = b.dataset.d, m = b.dataset.meal, L = st.mealOff[d] || []; st.mealOff[d] = L.includes(m) ? L.filter((q) => q !== m) : L.concat(m); again(); });
       on('[data-lock]', (b) => { const d = +b.dataset.lock; if (!st.lock.delete(d)) st.lock.add(d); again(); });
       on('[data-keep]', (b) => { st.keep.add(b.dataset.keep); again(); }); on('[data-unkeep]', (b) => { st.keep.delete(b.dataset.unkeep); again(); }); on('[data-out]', (b) => { st.out.add(b.dataset.out); st.keep.delete(b.dataset.out); again(); }); on('[data-back]', (b) => { st.out.delete(b.dataset.back); again(); });
-      on('[data-rec]', (b) => { const p = st.rec.find((q) => q.key === b.dataset.rec), i = st.adds.indexOf(p); if (i < 0) st.adds.push(p); else st.adds.splice(i, 1); again(); }); on('#au_all', () => { st.all = true; draw(); }); on('#au_h', () => TH.go('#/plan/' + id + '/wizard/3'));
+      on('[data-rec]', (b) => { const p = st.rec.find((q) => q.key === b.dataset.rec), i = st.adds.indexOf(p); if (i < 0) st.adds.push(p); else st.adds.splice(i, 1); again(); }); on('#au_all', () => { st.all = true; draw(); }); on('#au_cut', () => { st.bases = st.cut; again(); }); on('#au_one', () => { st.bases = null; again(); }); on('.stay button', (b) => { st.bases = TH.stays.act(st.bases, b) || st.bases; again(); }); on('#au_h', () => TH.go('#/plan/' + id + '/wizard/3'));
       on('#au_ok', async (b) => { b.disabled = true; try { await apply(o, st, Q, R, (t) => { b.textContent = t; }); TH.go('#/plan/' + id + '/1'); TH.toast('整趟排好了'); } catch (e) { console.error(e); TH.toast('排到一半出錯：' + e.message + '。可以按「回到補滿之前」', 6000); TH.go('#/plan/' + id + '/1'); } });
     }
     calc(); draw();
@@ -148,7 +152,7 @@
       }
     }
     let w = 0; for (const i of R.drop.map((d) => d.id).concat([...st.out], Q.fest.map((s) => s.id))) if (o.stops.some((s) => s.id === i)) await TH.docs.patch(i, { day: 0, order: ++w, arrive: '' });
-    await plan(o.id, (p) => { p.times = p.times || {}; R.days.forEach((d) => { p.times[d.day] = Object.assign({}, st.times[d.day], { start: D.T(r5(d.start)) }); }); p.mealOff = st.mealOff; p.autoAt = TH.now(); if (!p.base && !(p.bases || []).length && st.center) p.base = { name: '景點中心（暫定住宿）', lat: st.center.lat, lng: st.center.lng, guess: true }; });
+    await plan(o.id, (p) => { p.times = p.times || {}; R.days.forEach((d) => { p.times[d.day] = Object.assign({}, st.times[d.day], { start: D.T(r5(d.start)) }); }); p.mealOff = st.mealOff; p.autoAt = TH.now(); if (st.bases) TH.stays.write(p, st.bases); if (!p.base && !(p.bases || []).length && st.center) p.base = { name: '景點中心（暫定住宿）', lat: st.center.lat, lng: st.center.lng, guess: true }; });
     if (!(await TH.settings.get('backendUrl'))) return;
     try { await food(o, Q, meals, say); await loose(o, say); } catch (e) { console.warn('補店家', e.message); TH.toast('景點排好了，店家沒查完：' + e.message, 5000); }
   }

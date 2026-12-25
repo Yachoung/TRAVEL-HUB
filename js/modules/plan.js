@@ -28,7 +28,7 @@
   function leg(a, b) {
     const d = km(a, b) * 1.3; // 直線換成實際路程
     if (d <= 1.2) return { mode: '走路', min: Math.round(d * 14) + 3, steps: Math.round(d * 1350), km: d };
-    return { mode: d > 25 ? '電車／巴士（長程）' : '電車／巴士', min: Math.round(18 + d * 2.2), steps: 900, km: d };
+    return { mode: d > 25 ? '電車／巴士（長程）' : '電車／巴士', min: Math.round(18 + Math.min(d, 60) * 2.2 + Math.max(0, d - 60) * 0.7), steps: 900, km: d };   // 60 公里以上當成特急；新幹線會更快，要自己填班次
   }
   /** Google 真實路線（按「更新交通時間」才會有）：存在站點的 rt／rtBack，起點終點沒變才用 */
   const ptKey = (p) => (p && p.lat != null ? (+p.lat).toFixed(4) + ',' + (+p.lng).toFixed(4) : '?');
@@ -200,9 +200,11 @@
     if (w.step === 3) {
       /* 從第 2 步過來用勾選的景點；直接跳來（例如只想換飯店）就用目前行程裡的景點 */
       const fromStops = !(w.all && Object.values(w.picked).some(Boolean));
-      const sel = fromStops ? stopsNow.map((x) => Object.assign({ key: x.id }, x.data)) : w.all.filter((x) => w.picked[x.key]);
+      const all0 = fromStops ? stopsNow.map((x) => Object.assign({ key: x.id }, x.data)) : w.all.filter((x) => w.picked[x.key]);
+      /* 分幾個地方住：只看離這一處最近的景點、用這一處的入住和退房日 */
+      const BS = w.stay != null ? (d.plan && d.plan.bases) || [] : [], ST = BS[w.stay], near = ST && all0.filter((x) => x.lat != null && BS.every((b) => b === ST || b.lat == null || km(ST, x) <= km(b, x))), sel = near && near.length ? near : all0;
       const city = (w.areas[0] || d.city || '').split('・')[0];
-      const ci = d.start || '', co = d.end || '';
+      const ci = ST && d.start ? TH.dd.dateIso(d, ST.from) : d.start || '', co = ST && d.start ? TH.dd.dateIso(d, ST.to + 1) : d.end || '';
       const ctr = w.ctr || (w.ctr = centerOf(sel));
       const c = ctr.c;
       if (!w.hq) {
@@ -354,6 +356,7 @@
         if (fromStops) {
           /* 只換住宿：行程不重排，每天的交通從新住宿重新算 */
           const t2 = await TH.docs.get(tripId);
+          if (ST) { const p2 = JSON.parse(JSON.stringify(t2.data.plan || {})), was = JSON.parse(JSON.stringify(p2.bases)); p2.bases[w.stay] = Object.assign({}, p2.bases[w.stay], w.base, { guess: !!w.base.guess }); TH.stays.write(p2, p2.bases); await TH.docs.patch(tripId, { plan: p2 }); await TH.stays.bags(tripId, was, p2.bases); TH.toast('已改住宿：' + w.base.name); delete W[tripId]; TH.go('#/plan/' + tripId + '/stays'); return; }
           await TH.docs.save('trip', Object.assign({}, t2.data, { plan: Object.assign({}, t2.data.plan || {}, { base: w.base, areas: w.areas }) }), { id: tripId });
           TH.toast('已改住宿：' + w.base.name);
           delete W[tripId]; TH.go('#/plan/' + tripId); return;
@@ -523,7 +526,9 @@
 
   TH.register({
     id: 'plan', title: '行程規劃', tab: null, parent: 'trips',
-    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : TH.board(view, args[0], args[1])),
+    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : args[1] === 'stays' ? TH.stays.page(view, args[0]) : TH.board(view, args[0], args[1])),
   });
-  TH.plan = { centerOf, draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
+  /** 幫第 i 處住宿找飯店 */
+  const hotelFor = async (tripId, i) => { const t = await TH.docs.get(tripId), b = ((t.data.plan || {}).bases || [])[i]; W[tripId] = { step: 3, areas: (t.data.plan && t.data.plan.areas) || [], picked: {}, base: b && !b.guess ? { name: b.name, lat: b.lat, lng: b.lng, hotel: true } : null, lib: {}, stay: b ? i : null }; TH.go('#/plan/' + tripId + '/wizard/3'); };
+  TH.plan = { hotelFor, centerOf, draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
 })();
