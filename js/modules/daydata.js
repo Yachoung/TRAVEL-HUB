@@ -34,9 +34,17 @@
     const start = day === 1 && hub(L[0]) ? null : DD.startBase(o, day), end = day === o.n && (hub(L[L.length - 1]) || ((o.d.plan && o.d.plan.bases) || []).length) ? null : DD.nights(o, day), swap = !!(start && end && !same(start, end));
     return { start, end, swap, missing: !end && day < o.n && L.length > 0, last: day === o.n, drop: L.findIndex((s) => TH.look.kind(s.data) === 'hotel') };
   };
-  /** 換飯店那天，新飯店之前就排了景點或餐廳＝拖著行李玩 */
-  DD.dragging = (o, day) => { const e = DD.ends(o, day); if (!e.swap) return []; const L = o.stops.filter((s) => s.data.day === day).sort((a, b) => a.data.order - b.data.order); return (e.drop < 0 ? L : L.slice(0, e.drop)).filter((s) => /sight|food|shop/.test(TH.look.kind(s.data)) && !s.data.bagOk); };
   DD.day = (o, day) => D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.ends(o, day).start, fn, DD.ends(o, day).end);
+  /** 整趟檢查（規則在 js/lib/tripcheck.js）。分開走時每條路線都查，同樣的只列一次 */
+  DD.tripCheck = (o) => {
+    const mk = (pick) => window.TH_TRIPCHECK.run({ n: o.n, bases: (o.d.plan && o.d.plan.bases) || [], days: Array.from({ length: o.n }, (_, i) => {
+      const day = i + 1, e = DD.ends(o, day), all = DD.day(o, day).routes, rt = all[pick] || all[0];
+      return { day, start: e.start, end: e.end, swap: e.swap, last: e.last, out: rt.start, home: rt.end, back: rt.back && { min: rt.back.min, set: !!rt.back.real }, rows: rt.rows.map((r) => { const x = r.s.data; return { id: r.s.id, name: x.name, kind: TH.look.kind(x), lat: x.lat, lng: x.lng, arrive: r.arrive, leave: r.leave, eta: r.eta, bagOk: !!x.bagOk, plane: !!r.leg && TH.look.legIcon(r.leg) === 'plane', leg: r.leg && { min: r.leg.min, set: !!(r.leg.set || r.leg.real) } }; }) };
+    }) });
+    const most = Math.max(1, ...Array.from({ length: o.n }, (_, i) => o.tracks.filter((t) => t.data.day === i + 1).length)), seen = {}, out = [];
+    for (let k = 0; k < most; k++) mk(k).forEach((c) => { const key = [c.day, c.title, c.id].join('|'); if (!seen[key]) { seen[key] = 1; out.push(c); } });
+    return out;
+  };
   DD.limitOf = (o, r) => { const ms = r.members.length ? o.members.filter((m) => r.members.includes(m.id)) : o.members; const l = ms.map((m) => Number(m.data.stepLimit) || 0).filter(Boolean); return l.length ? Math.min(...l) : o.stepLimit; };
   /** 預設看自己那條路線 */
   DD.myRoute = (o, dy, want) => dy.routes.find((r) => r.id === want) || dy.routes.find((r) => o.me && r.members.includes(o.me.id)) || dy.routes[0];

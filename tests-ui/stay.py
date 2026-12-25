@@ -19,6 +19,6 @@ with sync_playwright() as p:
     assert '出發\n' not in d[0] and '今晚住這裡' in d[0] and d[0].count('自由活動')==1,d[0]   # 飛機跨時區不算空檔
     assert '甲飯店' in d[1] and '今天換飯店' in d[1] and '乙飯店' in d[1] and '還沒放行李就去玩' in d[1],d[1]
     assert d[2].count('乙飯店')==2 and '回到住宿' in d[2];assert '退房' in d[3] and '回到住宿' not in d[3]
-    d=run(1);assert '今晚還沒設定住哪裡' in d[1] and '今晚還沒設定住哪裡' not in d[3],d
-    d=run(2);assert '出發' not in d[0].split('｜')[0] and d[1].count('甲飯店')==2 and '回到住宿' not in d[3],d
+    d=run(1);assert '沒有設定住宿' in d[1] and '今晚還沒設定住哪裡' in d[1] and '今晚還沒設定住哪裡' not in d[3],d
+    d=run(2);assert '出發' not in d[0].split('｜')[0] and d[1].split('｜')[0].count('甲飯店')==2 and '回到住宿' not in d[3],d
 assert not errs,errs;print('住宿頭尾通過')

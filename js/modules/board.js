@@ -45,14 +45,14 @@
       const limits = {}; dy.routes.forEach((r) => (limits[r.id] = DD.limitOf(o, r)));
       const mine = date ? window.TH_CHECKS.run(D.forChecks(dy, { date, limits, booked: (id) => DD.booked(o, id), open: (s, at) => (!D.located(s.data) || window.TH_TAX.isFest(s.data.name) ? false : DD.openOf(o, s, date, at)) })).filter((c) => c.route === rt.name) : [];
       rt.rows.forEach((r) => { if (window.TH_TAX.isFest(r.s.data.name)) mine.unshift({ level: '提醒', title: '這是活動，要確認日期', stop: r.s.data.name, detail: '不是這幾天就不會有', id: r.s.id }); });
-      const drag = DD.dragging(o, day); if (drag.length && o.d.stage !== 'review') mine.unshift({ level: '提醒', title: '還沒放行李就去玩', stop: drag[0].data.name, detail: '換飯店這天先到新飯店放行李，或前一天先把行李寄過去', id: drag[0].id });
+      if (o.d.stage !== 'review') mine.unshift(...DD.tripCheck(o).filter((c) => c.day === day));
       const late = mine.filter((c) => c.title === '會合會遲到').map((c) => c.stop), g = {};
       mine.forEach((c) => { if (c.title === '趕不上' && late.includes(c.stop)) return; if (c.title === '會合會遲到') c.id = (rt.rows.find((r) => r.s.data.name === c.stop) || { s: {} }).s.id; (g[c.title] = g[c.title] || { level: c.level, title: c.title, list: [] }).list.push(c); });
       if (o.edit && o.d.stage !== 'review') TH.fill.thin(o, day, rt).forEach((x) => (g['thin' + x.half] = { level: '提醒', title: x.half + '有點空', fill: 1, list: [{ detail: x.why }] }));
       if (o.edit && o.d.stage !== 'review' && TH.fill.low(o, day, rt)) g.low = { level: '提醒', title: '步數偏少', fill: 1, low: 1, list: [{ detail: '約 ' + rt.steps.toLocaleString() + ' 步，下限 ' + Number(o.stepMin).toLocaleString() + '。可以在兩站中間多排幾個地方' }] };
       rows = Object.values(g); const nh = g['沒有營業時間資料'], bad = rows.filter((x) => x.level === '錯誤').length, tip = rows.filter((x) => x.level === '提醒').length;
       h += '<section class="vcard pad ck"><div class="ckh"><span class="bx">' + icon('shield-check', 22) + '</span><span class="grow"><h2>檢查小幫手</h2><small>' + (!date ? '旅程填了日期才能檢查' : !rows.length ? '沒有發現問題' : [bad && bad + ' 個問題', tip && tip + ' 個提醒', nh && nh.list.length + ' 個地方還沒查營業時間'].filter(Boolean).join('、')) + '</small></span></div>' +
-        rows.map((x, i) => '<div class="ckr"><span class="grow"><b>' + (x.level === '錯誤' ? icon('triangle-alert', 17) : '') + esc(x.title === '沒有營業時間資料' ? '營業時間還沒查' : x.title) + '</b><small>' + esc(x.list.length > 1 || x.title === '沒有營業時間資料' ? x.list.map((c) => c.stop).filter(Boolean).join('、') : [x.list[0].stop, x.list[0].detail + (x.title === '步數超過上限' ? '，移一個到別天，或改搭車' : '')].filter(Boolean).join('：')) + '</small></span>' + (x.title === '步數超過上限' ? '' : '<button data-ck="' + i + '">' + (x.low ? '找地方' : x.fill ? '補滿' : x.title === '沒有營業時間資料' ? '現在查' : /沒排/.test(x.title) ? '找餐廳' : x.title === '還沒預約或買票' ? '加票券' : x.title === '前面空了很久' ? '加景點' : '看這站') + '</button>') + '</div>').join('') + '</section>';
+        rows.map((x, i) => '<div class="ckr"><span class="grow"><b>' + (x.level === '錯誤' ? icon('triangle-alert', 17) : '') + esc(x.title === '沒有營業時間資料' ? '營業時間還沒查' : x.title) + '</b><small>' + esc(x.list.length > 1 || x.title === '沒有營業時間資料' ? x.list.map((c) => c.stop).filter(Boolean).join('、') : [x.list[0].stop, x.list[0].detail + (x.title === '步數超過上限' ? '，移一個到別天，或改搭車' : '')].filter(Boolean).join('：')) + '</small></span>' + (/^(步數超過上限|跟前一天接不起來|同一晚有兩間住宿|住宿天數不平均)$/.test(x.title) || (x.title === '沒有設定住宿' && o.d.plan && (o.d.plan.bases || []).length) ? '' : '<button data-ck="' + i + '">' + (x.low ? '找地方' : x.fill ? '補滿' : x.title === '沒有營業時間資料' ? '現在查' : /沒排/.test(x.title) ? '找餐廳' : x.title === '還沒預約或買票' ? '加票券' : /^(前面空了很久|有一段空檔|太早結束|玩的時間偏少)$/.test(x.title) ? '加景點' : x.title === '沒有設定住宿' ? '設定住宿' : '看這站') + '</button>') + '</div>').join('') + '</section>';
     }
     h += '<div class="foot"><button id="tod">看今天頁</button>' + (o.edit ? '<button id="redo">重新引導</button><button id="hotel">' + (o.base ? '換住宿' : '設定住宿') + '</button>' : '') + (day > 0 && rt.rows.length && DD.startBase(o, day) && DD.nights(o, day) && o.edit ? '<button id="rt">查真實交通時間</button>' : '') + '</div><p class="cap">' + (rt.real && day ? '走路時間來自 Google 路線。' : '交通時間是用距離估的。') + '日本的電車班次請按「導航」看。</p></div>';
     view.innerHTML = h;
@@ -89,7 +89,9 @@
       }
       if (/沒排/.test(x.title)) { const at = /午餐/.test(x.title) ? 720 : 1080, near = rt.rows.filter((r) => D.located(r.s.data)).sort((p, q) => Math.abs(p.leave - at) - Math.abs(q.leave - at))[0]; return near ? food(near.s) : TH.toast('先幫景點定位'); }
       if (x.title === '還沒預約或買票') return newTk(s);
-      if (x.title === '前面空了很久') return addStop(o, day, tracks.length ? rt.id : '', again, s);
+      if (x.title === '沒有設定住宿') return TH.go('#/plan/' + tripId + '/wizard/3');
+      if (/^(太早結束|玩的時間偏少)$/.test(x.title)) return addStop(o, day, tracks.length ? rt.id : '', again);
+      if (/^(前面空了很久|有一段空檔)$/.test(x.title)) return addStop(o, day, tracks.length ? rt.id : '', again, s);
       const id = c.id || (rt.rows[rt.rows.length - 1] || { s: {} }).s.id; st.open = id; await again(); const el = document.getElementById('c_' + id); if (el) el.scrollIntoView({ block: 'center' });
     });
     const click = (id, f) => { const b = view.querySelector('#' + id); if (b) b.onclick = () => f(b); };
