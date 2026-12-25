@@ -65,7 +65,7 @@
     const p = m.pack, li = (ok, t) => '<p class="ln">' + icon(ok ? 'check' : 'circle-help', 18) + t + '</p>', d = p.at ? new Date(p.at) : null;
     return '<section class="vcard pad pk"><div class="ckh"><span class="bx">' + icon(p.ok ? 'check' : 'wifi-off', 22) + '</span><span class="grow"><h2>旅程離線包</h2><small class="cap">' + esc(packTxt(p)) + (d ? '，' + (d.getMonth() + 1) + '/' + d.getDate() + ' 下載過' : '') + '</small></span></div>' +
       li(p.app, 'App 和行程') + (m.o.edit ? li(p.have === p.refs, '票面 ' + p.have + ' / ' + p.refs) : '') + li(!p.dirty, p.dirty ? p.dirty + ' 筆修改還沒上傳' : '修改都上傳了') +
-      '<button class="vbtn soft" data-do="pack">' + icon('download', 20) + (p.ok ? '檢查有沒有更新' : '全部下載到手機') + '</button><p class="cap">每支手機都要各按一次。離線地圖和翻譯字卡還沒做。</p></section>';
+      '<button class="vbtn soft" data-do="pack">' + icon('download', 20) + (p.ok ? '檢查有沒有更新' : '全部下載到手機') + '</button><p class="cap">每支手機都要各按一次。翻譯字卡還沒做。</p><button class="vbtn soft" data-do="map">' + icon('map', 20) + '離線地圖</button></section>';
   }
 
   const head = (m, t, s) => '<header><h1 class="serif">' + t + '</h1>' + (s ? '<p class="cap">' + s + '</p>' : '') + '</header>';
@@ -129,7 +129,7 @@
     const bk = (id) => o.bookings.find((b) => b.id === id), stop = (id) => o.stops.find((s) => s.id === id);
     const look = async (b, ok) => { await TH.docs.patch(b.dataset.x, { look: { at: DD.today(), date: b.dataset.d, ok } }); const y = scrollY; await TH.render(); scrollTo(0, y); };
     const DO = {
-      go: (b) => TH.go(b.dataset.x), pack: (b) => download(m, b), tk: (b) => DD.ticketView(o, bk(b.dataset.x)), newtk: () => DD.ticketEdit(o, null, { type: '機票' }),
+      go: (b) => TH.go(b.dataset.x), map: () => TH.tmap.sheet(o), pack: (b) => download(m, b), tk: (b) => DD.ticketView(o, bk(b.dataset.x)), newtk: () => DD.ticketEdit(o, null, { type: '機票' }),
       got: (b) => { const s = stop(b.dataset.x), x = s.data; DD.ticketEdit(o, null, { name: x.name, ref: s.id, useDate: m.date(x.day), useTime: x.arrive || '', type: /餐/.test(x.cat || x.name) ? '餐廳訂位' : '門票' }); },
       keep: async (b) => { const x = bk(b.dataset.x); await TH.docs.patch(x.id, { cancelKeep: true }); TH.toast('好，不再提醒'); TH.render(); },
       tick: async (b) => { const t = m[b.dataset.g][+b.dataset.x], done = !t.done, g = b.dataset.g === 'list' ? 'list' : 'todo'; if (t.ids.length) for (const id of t.ids) { await TH.docs.patch(id, { done }); } else await TH.docs.save('todo', { group: g, key: t.key, from: t.from || '', title: t.title, due: t.due || '', done }, trip); const y = scrollY; await TH.render(); scrollTo(0, y); },

@@ -16,12 +16,12 @@ up() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; 
 
 shown() { [ -d display_work ] && echo display_work || echo display; }
 start_web() {
-  mkdir -p thumbs/s thumbs/m
+  mkdir -p thumbs/s thumbs/m maps
   ( umask 077; k=$(cat "$S/key"); while IFS= read -r l; do printf '%s\n' "${l//__KEY__/$k}"; done < photo_server.conf > "$S/nginx.conf" )
   docker rm -f photo-web >/dev/null 2>&1
   docker run -d --name photo-web --restart unless-stopped --network photo-in --memory 128m --pids-limit 64 \
     --read-only --tmpfs /tmp --cap-drop ALL --cap-add SETUID --cap-add SETGID --security-opt no-new-privileges \
-    -v "$PWD/$S/nginx.conf":/etc/nginx/nginx.conf:ro -v "$PWD/$(shown)":/srv/display:ro -v "$PWD/thumbs":/srv/thumbs:ro \
+    -v "$PWD/$S/nginx.conf":/etc/nginx/nginx.conf:ro -v "$PWD/$(shown)":/srv/display:ro -v "$PWD/thumbs":/srv/thumbs:ro -v "$PWD/maps":/srv/maps:ro \
     "$WEB_IMG" nginx -g 'daemon off;' >/dev/null
 }
 start_gate() {
@@ -111,6 +111,8 @@ check() {
   up photo-gate || start_gate; up photo-web && web_ok || start_web
   # 展示版資料夾換過（第一次建立 display_work）就要重掛
   docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' photo-web | grep -qF "$PWD/$(shown) " || start_web
+  # 舊的設定沒有地圖資料夾，或設定檔更新過：重開一次
+  { docker inspect -f '{{range .Mounts}}{{.Source}} {{end}}' photo-web | grep -qF "$PWD/maps " && [ ! photo_server.conf -nt "$S/nginx.conf" ]; } || start_web
   a=$(web_ok && try_photo) && echo "照片出口正常（$(state)）" || { echo "照片出口有問題：$a"; return 1; }
 }
 code() { ( umask 027; printf 'https://%s#%s\n' "$1" "$(cat "$S/key")" > "$S/設定碼.txt" ); }

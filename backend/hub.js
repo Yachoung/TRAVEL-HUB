@@ -825,7 +825,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 47 }; },
+    'ping': function () { return { pong: true, version: 48 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -865,6 +865,15 @@ var HUB_EXPORT = (function () {
         return c;
       });
       return { updated: updated, origin: 'KHH', cities: cities };
+    },
+
+    /* ---------- 離線地圖：圖磚檔在家裡 NAS（nas/photo-sorter/maps.sh），給簽過章的網址，手機自己分段下載 ----------
+     * 只是公開的 OpenStreetMap 資料，但一樣要簽章，免得家裡網路被陌生人用光 */
+    'maps.files': function (a, who) {
+      need_(who, 'viewer');
+      var n = nasImg_(who, { nas: 1 }); if (!n) return {};
+      var out = {}; ['jp', 'tw', 'kr', 'vn'].forEach(function (k) { var f = 'maps/' + k + '.pmtiles'; out[k] = 't/' + n.until + '/' + md5_(n.until + '/' + f + ' ' + n.key) + '/' + k + '.pmtiles'; });
+      return { base: n.base, until: n.until, files: out };
     },
 
     /* ---------- 景點庫 ---------- */

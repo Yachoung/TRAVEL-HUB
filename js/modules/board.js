@@ -20,6 +20,7 @@
     if (o.edit && o.d.stage !== 'review') h += '<button class="vcard pad autob" id="auto_go">' + icon('sparkles', 22) + '<span class="grow"><b>由程式補滿整趟</b><small>排順序、分天數、補三餐和休息</small></span>' + icon('chevron-right', 20) + '</button>' + ((await TH.auto.canUndo(tripId)) ? '<button class="vbtn ghost" id="auto_undo">回到補滿之前</button>' : '');
     let rows = [];
     if (day === 0) {
+      if (wait.some((s) => D.located(s.data))) h += '<button class="vbtn soft" id="wmap">' + icon('map', 20) + '在地圖上看</button>';
       h += '<p class="cap">還沒排進哪一天的地方。</p>' + (wait.length ? wait.map((s) => '<div class="vcard pad wt"><b>' + esc(s.data.name) + '</b><span class="tgs">' + (DD.unsure(s.data) ? '<span class="vt amber">位置待確認</span>' : '') + (s.data.must ? '<span class="vt must">必去</span>' : '') + '<span class="vt">' + esc(window.TH_TAX.catOf(s.data.cat, s.data.name)) + '</span>' + (s.data.area ? '<span class="vt">' + esc(s.data.area) + '</span>' : '') + '</span>' + (o.edit ? '<div class="btw"><select data-mv="' + s.id + '" aria-label="排到哪天"><option value="">排到哪天</option>' + dayOpts(0) + '</select><button class="icb s" data-rm="' + s.id + '" aria-label="移除">' + icon('trash-2', 20) + '</button></div>' : '') + '</div>').join('') : '<div class="vcard pad mid"><p class="cap">都排好了</p></div>');
     } else {
       const lim = DD.limitOf(o, rt), dt = date ? new Date(date + 'T00:00:00') : null;
@@ -60,6 +61,7 @@
     view.innerHTML = h;
 
     /* ---------- 操作 ---------- */
+    const rm = view.querySelector('.rmap'); if (rm) { view.querySelector('.rmo').onclick = () => TH.tmap.trip(o, day); TH.tmap.mini(rm, TH.tmap.groupsOf(o).find((g) => g.day === day)); }
     const on = (q, f, ev) => view.querySelectorAll(q).forEach((b) => (b[ev || 'onclick'] = () => f(b)));
     const mealOf = (s) => { const r = rt && rt.rows.find((q) => q.s.id === s.id); return r ? TH.auto.mealOf(s.data, r.arrive) : ''; };
     const move = async (s, to) => { if (to !== s.data.day && s.data.day) await TH.auto.skipMeal(o, s.data.day, mealOf(s)); const p = { day: to, order: to ? nextOrder(to) : 0, track: '' }; if (s.data.arrive && to !== s.data.day) p.arrive = ''; await save(s, p); st.open = ''; again(); TH.toast(to ? '已移到 Day ' + to : '已放回待排'); };
@@ -102,7 +104,7 @@
     click('fill', () => TH.fill.open(o, day, rt, again)); click('tea', () => TH.fill.tea(o, day, rt, again, 'eat')); click('buy', () => TH.fill.tea(o, day, rt, again, 'shop'));
     on('[data-more]', async (b) => { const s = stop(b.dataset.more), q = s.data.more[+b.dataset.q]; b.disabled = true; await TH.fill.put(o, day, s.id, q); TH.toast('已加入 ' + q.name); again(); });
     on('[data-nomeal]', async (b) => { await TH.auto.skipMeal(o, day, b.dataset.nomeal); again(); });
-    click('auto_go', () => TH.go('#/plan/' + tripId + '/auto')); click('tms', () => TH.auto.times(o, day, rt, again));
+    click('wmap', () => TH.tmap.trip(o, -1)); click('auto_go', () => TH.go('#/plan/' + tripId + '/auto')); click('tms', () => TH.auto.times(o, day, rt, again));
     click('auto_undo', async () => { if (!confirm('行程會回到按「補滿整趟」之前的樣子。之後你自己新加的站會留著。確定？')) return; await TH.auto.undo(tripId); again(); TH.toast('已經回到之前'); });
     click('add', () => addStop(o, day, tracks.length ? rt.id : '', again)); click('tod', () => TH.go('#/today/' + tripId)); click('split', () => splitSheet(o, day, tracks, again));
     click('redo', () => confirm('重新引導會重排整趟。必去、約好時間、分開走和有票券的站會留著，其他會清掉重排。要繼續嗎？') && TH.go('#/plan/' + tripId + '/wizard/1')); click('hotel', () => TH.go('#/plan/' + tripId + '/wizard/3'));

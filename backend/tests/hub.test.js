@@ -291,3 +291,8 @@ test('照片在 NAS：只有設定好才用、每個檔案各自簽章、清單�
   const real = Date.now; Date.now = () => real() + 400000; try { down = true; A.equal(f.call('album.manifest', { folder: '2026 京都', nas: 1 }).items.length, 2); Object.keys(mem).forEach((k) => delete mem[k]); A.throws(() => f.call('album.manifest', { folder: '2026 京都', nas: 1 }), /連不到家裡的 NAS/); } finally { Date.now = real; }
   f.call('config.set', { name: 'NAS_IMG', value: '' }); A.deepEqual(f.call('album.trips', { nas: 1 }).trips.map((x) => x.folder), ['OLD']);
 });
+test('離線地圖：沒開照片出口就沒有；有開給簽章網址，別人要等開放', () => {
+  const C = require('crypto'), key = 'b'.repeat(64), f = require('./fake.js')({ fetch: () => ({ getResponseCode: () => 200, getContentText: () => '{}' }) });
+  A.deepEqual(f.call('maps.files'), {}); f.call('config.set', { name: 'NAS_IMG', value: 'https://trip-photos.t1.ts.net#' + key }); const r = f.call('maps.files'); A.equal(r.base, 'https://trip-photos.t1.ts.net');
+  const m = /^t\/(\d{10})\/([\w-]{22})\/jp\.pmtiles$/.exec(r.files.jp); A.equal(m[2], C.createHash('md5').update(m[1] + '/maps/jp.pmtiles ' + key).digest('base64url')); A.ok(!JSON.stringify(r).includes(key)); A.deepEqual(f.call('maps.files', {}, 'ED'), {});
+});

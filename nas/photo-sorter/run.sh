@@ -142,6 +142,8 @@ publish() {
 # 照片由 NAS 直接給：先做小圖再交出清單；出口沒開或舊了就順便處理
 small() { [ -f state/nas_images ] && [ ${#MOUNT[@]} -gt 0 ] || return 0; bash ./photo_server.sh small >> logs/照片出口.txt 2>&1; }
 if [ -n "$EXEC" ] && [ -f state/nas_images ]; then { date '+%F %T'; bash ./photo_server.sh check; } > logs/照片出口.txt 2>&1; tail -n 1 logs/照片出口.txt; fi
+# 離線地圖：在背景抓，不讓照片整理等
+if [ -n "$EXEC" ] && [ -f state/nas_images ] && [ -f maps.sh ]; then ( bash ./maps.sh check > logs/離線地圖.txt 2>&1 & ); fi
 small
 publish
 # 照片先上傳，影片再慢慢轉（做到 18:00，沒做完隔天接著做）
