@@ -63,7 +63,7 @@ MEDIA_EXT = IMAGE_EXT | VIDEO_EXT
 SKIP_DIR_RE = re.compile(r"^(@eaDir|#recycle|#snapshot|\..*|_.*)$")
 # 已經整理過的檔名前綴：12-7_101341_粗勇_IMG_7140.jpg → 來源「粗勇」、原名 IMG_7140
 PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_(\d{6})_([^_]+)_(.+)$")
-DAY_FOLDER_RE = re.compile(r"^Day\d+\b")
+DAY_FOLDER_RE = re.compile(r"^(?:Day\d+\b|20\d{6})")      # DayN、20260221薩爾茲堡：是日期，不是誰拍的
 # 只有日期的舊檔名：12-8_粗勇_IMG_4810.jpg（12/8 Claude 修圖上傳的）
 SHORT_PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_([^_\d][^_]*)_(.+)$")
 # 雲端每天資料夾：Day4 12-08 京都 清水寺… → 12/8
@@ -703,6 +703,23 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
                     pt = prefix_time(Path(fn).stem, t)
                     if pt and not Path(fn).stem.endswith("_edit"):
                         known.setdefault(t.id, {})[core_name(Path(fn).stem)] = pt
+    # 旅程資料夾已有的：同原名、同一秒 → 同一張（手機備份帶進來一份、朋友群組下載又一份，位元組不同所以雜湊比不出來）
+    twin: dict[tuple, list] = {}
+    for t in trips:
+        if (out_root / t.folder).is_dir():
+            for q in iter_inbox(out_root / t.folder):
+                pt = prefix_time(q.stem, t)
+                if pt and q.suffix.lower() in MEDIA_EXT and not q.stem.endswith("_edit"):
+                    twin.setdefault((t.id, core_name(q.stem), pt.replace(microsecond=0), q.suffix.lower() in VIDEO_EXT), []).append(q)
+
+    def same_shot(a: Path, b: Path) -> bool:
+        if a.suffix.lower() in VIDEO_EXT:
+            return True                                  # 同原名、同一秒開始的影片
+        try:
+            (h1, r1), (h2, r2) = FpIndex.fingerprint(a), FpIndex.fingerprint(b)
+        except Exception:
+            return False
+        return abs(r1 - r2) <= .02 * max(r1, r2) and bin(h1 ^ h2).count("1") <= 24
     count = 0
     outside: dict[str, int] = {}
     fresh: dict[str, int] = {}
@@ -744,6 +761,17 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
                 note += ("，執行時會刪除收件夾這份" if delete_dups else "，執行時保留")
             rows.append(Row("略過-重複", dest_name=dup.name, note=note, **base_row))
             return
+
+        if root == inbox and not tsrc.startswith("⚠") and not stem.endswith("_edit"):
+            old = next((q for q in twin.get((plc.trip.id, core, plc.local.replace(microsecond=0), path.suffix.lower() in VIDEO_EXT), ()) if q.exists() and same_shot(path, q)), None)
+            if old is not None:
+                note = f"跟 {old.name} 是同一張（同原名、同一秒）"
+                if execute and delete_dups:
+                    import cull
+                    cull.to_trash(path, state_dir)
+                    note += "，收件夾這份移到待刪照片，30 天後刪除"
+                rows.append(Row("略過-重複", dest_name=old.name, note=note, **base_row))
+                return
 
         target = dest_dir / name
         if target.exists() or target in planned:
