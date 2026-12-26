@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.33.2';
+  TH.VERSION = '0.33.3';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);

@@ -66,11 +66,15 @@
       '<div class="pw-bar" hidden><button class="btn small sec" data-b="no">取消</button><b></b><button class="btn small" data-b="ok">下載</button></div>';
     const g = box.querySelector('.pw-g'), tiles = [...box.querySelectorAll('.pw-t')], heads = [...box.querySelectorAll('.pw-d')], lab = box.querySelector('.pw-lab'), bar = box.querySelector('.pw-bar');
     /* 只載入看得到附近的；放大時先留著舊圖，新圖好了才換 */
+    /* 滑過去了、離開這一頁：還沒載完的就取消。不取消會一直排隊，家裡 NAS 一次只能傳幾張，下一頁的照片會等到像當掉（使用者 2026-12-26） */
+    const wait = new Map();   // 照片格 → 正在換的大圖
+    const drop = (im) => { const n = wait.get(im); if (n) { n.onload = null; n.src = ''; wait.delete(im); im.dataset.w = 1; } if (im.hasAttribute('src') && !im.complete) { im.onerror = null; im.removeAttribute('src'); im.dataset.w = 0; } };
     const io = new IntersectionObserver((es) => es.forEach((e) => {
-      if (!e.isIntersecting) return; const im = e.target.firstChild, w = SIZE[cols]; if (+im.dataset.w >= w) return;
+      if (!e.isIntersecting) return drop(e.target.firstChild);
+      const im = e.target.firstChild, w = SIZE[cols]; if (+im.dataset.w >= w) return;
       const x = o.items[e.target.dataset.i]; im.dataset.w = w;
-      if (!im.src) { let k = 0; im.onerror = () => { if (++k > 2) return TH.nasDown(x.fid); setTimeout(() => { if (im.isConnected) im.src = url(x.fid, SIZE[cols]) + (TH.photoIsNas(x.fid) ? '?r=' + k : ''); }, 1500 * k); }; im.src = url(x.fid, w); return; }   /* 家裡網路偶爾斷一下：先自己再試兩次 */
-      const n = new Image(); n.onload = () => { if (+im.dataset.w === w) im.src = n.src; }; n.src = url(x.fid, w);
+      if (!im.hasAttribute('src')) { let k = 0; im.onerror = () => { if (++k > 2) return TH.nasDown(x.fid); setTimeout(() => { if (im.isConnected && im.onerror) im.src = url(x.fid, SIZE[cols]) + (TH.photoIsNas(x.fid) ? '?r=' + k : ''); }, 1500 * k); }; im.src = url(x.fid, w); return; }   /* 家裡網路偶爾斷一下：先自己再試兩次 */
+      const n = new Image(); wait.set(im, n); n.onload = () => { wait.delete(im); if (+im.dataset.w === w) im.src = n.src; }; n.onerror = () => wait.delete(im); n.src = url(x.fid, w);
     }), { rootMargin: '700px 0px' });
     const watch = () => { io.disconnect(); tiles.forEach((t) => io.observe(t)); };
     const topY = () => document.getElementById('top').offsetHeight + (box.previousElementSibling ? box.previousElementSibling.offsetHeight : 0);
@@ -126,11 +130,14 @@
       if (sel) { if (sel.has(i)) sel.delete(i); else sel.add(i); return showSel(); }
       P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, album: o.album, from: t, onClose(n, ch) { if (ch && o.onHide) return o.onHide(); const q = box.querySelector('.pw-t[data-i="' + n + '"]'), r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
     };
+    const here = location.hash, left = () => { if (location.hash !== here) stop(); };
+    function stop() { io.disconnect(); tiles.forEach((t) => drop(t.firstChild)); removeEventListener('scroll', onScroll); removeEventListener('hashchange', left); document.body.classList.remove('pw-selecting'); }
+    addEventListener('hashchange', left);
     paint(); watch(); tick();
     return {
       select() { sel = sel ? null : new Set(); showSel(); },
       go(d) { const h = g.querySelector('.pw-d[data-d="' + d + '"]'); if (h) scrollBy({ top: h.getBoundingClientRect().top - topY(), behavior: 'instant' }); },
-      stop() { io.disconnect(); removeEventListener('scroll', onScroll); document.body.classList.remove('pw-selecting'); },
+      stop,
     };
   };
 

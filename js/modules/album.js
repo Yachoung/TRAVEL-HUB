@@ -181,7 +181,7 @@
     };
     draw(!!opt.st);
     /* 地點名稱晚一點才問到：只補文字，不重畫 */
-    if (opt.canDownload) (async () => { for (const a of Object.values(segs)) { await fillPlaces(a, true); if (!view.querySelector('.pw')) return; mark(); a.forEach((s) => { const x = s.place && s.items.find((q) => q._seg); if (!x || x._seg.includes(' ')) return; x._seg += ' ' + s.place; const t = view.querySelector('.pw-t[aria-label][data-i="' + data.items.filter(shown).indexOf(x) + '"] em'); if (t) t.textContent = x._seg; }); } })();
+    if (opt.canDownload) (async () => { const pg = location.hash; for (const a of Object.values(segs)) { await fillPlaces(a, true); if (location.hash !== pg || !view.querySelector('.pw')) return; mark(); const at = new Map(data.items.filter(shown).map((x, i) => [x, i])), tl = view.querySelectorAll('.pw-t'); a.forEach((s) => { const x = s.place && s.items.find((q) => q._seg); if (!x || x._seg.includes(' ')) return; x._seg += ' ' + s.place; const b = tl[at.get(x)], t = b && b.querySelector('em'); if (t) t.textContent = x._seg; }); } })();
   }
 
   /* ---------- 分享網址 ---------- */
