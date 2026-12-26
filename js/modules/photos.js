@@ -67,14 +67,12 @@
     const g = box.querySelector('.pw-g'), tiles = [...box.querySelectorAll('.pw-t')], heads = [...box.querySelectorAll('.pw-d')], lab = box.querySelector('.pw-lab'), bar = box.querySelector('.pw-bar');
     /* 只載入看得到附近的；放大時先留著舊圖，新圖好了才換 */
     /* 滑過去了、離開這一頁：還沒載完的就取消。不取消會一直排隊，家裡 NAS 一次只能傳幾張，下一頁的照片會等到像當掉（使用者 2026-12-26） */
-    const wait = new Map();   // 照片格 → 正在換的大圖
-    const drop = (im) => { const n = wait.get(im); if (n) { n.onload = null; n.src = ''; wait.delete(im); im.dataset.w = 1; } if (im.hasAttribute('src') && !im.complete) { im.onerror = null; im.removeAttribute('src'); im.dataset.w = 0; } };
+    const drop = (im) => { if (TH.pic.stop(im)) im.dataset.w = im.hasAttribute('src') ? 1 : 0; };
     const io = new IntersectionObserver((es) => es.forEach((e) => {
-      if (!e.isIntersecting) return drop(e.target.firstChild);
-      const im = e.target.firstChild, w = SIZE[cols]; if (+im.dataset.w >= w) return;
-      const x = o.items[e.target.dataset.i]; im.dataset.w = w;
-      if (!im.hasAttribute('src')) { let k = 0; im.onerror = () => { if (++k > 2) return TH.nasDown(x.fid); setTimeout(() => { if (im.isConnected && im.onerror) im.src = url(x.fid, SIZE[cols]) + (TH.photoIsNas(x.fid) ? '?r=' + k : ''); }, 1500 * k); }; im.src = url(x.fid, w); return; }   /* 家裡網路偶爾斷一下：先自己再試兩次 */
-      const n = new Image(); wait.set(im, n); n.onload = () => { wait.delete(im); if (+im.dataset.w === w) im.src = n.src; }; n.onerror = () => wait.delete(im); n.src = url(x.fid, w);
+      const im = e.target.firstChild; if (!e.isIntersecting) return drop(im);
+      const w = SIZE[cols], old = +im.dataset.w || 0; if (old >= w) return; const x = o.items[e.target.dataset.i]; im.dataset.w = w;
+      if (old > 1 && url(x.fid, old) === url(x.fid, w)) return;   // 同一個檔案，不用重載
+      TH.pic.load(im, x.fid, w);
     }), { rootMargin: '700px 0px' });
     const watch = () => { io.disconnect(); tiles.forEach((t) => io.observe(t)); };
     const topY = () => document.getElementById('top').offsetHeight + (box.previousElementSibling ? box.previousElementSibling.offsetHeight : 0);
@@ -155,7 +153,7 @@
       const p = pages[i]; if (!p || p.firstChild) return;
       p.innerHTML = '<div class="av-w"><img alt="' + esc(when(list[i])) + '" draggable="false"></div>'; const im = p.firstChild.firstChild;
       im.style.backgroundImage = 'url("' + url(list[i].fid, 400) + '")'; im.style.aspectRatio = (list[i].w || 4) + '/' + (list[i].h || 3); p.firstChild.style.setProperty('--r', (list[i].w || 4) / (list[i].h || 3));
-      im.src = url(list[i].fid, 1600);
+      TH.pic.load(im, list[i].fid, 1600);
       if (isV(list[i])) p.firstChild.insertAdjacentHTML('beforeend', '<button class="av-play" aria-label="播放影片"></button>');
     }
     /* 影片：按播放才載入 Google Drive 的播放器；換張就停 */
@@ -183,7 +181,7 @@
       el.querySelectorAll('.av-ba [data-v]').forEach((q) => q.setAttribute('aria-pressed', String(+q.dataset.v === m)));
     }
     function show() {
-      const x = list[idx]; for (let i = idx - 1; i <= idx + 1; i++) fill(i); pages.forEach((p, i) => { if (p.firstChild && Math.abs(i - idx) > 3) p.innerHTML = ''; });
+      const x = list[idx]; for (let i = idx - 1; i <= idx + 1; i++) fill(i); pages.forEach((p, i) => { if (p.firstChild && Math.abs(i - idx) > 3) { TH.pic.stop(p.firstChild.firstChild); p.innerHTML = ''; } });
       pages.forEach((p, i) => { const b = i !== idx && p.querySelector('.av-b'); if (b) { b.classList.remove('on'); p.firstChild.classList.remove('cmp'); } });
       $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; src(); hideBtn();
       if (o.canDownload) $('.av-dl').lastChild.textContent = isV(x) ? '下載影片' : '下載這張';
@@ -209,7 +207,7 @@
     const go = (i, smooth) => { if (i < 0 || i >= list.length) return; z = { s: 1, x: 0, y: 0 }; setZ(); fill(i); S.scrollTo({ left: i * S.clientWidth, behavior: smooth ? 'smooth' : 'instant' }); if (!smooth) settle(i); };
     const settle = (i) => { if (i === idx && wrap()) return; stopPlay(); if (wrap()) { z = { s: 1, x: 0, y: 0 }; setZ(); } idx = i; show(); };
     S.addEventListener('scroll', () => { if (closed || z.s > 1) return; const i = Math.round(S.scrollLeft / S.clientWidth); if (i !== idx && list[i]) settle(i); }, { passive: true });
-    function close() { if (closed) return; closed = true; removeEventListener('keydown', key, true); removeEventListener('popstate', pop); removeEventListener('resize', rs); el.remove(); document.body.style.overflow = ''; if (o.onClose) o.onClose(idx, moved); }
+    function close() { if (closed) return; closed = true; removeEventListener('keydown', key, true); removeEventListener('popstate', pop); removeEventListener('resize', rs); pages.forEach((p) => p.firstChild && TH.pic.stop(p.firstChild.firstChild)); el.remove(); document.body.style.overflow = ''; if (o.onClose) o.onClose(idx, moved); }
     /* 手機的「上一頁」手勢＝關掉大圖，不離開相簿 */
     const pop = () => close(), quit = () => { if (history.state && history.state.av) history.back(); else close(); };
     history.pushState({ av: 1 }, ''); addEventListener('popstate', pop);

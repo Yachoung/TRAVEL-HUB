@@ -1,0 +1,30 @@
+"""看過的照片存在裝置裡：再打開（連網址都換了）不用重抓；重修過的會換新。python3 tests-ui/keep.py"""
+import album as A, re
+from playwright.sync_api import sync_playwright
+def F(u, i): return f'nas/{u}/{"x"*22}/K/Day1/{i}.jpg'
+def data(u):
+    it = [dict(id=f'p{i}', day='2026-12-05', t=f'2026-12-05T{8+i//60:02d}:{i%60:02d}:00', src='a', kind='photo', file=f'{i}.jpg', fid=F(u, i), w=4, h=3) for i in range(300)]
+    return [dict(trip=dict(id='k', name='K', folder='K', start='2026-12-05', end='2026-12-05'), days=[dict(date='2026-12-05', folder='Day1')], items=it, canDownload=True, canShare=True, pending=0, nas='http://nas.test'),
+            dict(trips=[dict(folder='K', name='K', start='2026-12-05', end='', photos=300, videos=0, covers=[F(u, f'c{j}') for j in range(3)], place='')], nas='http://nas.test', canShare=True)]
+SET = "([M,T])=>{TH._f=TH._f||TH.api;const f=TH._f;TH.api=async(a,x)=>a==='album.manifest'?JSON.parse(JSON.stringify(M)):a==='album.trips'?JSON.parse(JSON.stringify(T)):f(a,x)}"
+OK = "s=>{const l=[...document.querySelectorAll(s)].filter(i=>{const r=i.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight});return l.length>2&&l.every(i=>i.complete&&i.naturalWidth)}"
+with sync_playwright() as p:
+    b, g = A.start(p, 1200, 900); req = []; bad = []
+    def nas(r):
+        req.append(r.request.url)
+        if bad and bad[0] in r.request.url: bad.pop(0); return r.fulfill(status=503, headers={'Access-Control-Allow-Origin': '*'})
+        r.fulfill(body=A.PIC[0], content_type='image/webp', headers={'Access-Control-Allow-Origin': '*'})
+    g.route('**/nas.test/**', nas)
+    g.evaluate(SET, data(1999999999)); g.evaluate("TH.go('#/album')"); g.wait_for_function(OK, arg='.cover img')
+    bad.append('/5.jpg'); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(OK, arg='.pw-t img', timeout=9000); assert not bad and len(req) > 10, (bad, len(req))
+    n = len(req); print('第一次抓', n, '張，失敗的自己重試成功')
+    g.reload(); g.evaluate(SET, data(1999999999 + 172800)); req.clear()   # 重開 App，兩天後網址換了
+    g.evaluate("TH.go('#/album')"); g.wait_for_function(OK, arg='.cover img'); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(OK, arg='.pw-t img')
+    assert not req, req[:3]; print('重開後（網址也換了）抓 0 張')
+    # 存超過 7 天：先顯示，背景換新
+    g.evaluate("async()=>{const c=await caches.open('th-photos');for(const k of await c.keys()){const r=await c.match(k),b=await r.blob();await c.put(k,new Response(b,{headers:{'Content-Type':b.type,'x-at':'1'}}))}}")
+    g.evaluate("TH.go('#/album')"); g.wait_for_timeout(1200); assert len(req) == 3, req; print('存太久的在背景換新')
+    # 大圖也會存；關掉再開不用重抓
+    g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_timeout(1500); g.click('.pw-t[data-i="0"]'); g.wait_for_timeout(800); assert any('/m/' in u for u in req); assert g.evaluate("document.querySelector('.av-w img').naturalWidth>0")
+    g.keyboard.press('Escape'); g.wait_for_timeout(400); req.clear(); g.click('.pw-t[data-i="0"]'); g.wait_for_timeout(800); assert not [u for u in req if '/m/' in u], req; g.keyboard.press('Escape')
+    assert not g.errs, g.errs; print('大圖也留著'); b.close()

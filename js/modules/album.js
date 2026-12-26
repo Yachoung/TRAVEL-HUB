@@ -7,7 +7,6 @@
 (function () {
   'use strict';
   const esc = (s) => TH.esc(s);
-  const img = TH.photoUrl;
   const WD = ['日', '一', '二', '三', '四', '五', '六'];
   const GAP_MIN = 45; // 拍攝間隔超過 45 分鐘就分一段
   let cache = {}; // 資料夾 → 清單（同一次開 App 內重複用）
@@ -236,11 +235,12 @@
       view.innerHTML = '<h2>旅行相簿</h2>' + up + (list.length ? list.map((t) => {
         const c = t.covers || [], q = (t.start || '').slice(0, 4), d = (s) => esc((s || '').slice(5).replace('-', '/')), hd = q !== y ? '<h2 class="al-y">' + esc(q || '其他') + '</h2>' : ''; y = q;
         return hd + '<div class="cover tap" data-f="' + esc(t.folder) + '"><div class="mosaic">' +
-          c.map((f) => '<img loading="lazy" src="' + img(f, 600) + '" alt="">').join('') + '</div>' +
+          c.map((f) => '<img data-ref="' + esc(f) + '" data-rw="600" alt="">').join('') + '</div>' +
           '<div class="info"><b>' + esc(t.name) + '</b><div class="muted small">' + (/其他$/.test(t.name) ? '' : d(t.start) + (t.end && t.end !== t.start ? '–' + d(t.end) : '') + '・') + '照片 ' + (t.photos || 0) +
           (t.videos ? '・影片 ' + t.videos : '') + '</div>' + (t.place ? '<div class="muted small">' + esc(t.place) + '</div>' : '') + '</div></div>';
       }).join('') : '<div class="empty"><div class="big">🖼️</div>還沒有你看得到的相簿。管理員在照片裡認出你之後，有你的旅程就會出現在這裡。</div>');
       view.querySelectorAll('[data-f]').forEach((c) => (c.onclick = () => TH.go('#/album/' + encodeURIComponent(c.dataset.f))));
+      TH.pic.lazy(view);
       view.querySelector('#al_up').onclick = () => TH.upload.open();
       TH.api('up.mine').then((m) => { const e = view.querySelector('#al_us'); if (e) e.textContent = m.ready || m.wait ? TH.upload.state(m).slice(0, m.ready && m.wait ? 2 : 1).join('。') : ''; }).catch(() => {});
     },

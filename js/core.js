@@ -330,6 +330,57 @@
   };
   TH.photoIsNas = isNas;
   TH.photoStale = (ref) => isNas(ref) && +ref.split('/')[1] * 1000 < Date.now() + 600000;   // 簽章過期（手機裡存的舊清單）
+  /* 看過的 NAS 照片存在這台裝置：網址每兩天換一次，瀏覽器自己的暫存留不住，每次打開都要重抓（使用者 2026-12-26）。
+   * 用旅程／檔名當鑰匙；存超過 7 天先顯示舊的、背景換新（照片可能重修過）。小圖最多約 4,000 張、大圖 400 張，舊的先丟。 */
+  const PICS = 'th-photos', jobs = new WeakMap(); let puts = 0, plain = false;   // plain：這個網址不能用程式讀，改讓瀏覽器直接載
+  const picKey = (u) => { const m = /\/([sml])\/\d+\/[^/]+\/(.+)$/.exec(u); return m && m[1] !== 'l' ? 'https://photo.local/' + m[1] + '/' + m[2] : ''; };
+  const box = () => (window.caches ? caches.open(PICS).catch(() => null) : Promise.resolve(null));
+  async function trim(c) {
+    const ks = await c.keys();
+    for (const [t, max, cut] of [['/s/', 4000, 500], ['/m/', 400, 100]]) { const l = ks.filter((k) => k.url.startsWith('https://photo.local' + t)); if (l.length > max) for (const k of l.slice(0, l.length - max + cut)) await c.delete(k); }
+  }
+  async function grab(u, key, c, signal) {
+    const r = await fetch(u, { signal }); if (!r.ok) { const e = new Error('照片 ' + r.status); e.status = r.status; throw e; }
+    const b = await r.blob();
+    if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 100 ? 0 : trim(c))).catch(() => {});   // 空間不夠：不存也能看
+    return b;
+  }
+  TH.pic = {
+    /* 原本有圖就先留著，新的好了才換 */
+    load(im, ref, w) {
+      TH.pic.stop(im); const u = TH.photoUrl(ref, w), job = { ac: new AbortController(), t: 0 }; jobs.set(im, job);
+      const live = () => jobs.get(im) === job, end = () => { if (live()) jobs.delete(im); };
+      const direct = (k) => {
+        const n = im.hasAttribute('src') && im.naturalWidth ? new Image() : im, src = u + (k ? '?r=' + k : ''); job.im = n;
+        n.onload = () => { n.onload = n.onerror = null; if (!live()) return; end(); if (n !== im) im.src = src; };
+        n.onerror = () => { n.onload = n.onerror = null; if (live()) again(k, direct); }; n.src = src;
+      };
+      const again = (k, f) => { if (!isNas(ref)) return end(); if (k >= 2) { end(); return TH.nasDown(ref); } job.t = setTimeout(() => { if (live()) f(k + 1); }, 1500 * (k + 1)); };   // 家裡網路偶爾斷一下：先自己再試兩次
+      if (!isNas(ref) || plain || !window.fetch) return direct(0);
+      const show = (b) => { if (!live()) return; end(); const o = URL.createObjectURL(b), f = () => { im.removeEventListener('load', f); im.removeEventListener('error', f); URL.revokeObjectURL(o); }; im.addEventListener('load', f); im.addEventListener('error', f); im.src = o; };
+      const go = async (k) => {
+        const key = picKey(u); let c = null;
+        try {
+          c = await box(); const hit = c && key ? await c.match(key) : null; if (!live()) return;
+          if (hit) { show(await hit.blob()); if (Date.now() - hit.headers.get('x-at') > 6048e5) grab(u, key, c).catch(() => {}); return; }
+          show(await grab(u, key, c, job.ac.signal));
+        } catch (e) {
+          if (!live()) return;
+          if (e instanceof TypeError && !k && navigator.onLine) { plain = true; setTimeout(() => (plain = false), 60000); return direct(0); }
+          again(k, go);
+        }
+      };
+      go(0);
+    },
+    stop(im) { const j = jobs.get(im); if (!j) return false; jobs.delete(im); clearTimeout(j.t); j.ac.abort(); if (j.im) { j.im.onload = j.im.onerror = null; if (j.im === im) im.removeAttribute('src'); else j.im.src = ''; } return true; },
+    /* 頁面上的 <img data-ref data-rw>：快看到才載入；換頁就取消 */
+    lazy(root) {
+      const l = [...root.querySelectorAll('img[data-ref]')], here = location.hash;
+      const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); TH.pic.load(e.target, e.target.dataset.ref, +e.target.dataset.rw); } }), { rootMargin: '500px 0px' });
+      l.forEach((im) => io.observe(im));
+      const off = () => { if (location.hash === here) return; removeEventListener('hashchange', off); io.disconnect(); l.forEach((im) => TH.pic.stop(im)); }; addEventListener('hashchange', off);
+    },
+  };
   let nasSaid = 0;
   TH.nasDown = function (ref) { if (isNas(ref) && Date.now() - nasSaid > 60000) { nasSaid = Date.now(); TH.toast('連不到家裡的照片，晚點再試', 4000); } };
 
