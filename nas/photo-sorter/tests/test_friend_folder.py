@@ -17,4 +17,9 @@ rows, _, _ = ps.run(cfg, T, True)
 got = sorted(p.name for p in lib.glob("*.jpg"))
 assert got == ["2-21_100000_iPhone_IMG_1.jpg", "2-21_110000_奧德捷朋友_IMG_2.jpg", "2-21_120000_iPhone_IMG_3.jpg", "2-21_120000_奧德捷朋友_IMG_3.jpg"], got
 assert not [p for p in box.glob("*") if p.is_file()] and len([p for p in T.rglob("IMG_1.JPG")]) == 1, "重複的要留在待刪照片"
+# 雲端分包下載的資料夾整包放進來：外層名稱不當成拍攝者；(1) 的複本也認得出來
+z = T / "photo/收件夾/奧德捷朋友/2026奧德捷-20261225T231016Z-1-001/2026奧德捷/20260221薩爾茲堡"; z.mkdir(parents=True)
+pic(z / "IMG_1(1).JPG", 1, "2026:02:21 10:00:00", 60, (320, 240)); pic(z / "IMG_9.JPG", 9, "2026:02:21 13:00:00")
+ps.run(cfg, T, True); got = sorted(p.name for p in lib.glob("*.jpg"))
+assert len(got) == 5 and got[-1] == "2-21_130000_奧德捷朋友_IMG_9.jpg", got
 print("朋友資料夾 通過")

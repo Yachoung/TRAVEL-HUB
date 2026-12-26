@@ -64,6 +64,7 @@ SKIP_DIR_RE = re.compile(r"^(@eaDir|#recycle|#snapshot|\..*|_.*)$")
 # 已經整理過的檔名前綴：12-7_101341_粗勇_IMG_7140.jpg → 來源「粗勇」、原名 IMG_7140
 PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_(\d{6})_([^_]+)_(.+)$")
 DAY_FOLDER_RE = re.compile(r"^(?:Day\d+\b|20\d{6})")      # DayN、20260221薩爾茲堡：是日期，不是誰拍的
+TRIP_FOLDER_RE = re.compile(r"^20\d{2}(?!\d)")               # 2026奧德捷、2026奧德捷-20261225T231016Z-1-001（雲端下載的外層）：是旅程，不是誰拍的
 # 只有日期的舊檔名：12-8_粗勇_IMG_4810.jpg（12/8 Claude 修圖上傳的）
 SHORT_PREFIX_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_([^_\d][^_]*)_(.+)$")
 # 雲端每天資料夾：Day4 12-08 京都 清水寺… → 12/8
@@ -476,7 +477,7 @@ def source_label(path: Path, inbox: Path, info: MediaInfo, cams) -> tuple[str, s
         return clean(m.group(3)), m.group(4)
     rel = path.parent.relative_to(inbox).parts if path.parent != inbox else ()
     for part in reversed(rel):
-        if not DAY_FOLDER_RE.match(part) and not SKIP_DIR_RE.match(part):
+        if not DAY_FOLDER_RE.match(part) and not TRIP_FOLDER_RE.match(part) and not SKIP_DIR_RE.match(part):
             return clean(part) or "未知", stem
     cam = find_camera(cams, info.make, info.model)
     if cam and cam.label:
@@ -763,7 +764,7 @@ def run(cfg: dict, base: Path, execute: bool, limit: int = 0):
             return
 
         if root == inbox and not tsrc.startswith("⚠") and not stem.endswith("_edit"):
-            old = next((q for q in twin.get((plc.trip.id, core, plc.local.replace(microsecond=0), path.suffix.lower() in VIDEO_EXT), ()) if q.exists() and same_shot(path, q)), None)
+            old = next((q for q in twin.get((plc.trip.id, re.sub(r"\(\d+\)$", "", core), plc.local.replace(microsecond=0), path.suffix.lower() in VIDEO_EXT), ()) if q.exists() and same_shot(path, q)), None)
             if old is not None:
                 note = f"跟 {old.name} 是同一張（同原名、同一秒）"
                 if execute and delete_dups:
