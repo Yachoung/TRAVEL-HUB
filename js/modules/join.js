@@ -11,11 +11,15 @@
   TH.HOME_BACKEND = 'https://script.google.com/macros/s/AKfycbwx4hOkAAmWbtPzf06MwTajgOQv19Pkvcz1kbg2_Yl3pnJf6pCwLDUkqfaABNGG45Rn6g/exec';
   const standalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
+  /* 邀請碼有次數限制：先確定手機存得進去才換；換到了但沒存成功，再按一次不會多扣（使用者 2026-12-26） */
+  const done = {};
   async function redeem(code) {
+    if (done[code]) return done[code];
+    await TH.meta.set('joinAt', Date.now());
     const res = await fetch(TH.HOME_BACKEND, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ api: 'invite.redeem', args: { code } }) });
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || '加入失敗');
-    return j.data;
+    return (done[code] = j.data);
   }
 
   async function render(view, args) {

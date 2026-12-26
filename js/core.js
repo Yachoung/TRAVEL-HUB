@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.33.3';
+  TH.VERSION = '0.33.4';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -44,17 +44,22 @@
         s.createIndex('kind', 'kind'); s.createIndex('trip', 'trip'); s.createIndex('dirty', 'dirty');
         d.createObjectStore('meta');
       };
-      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+      r.onsuccess = () => { const d = r.result; d.onclose = () => { dbp = null; }; d.onversionchange = () => { dbp = null; d.close(); }; ok(d); };
+      r.onerror = () => { dbp = null; no(r.error); };
     });
     return dbp;
   }
-  function tx(store, mode, fn) {
-    return db().then((d) => new Promise((ok, no) => {
-      const t = d.transaction(store, mode), s = t.objectStore(store);
-      let out; const req = fn(s);
-      if (req) req.onsuccess = () => { out = req.result; };
-      t.oncomplete = () => ok(out); t.onerror = () => no(t.error);
-    }));
+  /* iPhone、iPad 的 Safari 有時會自己把資料庫連線關掉（放到背景太久、空間清理）：重開一次再做，不要讓使用者看到錯誤（使用者 2026-12-26） */
+  async function tx(store, mode, fn) {
+    for (let k = 0; ; k++) {
+      const d = await db(); let t;
+      try { t = d.transaction(store, mode); } catch (e) { if (k > 1 || e.name !== 'InvalidStateError') throw e; dbp = null; try { d.close(); } catch (x) { /* 已經關了 */ } await new Promise((r) => setTimeout(r, k * 300)); continue; }
+      return new Promise((ok, no) => {
+        const s = t.objectStore(store); let out; const req = fn(s);
+        if (req) req.onsuccess = () => { out = req.result; };
+        t.oncomplete = () => ok(out); t.onerror = () => no(t.error); t.onabort = () => no(t.error || new Error('手機資料庫中斷，請再試一次'));
+      });
+    }
   }
   TH.meta = {
     get: (k, def) => tx('meta', 'readonly', (s) => s.get(k)).then((v) => (v === undefined ? def : v)),

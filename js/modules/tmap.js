@@ -8,7 +8,7 @@
   M.color = (day) => (day ? DAY[(day - 1) % DAY.length] : WAIT);
 
   /* ---------- 手機裡的圖磚 ---------- */
-  let dbp; const db = () => (dbp = dbp || new Promise((ok, no) => { const r = indexedDB.open('thmaps', 1); r.onupgradeneeded = () => { r.result.createObjectStore('tiles'); r.result.createObjectStore('areas', { keyPath: 'id' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => { dbp = null; no(r.error); }; }));
+  let dbp; const db = () => (dbp = dbp || new Promise((ok, no) => { const r = indexedDB.open('thmaps', 1); r.onupgradeneeded = () => { r.result.createObjectStore('tiles'); r.result.createObjectStore('areas', { keyPath: 'id' }); }; r.onsuccess = () => { r.result.onclose = () => { dbp = null; }; ok(r.result); }; r.onerror = () => { dbp = null; no(r.error); }; }));
   const tx = async (s, mode, f) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction(s, mode), q = f(t.objectStore(s)); t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error || new Error('手機空間不夠')); }); };
   M.areas = () => tx('areas', 'readonly', (s) => s.getAll()).catch(() => []);
   const tile = (k) => tx('tiles', 'readonly', (s) => s.get(k)), keys = () => tx('tiles', 'readonly', (s) => s.getAllKeys());
