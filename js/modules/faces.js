@@ -45,6 +45,9 @@
     TH.sheet.open('<div class="title">篩選照片</div><div id="fp" class="muted small" style="margin-top:10px">讀取中…</div>');
     const box = document.getElementById('fp');
     try { r = await TH.api('album.people', { folder: o.folder, nas: 1 }); } catch (e) { if (box.isConnected) box.textContent = e.message; return; }
+    /* 手機存的照片清單可能還是改名前的（人物名單是新的）：名字對不起來就先更新，不然改過的人會不見 */
+    const now = new Set(o.items.flatMap((x) => x.who || [])), want = new Set(r.groups.map((g) => g.name).filter((n) => n && n !== '×'));
+    if (o.refresh && ([...want].some((n) => !now.has(n)) || [...sel.names].some((n) => !want.has(n)))) { if (box.isConnected) box.textContent = '名字剛改過，正在更新…'; await o.refresh(); const all = new Set(o.items.flatMap((x) => x.who || [])); sel.names = sel.names.filter((n) => all.has(n)); }
     if (!box.isConnected) return; box.className = '';
     const draw = () => {
       const list = roster(o.items, r.groups), ask = r.groups.filter((g) => !g.name).length, vis = o.items.filter((x) => !x.hide);

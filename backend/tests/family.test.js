@@ -70,3 +70,10 @@ test('家人上傳：分段、NAS 簽章拿檔、進相簿後清掉雲端；別�
   A.equal(f.call('up.mine', {}, 'MOM').ready, 1); A.equal(f.call('up.mine', {}, 'ED').ready, 0);
   const t0 = trash.length; nas('done', { ids: [id] }); A.equal(trash.length, t0 + 2); A.equal(f.call('up.mine', {}, 'MOM').done, 1); A.equal(nas('list').files.length, 0);
 });
+test('稱呼：取錯的名字改掉後，家人看到的也跟著對；「我」在別人那裡是我的名字', () => {
+  const { c, names } = setup();
+  c('album.faceName', { gid: 'g1', name: '粗勇' }); c('album.faceCall', { gid: 'g1', name: '媽媽' });
+  A.equal(names(), '媽媽,'); A.equal(names('ED'), '粗勇的媽媽,');
+  c('album.faceName', { gid: 'g3', name: '我' }); A.equal(names(), '媽媽,我'); A.equal(names('ED'), '粗勇的媽媽,粗勇');
+  c('album.faceCall', { gid: 'g1', name: '婆婆' }, 'ED'); c('album.faceCall', { gid: 'g1', name: '阿母' }); A.equal(names('ED'), '婆婆,粗勇');
+});

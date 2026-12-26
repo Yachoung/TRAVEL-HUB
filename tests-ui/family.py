@@ -43,6 +43,9 @@ with sync_playwright() as p:
     wife.click('[data-g=g4] [data-open]');wife.fill('[data-g=g4] input','媽媽');wife.click('[data-g=g4] form button');wife.wait_for_timeout(500);t=wife.inner_text('#fn');assert '婆婆' in t and '媽媽' in t and '粗勇的' not in t,t;shot(wife,'6_wife_named')
     wife.click('.sheet-x');wife.wait_for_timeout(700);wife.click('#ph_who');wife.wait_for_timeout(500);shot(wife,'7_wife_filter');wife.click('.sheet-x')
     me.evaluate("TH.go('#/album')");me.wait_for_timeout(400);me.evaluate("TH.go('#/album/'+encodeURIComponent('2026京都大阪'))");me.wait_for_timeout(900);me.click('#ph_who');me.wait_for_timeout(500);t=me.inner_text('#sheet');assert '媽媽' in t and '岳母' in t and '婆婆' not in t,t;shot(me,'8_my_filter');me.click('.sheet-x')
+    # 名單改了、手機還是舊清單：打開篩選要先更新，改過的人不能不見
+    me.evaluate("TH.go('#/album/'+encodeURIComponent('2026京都大阪'))");me.wait_for_timeout(900);me.evaluate("TH.api('album.faceCall',{nas:1,folder:'2026京都大阪',gid:'g3',name:'阿母'})");me.wait_for_timeout(300);me.click('#ph_who');me.wait_for_timeout(900);t=me.inner_text('#sheet');assert '阿母' in t and '媽媽' not in t,t
+    me.evaluate("TH.api('album.faceCall',{nas:1,folder:'2026京都大阪',gid:'g3',name:'媽媽'})");me.wait_for_timeout(300);me.click('.sheet-x');me.click('#ph_who');me.wait_for_timeout(900);assert '媽媽' in me.inner_text('#sheet');me.click('.sheet-x')
     # 認錯人
     naming(me);me.click('[data-g=g4] [data-open]');me.click('[data-other]');me.wait_for_timeout(200);shot(me,'9_wrong');me.click('.sheet-x');me.wait_for_timeout(300)
     # 誰看得到

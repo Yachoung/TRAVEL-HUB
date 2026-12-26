@@ -441,12 +441,20 @@ var HUB_EXPORT = (function () {
     var d = members_().filter(function (p) { return who.member ? p.id === who.member : p.owner; })[0];
     return d ? faceName_(d.name) : '';
   }
+  /** 存我的叫法。這個人是我取的名字 → 家人看到的預設名稱也跟著換（不然改掉取錯的名字後，家人還是看到舊的） */
+  function call_(fm, me, id, v, who) {
+    faceSet_('k:' + me + '|' + id, v, who);
+    var o = null; try { o = JSON.parse(fm['i:' + id] || 'null'); } catch (e) {}
+    if (o && v && o.by === me) { var mine = myName_(who), self = v === '我'; faceSet_('i:' + id, JSON.stringify({ n: self ? mine || '我' : v, by: me, bn: mine || o.bn || '', kin: !self && KIN.test(v) ? 1 : 0 }), who); }
+  }
   /** 這個人叫「v」的是誰；沒有就新增一個 */
   function person_(fm, me, v, who, fresh) {
     var hit = fresh ? '' : people_(fm).filter(function (id) { return label_(fm, me, id) === v; })[0];
     if (hit) return hit;
-    var id = Utilities.getUuid().replace(/-/g, '').slice(0, 12), o = JSON.stringify({ n: v, by: me, bn: myName_(who), kin: KIN.test(v) ? 1 : 0 });
-    faceSet_('i:' + id, o, who); fm['i:' + id] = o; return id;
+    var id = Utilities.getUuid().replace(/-/g, '').slice(0, 12), nm = myName_(who), self = v === '我', o = JSON.stringify({ n: self ? nm || '我' : v, by: me, bn: nm, kin: !self && KIN.test(v) ? 1 : 0 });
+    faceSet_('i:' + id, o, who); fm['i:' + id] = o;
+    if (self) { faceSet_('k:' + me + '|' + id, v, who); fm['k:' + me + '|' + id] = v; }
+    return id;
   }
   /** 一張照片裡有誰（用看的人自己的叫法）：改過的名單優先；沒命名的組只回數量 */
   function faceWho_(fm, folder, x, me) {
@@ -900,7 +908,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 50 }; },
+    'ping': function () { return { pong: true, version: 51 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1724,7 +1732,7 @@ var HUB_EXPORT = (function () {
       if (!v || v === '×') { faceSet_(g, v, who); return { gid: g, name: v }; }
       /* 已經有人認過、我用新的叫法：只改我自己看到的稱呼。a.other＝認錯了，其實是另一個人 */
       var hit = people_(fm).filter(function (id) { return label_(fm, me, id) === v; })[0], id = hit;
-      if (!hit && old && !a.other) { faceSet_('k:' + me + '|' + old, v, who); id = old; if (old.indexOf('old:') === 0 && who.role === 'owner') faceSet_(g, fm[g], who); }
+      if (!hit && old && !a.other) { call_(fm, me, old, v, who); id = old; if (old.indexOf('old:') === 0 && who.role === 'owner') faceSet_(g, fm[g], who); }
       else {
         id = hit || person_(fm, me, v, who, true);
         faceSet_(g, id.indexOf('old:') === 0 ? id.slice(4) : '@' + id, who);
@@ -1745,7 +1753,7 @@ var HUB_EXPORT = (function () {
       if (!t || !albumAllowed_(who, t) || !/^g\d+$/.test(g) || !fm[g] || fm[g] === '×' || me === 'none') throw new Error('這組臉還沒有命名');
       var id = ref_(fm[g]);
       if (v && people_(fm).some(function (q) { return q !== id && label_(fm, me, q) === v; })) throw new Error('你已經有另一個人叫「' + v + '」');
-      faceSet_('k:' + me + '|' + id, v, who);
+      call_(fm, me, id, v, who);
       return { gid: g, name: label_(faceMap_(), me, id) };
     },
     /** 這個人是親友名單的誰（只有擁有者）：連好之後，照片裡有他的相簿他才看得到 */
