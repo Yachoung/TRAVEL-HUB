@@ -8,7 +8,7 @@
   - 給 App 的只有：每張照片有哪些組（清單檔 pp、nf）、每組幾張代表照片的臉部位置（people.json）。
   - 出現不到 min_photos 張的（路人）不給 App。
   - 寧可把同一個人分成兩組（App 上取同樣的名字就合併），也不要把兩個人混在一起。
-每晚最多跑 --minutes 分鐘，沒做完隔天接著做。
+每天最多跑 --minutes 分鐘（12/26 從 90 改成 240），沒做完隔天接著做。
 """
 from __future__ import annotations
 
@@ -213,7 +213,7 @@ def run(cfg_all: dict, base: Path, minutes: float, model=None) -> dict:
     faces, done, fixed, nxt = db.get("faces", []), db.get("done", {}), set(db.get("shown", [])), db.get("next", 0)
 
     want, days = {}, {}
-    for mf in sorted(shown.glob("*/manifest.json")):
+    for mf in sorted(shown.glob("*/manifest.json"), key=lambda p: p.parent.name[:4], reverse=True):   # 資料夾名稱開頭是年份：新的旅程先認，舊旅程一次進來很多時才不會一直排在後面
         m = display.load_json(mf)
         for x in m.get("items", []):
             if x["kind"] == "photo" and x.get("file"):
@@ -304,7 +304,7 @@ def run(cfg_all: dict, base: Path, minutes: float, model=None) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(Path(__file__).with_name("config.json")))
-    ap.add_argument("--minutes", type=float, default=90)
+    ap.add_argument("--minutes", type=float, default=240)
     a = ap.parse_args(argv)
     base = Path(a.config).resolve().parent
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
@@ -319,7 +319,8 @@ def main(argv=None) -> int:
     except OSError:
         log.error("照片整理還在跑，這次不做人物辨識")
         return 2
-    r = run(cfg, base, a.minutes)
+    left = (float(os.environ["SORTER_STOP"]) - time.time()) / 60 if os.environ.get("SORTER_STOP") else a.minutes   # 白天跑的不拖過收工時間
+    r = run(cfg, base, max(0, min(a.minutes, left)))
     display.run_display(cfg, base, ps, True, log)                  # 清單檔補上人物
     text = f"人物 {dt.datetime.now():%Y/%m/%d %H:%M}：這次看 {r['new']} 張、還剩 {r['left']} 張；{r['faces']} 張臉、給 App {r['groups']} 組\n"
     (logs / "人物_最新.txt").write_text(text, encoding="utf-8")

@@ -157,7 +157,7 @@ small
 publish
 # 照片先上傳，影片再慢慢轉（做到 23:00，沒做完隔天接著做）
 if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
-  # 人物：認出每張有誰（每晚最多 90 分鐘，只看展示版）
+  # 人物：認出每張有誰（每天最多 4 小時，只看展示版）
   docker run --rm --name photo-sorter-people --memory 1536m -e TZ=Asia/Taipei \
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
     photo-sorter:1 nice -n 10 python /app/people.py --config /app/config.json
