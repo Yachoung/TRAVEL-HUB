@@ -6,7 +6,7 @@ class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def do_GET(s):
         time.sleep(1)
-        try: s.send_response(200); s.send_header('Content-Length', str(len(A.PIC[0]))); s.send_header('Content-Type', 'image/webp'); s.end_headers(); s.wfile.write(A.PIC[0])
+        try: s.send_response(200); s.send_header('Content-Length', str(len(A.PIC[0]))); s.send_header('Content-Type', 'image/webp'); s.send_header('Access-Control-Allow-Origin', '*'); s.end_headers(); s.wfile.write(A.PIC[0])
         except Exception: pass
     def log_message(*a): pass
 sv = ThreadingHTTPServer(('127.0.0.1', 0), H); threading.Thread(target=sv.serve_forever, daemon=True).start(); N = f'http://127.0.0.1:{sv.server_port}'

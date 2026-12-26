@@ -128,8 +128,9 @@
       if (sel) { if (sel.has(i)) sel.delete(i); else sel.add(i); return showSel(); }
       P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, album: o.album, from: t, onClose(n, ch) { if (ch && o.onHide) return o.onHide(); const q = box.querySelector('.pw-t[data-i="' + n + '"]'), r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
     };
+    const ac = new AbortController(), pre = setTimeout(() => TH.pic.ahead(o.items.slice(0, 200).map((x) => x.fid).filter(TH.photoIsNas), 400, ac.signal).catch(() => {}), 4000);
     const here = location.hash, left = () => { if (location.hash !== here) stop(); };
-    function stop() { io.disconnect(); tiles.forEach((t) => drop(t.firstChild)); removeEventListener('scroll', onScroll); removeEventListener('hashchange', left); document.body.classList.remove('pw-selecting'); }
+    function stop() { clearTimeout(pre); ac.abort(); io.disconnect(); tiles.forEach((t) => drop(t.firstChild)); removeEventListener('scroll', onScroll); removeEventListener('hashchange', left); document.body.classList.remove('pw-selecting'); }
     addEventListener('hashchange', left);
     paint(); watch(); tick();
     return {

@@ -23,8 +23,20 @@ with sync_playwright() as p:
     assert not req, req[:3]; print('重開後（網址也換了）抓 0 張')
     # 存超過 7 天：先顯示，背景換新
     g.evaluate("async()=>{const c=await caches.open('th-photos');for(const k of await c.keys()){const r=await c.match(k),b=await r.blob();await c.put(k,new Response(b,{headers:{'Content-Type':b.type,'x-at':'1'}}))}}")
-    g.evaluate("TH.go('#/album')"); g.wait_for_timeout(1200); assert len(req) == 3, req; print('存太久的在背景換新')
+    g.evaluate("TH.go('#/me')"); g.reload(); g.evaluate(SET, data(1999999999 + 172800)); req.clear(); g.evaluate("TH.go('#/album')"); g.wait_for_timeout(1500); assert len(req) == 3, req; print('存太久的在背景換新')
     # 大圖也會存；關掉再開不用重抓
     g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_timeout(1500); g.click('.pw-t[data-i="0"]'); g.wait_for_timeout(800); assert any('/m/' in u for u in req); assert g.evaluate("document.querySelector('.av-w img').naturalWidth>0")
     g.keyboard.press('Escape'); g.wait_for_timeout(400); req.clear(); g.click('.pw-t[data-i="0"]'); g.wait_for_timeout(800); assert not [u for u in req if '/m/' in u], req; g.keyboard.press('Escape')
-    assert not g.errs, g.errs; print('大圖也留著'); b.close()
+    print('大圖也留著')
+    # 切出去：連線全斷，回來自己補；不可以出現「？」，補好的也要存起來（使用者 2026-12-26）
+    g.evaluate("TH.go('#/me')"); g.wait_for_timeout(300); g.evaluate("caches.delete('th-photos')"); g.reload(); g.evaluate(SET, data(1999999999)); cut = [1]
+    g.unroute('**/nas.test/**'); g.route('**/nas.test/**', lambda r: r.abort() if cut else nas(r))
+    g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_timeout(500)
+    HID = "h=>{Object.defineProperty(document,'hidden',{value:h,configurable:true});document.dispatchEvent(new Event('visibilitychange'))}"
+    g.evaluate(HID, True); g.wait_for_timeout(1500); assert not g.evaluate("[...document.querySelectorAll('.pw-t img')].some(i=>i.hasAttribute('src')&&!i.naturalWidth)"), '出現破圖'
+    cut.clear(); g.evaluate(HID, False); g.wait_for_function(OK, arg='.pw-t img', timeout=9000); g.wait_for_timeout(500); print('切出去斷線，回來自己補好')
+    req.clear(); g.reload(); g.evaluate(SET, data(1999999999)); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(OK, arg='.pw-t img'); assert not req, req[:2]; print('斷線後補的照片也有存')
+    # 斷很久（重試用完）也會在回來時補
+    g.evaluate("TH.go('#/me')"); g.wait_for_timeout(300); g.evaluate("caches.delete('th-photos')"); g.reload(); g.evaluate(SET, data(1999999999)); cut.append(1); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_timeout(9500); cut.clear()
+    g.evaluate(HID, True); g.evaluate(HID, False); g.wait_for_function(OK, arg='.pw-t img', timeout=5000); print('斷很久，回來也會補')
+    assert not g.errs, g.errs; b.close()

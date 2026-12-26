@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.33.4';
+  TH.VERSION = '0.33.5';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -337,47 +337,55 @@
   TH.photoStale = (ref) => isNas(ref) && +ref.split('/')[1] * 1000 < Date.now() + 600000;   // 簽章過期（手機裡存的舊清單）
   /* 看過的 NAS 照片存在這台裝置：網址每兩天換一次，瀏覽器自己的暫存留不住，每次打開都要重抓（使用者 2026-12-26）。
    * 用旅程／檔名當鑰匙；存超過 7 天先顯示舊的、背景換新（照片可能重修過）。小圖最多約 4,000 張、大圖 400 張，舊的先丟。 */
-  const PICS = 'th-photos', jobs = new WeakMap(); let puts = 0, plain = false;   // plain：這個網址不能用程式讀，改讓瀏覽器直接載
+  const PICS = 'th-photos', jobs = new WeakMap(), mem = new Map(), wait = [], lost = new Set(); let puts = 0, run = 0, plain = false, boxP = null;   // plain：確定不能用程式讀，才讓瀏覽器直接載
   const picKey = (u) => { const m = /\/([sml])\/\d+\/[^/]+\/(.+)$/.exec(u); return m && m[1] !== 'l' ? 'https://photo.local/' + m[1] + '/' + m[2] : ''; };
-  const box = () => (window.caches ? caches.open(PICS).catch(() => null) : Promise.resolve(null));
+  const box = () => (boxP = boxP || (window.caches ? caches.open(PICS).catch(() => null) : Promise.resolve(null)));
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const seen = () => (document.hidden ? new Promise((r) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }) : null);
+  function keep(key, b) { if (!key || key.indexOf('/s/') < 0) return; mem.delete(key); mem.set(key, b); if (mem.size > 500) mem.delete(mem.keys().next().value); }   // 剛看過的小圖留在記憶體，重畫、切回來馬上有
   async function trim(c) {
     const ks = await c.keys();
     for (const [t, max, cut] of [['/s/', 4000, 500], ['/m/', 400, 100]]) { const l = ks.filter((k) => k.url.startsWith('https://photo.local' + t)); if (l.length > max) for (const k of l.slice(0, l.length - max + cut)) await c.delete(k); }
   }
-  async function grab(u, key, c, signal) {
-    const r = await fetch(u, { signal }); if (!r.ok) { const e = new Error('照片 ' + r.status); e.status = r.status; throw e; }
-    const b = await r.blob();
-    if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 100 ? 0 : trim(c))).catch(() => {});   // 空間不夠：不存也能看
-    return b;
+  /* 一次最多 6 張，排隊來：全部一起要，慢的時候會每一張都卡住。15 秒沒回應就放掉重來（切出去再回來，舊連線常常已經死了） */
+  const next = () => { while (run < 6 && wait.length) { const w = wait.shift(); if (w.signal && w.signal.aborted) continue; run++; w.go(); } };
+  async function grab(u, key, c, signal, low) {
+    await new Promise((go, no) => { const w = { go, signal }; if (signal) signal.addEventListener('abort', () => { const k = wait.indexOf(w); if (k >= 0) { wait.splice(k, 1); no(new DOMException('', 'AbortError')); } }, { once: true }); if (low) wait.push(w); else { let k = wait.findIndex((q) => q.low); if (k < 0) k = wait.length; wait.splice(k, 0, w); } w.low = !!low; next(); });
+    const ac = new AbortController(), off = () => ac.abort(), t = setTimeout(off, 15000); if (signal) { if (signal.aborted) off(); signal.addEventListener('abort', off, { once: true }); }
+    try {
+      const r = await fetch(u, { signal: ac.signal }); if (!r.ok) { const e = new Error('照片 ' + r.status); e.status = r.status; throw e; }
+      const b = await r.blob(); keep(key, b);
+      if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 100 ? 0 : trim(c))).catch(() => {});   // 空間不夠：不存也能看
+      return b;
+    } finally { clearTimeout(t); run--; next(); }
   }
   TH.pic = {
-    /* 原本有圖就先留著，新的好了才換 */
+    /* 原本有圖就先留著，新的好了才換；還沒好之前不放網址，才不會出現「？」 */
     load(im, ref, w) {
-      TH.pic.stop(im); const u = TH.photoUrl(ref, w), job = { ac: new AbortController(), t: 0 }; jobs.set(im, job);
+      TH.pic.stop(im); const u = TH.photoUrl(ref, w), job = { ac: new AbortController() }; jobs.set(im, job);
       const live = () => jobs.get(im) === job, end = () => { if (live()) jobs.delete(im); };
-      const direct = (k) => {
-        const n = im.hasAttribute('src') && im.naturalWidth ? new Image() : im, src = u + (k ? '?r=' + k : ''); job.im = n;
-        n.onload = () => { n.onload = n.onerror = null; if (!live()) return; end(); if (n !== im) im.src = src; };
-        n.onerror = () => { n.onload = n.onerror = null; if (live()) again(k, direct); }; n.src = src;
-      };
-      const again = (k, f) => { if (!isNas(ref)) return end(); if (k >= 2) { end(); return TH.nasDown(ref); } job.t = setTimeout(() => { if (live()) f(k + 1); }, 1500 * (k + 1)); };   // 家裡網路偶爾斷一下：先自己再試兩次
-      if (!isNas(ref) || plain || !window.fetch) return direct(0);
+      if (!isNas(ref)) { im.onload = im.onerror = () => { im.onload = im.onerror = null; end(); }; job.raw = true; im.src = u; return; }
       const show = (b) => { if (!live()) return; end(); const o = URL.createObjectURL(b), f = () => { im.removeEventListener('load', f); im.removeEventListener('error', f); URL.revokeObjectURL(o); }; im.addEventListener('load', f); im.addEventListener('error', f); im.src = o; };
-      const go = async (k) => {
-        const key = picKey(u); let c = null;
-        try {
-          c = await box(); const hit = c && key ? await c.match(key) : null; if (!live()) return;
-          if (hit) { show(await hit.blob()); if (Date.now() - hit.headers.get('x-at') > 6048e5) grab(u, key, c).catch(() => {}); return; }
-          show(await grab(u, key, c, job.ac.signal));
-        } catch (e) {
-          if (!live()) return;
-          if (e instanceof TypeError && !k && navigator.onLine) { plain = true; setTimeout(() => (plain = false), 60000); return direct(0); }
-          again(k, go);
+      const direct = () => new Promise((ok) => { const n = job.im = new Image(); n.onload = () => { if (live()) { end(); im.src = u; } ok(true); }; n.onerror = () => ok(false); n.src = u; });
+      (async () => {
+        const key = picKey(u), m = key && mem.get(key); if (m) return show(m);
+        const c = await box(); if (!live()) return;
+        try { const hit = c && key ? await c.match(key) : null; if (hit) { const b = await hit.blob(); keep(key, b); show(b); if (Date.now() - hit.headers.get('x-at') > 6048e5) grab(u, key, c, null, true).catch(() => {}); return; } } catch (e) { /* 讀不到就重抓 */ }
+        for (let k = 0; k < 4 && live(); k++) {   // 家裡網路偶爾斷、切到別的 App 會斷：回來後自己重試
+          if (k) await nap([0, 800, 2000, 4000][k]); await seen(); if (!live()) return;
+          if (plain) { if (await direct()) return; continue; }
+          try { return show(await grab(u, key, c, job.ac.signal)); } catch (e) { if (!live()) return; if (e instanceof TypeError && k === 2 && await direct()) { plain = true; return; } }
         }
-      };
-      go(0);
+        if (!live()) return; end(); if (!im.isConnected) return; lost.add({ im, ref, w }); TH.nasDown(ref);
+      })();
     },
-    stop(im) { const j = jobs.get(im); if (!j) return false; jobs.delete(im); clearTimeout(j.t); j.ac.abort(); if (j.im) { j.im.onload = j.im.onerror = null; if (j.im === im) im.removeAttribute('src'); else j.im.src = ''; } return true; },
+    stop(im) { const j = jobs.get(im); if (!j) return false; jobs.delete(im); j.ac.abort(); if (j.im) { j.im.onload = j.im.onerror = null; j.im.src = ''; } if (j.raw) { im.onload = im.onerror = null; if (!im.complete) im.removeAttribute('src'); } return true; },
+    /* 有空時先存好接下來的小圖，往下滑、下次打開就不用等 */
+    async ahead(refs, w, signal) {
+      const c = await box(); if (!c || plain) return; let k = 0, bad = 0;
+      const one = async () => { while (k < refs.length && bad < 4 && !signal.aborted) { const u = TH.photoUrl(refs[k++], w), key = picKey(u); if (!key || mem.has(key)) continue; await seen(); try { if (!(await c.match(key))) await grab(u, key, c, signal, true); } catch (e) { bad++; } } };
+      await Promise.all([one(), one()]);
+    },
     /* 頁面上的 <img data-ref data-rw>：快看到才載入；換頁就取消 */
     lazy(root) {
       const l = [...root.querySelectorAll('img[data-ref]')], here = location.hash;
@@ -386,6 +394,8 @@
       const off = () => { if (location.hash === here) return; removeEventListener('hashchange', off); io.disconnect(); l.forEach((im) => TH.pic.stop(im)); }; addEventListener('hashchange', off);
     },
   };
+  const relook = () => { if (document.hidden) return; const l = [...lost]; lost.clear(); l.forEach((x) => { if (x.im.isConnected && !x.im.hasAttribute('src')) TH.pic.load(x.im, x.ref, x.w); }); };
+  document.addEventListener('visibilitychange', relook); addEventListener('online', relook);
   let nasSaid = 0;
   TH.nasDown = function (ref) { if (isNas(ref) && Date.now() - nasSaid > 60000) { nasSaid = Date.now(); TH.toast('連不到家裡的照片，晚點再試', 4000); } };
 
