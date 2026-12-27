@@ -179,12 +179,12 @@
       '<div class="av-bot"><div class="av-ba"></div><div class="av-f"></div><div class="av-a"><span class="av-src"></span>' + (o.canEdit && o.album ? '<button class="av-hd"></button>' : '') + (o.canDownload ? '<button class="av-dl">' + TH.icon('download', 20) + '下載這張</button>' : '') + '</div></div>';
     document.body.appendChild(el); document.body.style.overflow = 'hidden';
     const S = el.querySelector('.av-s'), pages = [...S.children], $ = (s) => el.querySelector(s);
-    let z = { s: 1, x: 0, y: 0 }, mode = 0, closed = false, moved = false;
+    let fio = null, z = { s: 1, x: 0, y: 0 }, mode = 0, closed = false, moved = false;
     const wrap = () => pages[idx].firstChild;
     function fill(i, big) {
       const p = pages[i]; if (!p || p.firstChild) return;
       p.innerHTML = '<div class="av-w"><img alt="' + esc(when(list[i])) + '" draggable="false"></div>'; const im = p.firstChild.firstChild;
-      im.style.backgroundImage = 'url("' + url(list[i].fid, 400) + '")'; im.style.aspectRatio = (list[i].w || 4) + '/' + (list[i].h || 3); p.firstChild.style.setProperty('--r', (list[i].w || 4) / (list[i].h || 3));
+      const bg = TH.photoIsNas(list[i].fid) ? TH.pic.peek(list[i].fid, 400) : url(list[i].fid, 400); if (bg) im.style.backgroundImage = 'url("' + bg + '")'; if (bg.startsWith('blob:')) im.addEventListener('load', () => setTimeout(() => URL.revokeObjectURL(bg), 500), { once: true }); im.style.aspectRatio = (list[i].w || 4) + '/' + (list[i].h || 3); p.firstChild.style.setProperty('--r', (list[i].w || 4) / (list[i].h || 3));
       TH.pic.load(im, list[i].fid, 1600);
       if (isV(list[i])) p.firstChild.insertAdjacentHTML('beforeend', '<button class="av-play" aria-label="播放影片"></button>');
     }
@@ -218,7 +218,7 @@
       $('.av-t').innerHTML = '<b>' + esc(when(x)) + '</b>' + (x._place ? '<span>' + esc(x._place) + '</span>' : ''); $('.av-n').textContent = (idx + 1) + '／' + list.length; src(); hideBtn();
       if (o.canDownload) $('.av-dl').lastChild.textContent = isV(x) ? '下載影片' : '下載這張';
       $('.av-ba').innerHTML = isV(x) ? '<span>影片 ' + len(x.dur) + (x.hint ? '・程式先收起來：' + esc(x.hint) : '') + '</span>' : x.edited && x.bfid ? '<button data-v="1">修圖前</button><button data-v="0">修圖後</button><button data-v="2">並排</button>' : '<span>' + (!x.edited ? (x.chk === 1 ? '檢查過，這張不用修' : x.chk === 0 ? '還沒輪到修圖，會自動補上' : '這張沒有修圖') : o.canDownload ? '已修圖，修圖前的版本還沒上傳' : '') + '</span>';
-      const a = Math.max(0, idx - 14), f = $('.av-f'); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" src="' + url(q.fid, 160) + '"></button>').join('');
+      const a = Math.max(0, idx - 14), f = $('.av-f'); f.querySelectorAll('img').forEach((q) => TH.pic.stop(q)); f.innerHTML = list.slice(a, idx + 15).map((q, k) => '<button data-g="' + (a + k) + '"' + (a + k === idx ? ' class="cur" aria-current="true"' : '') + ' aria-label="第 ' + (a + k + 1) + ' 張"><img alt="" data-k="' + (a + k) + '"></button>').join(''); if (fio) fio.disconnect(); fio = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { fio.unobserve(e.target); TH.pic.load(e.target, list[+e.target.dataset.k].fid, 160); } }), { root: f, rootMargin: '0px 80px' }); f.querySelectorAll('img').forEach((q) => fio.observe(q));
       const c = f.querySelector('.cur'); f.scrollLeft = c.offsetLeft + c.offsetWidth / 2 - f.clientWidth / 2; setMode(mode);
     }
     /* 從相簿收起來／放回去：按了留在這張，可以馬上反悔；關掉後照片牆才更新 */

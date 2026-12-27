@@ -94,7 +94,7 @@ setup() {
 }
 small() {
   docker run --rm --name photo-sorter-thumbs --memory 512m --cpu-shares 128 --network none -e TZ=Asia/Taipei -e SORTER_STOP \
-    -v "$PWD":/app -v "$PWD/$(shown)":/app/display:ro photo-sorter:1 nice -n 10 python /app/thumbs.py
+    -v "$PWD":/app -v "$PWD/$(shown)":/app/display:ro photo-sorter:1 nice -n 10 python /app/thumbs.py "$@"
 }
 check() {
   [ -f state/nas_images ] || return 0
@@ -121,4 +121,4 @@ newkey() {
   ( umask 077; openssl rand -hex 32 > "$S/key.new" ) && mv "$S/key.new" "$S/key" && start_web && web_ok && code "$d" && say "換好了，舊的照片網址都失效了。請把新的「設定碼.txt」整行貼到 App「我」→ 管理員設定 →「照片放在 NAS」。"
 }
 off() { rm -f state/nas_images; docker rm -f photo-web photo-gate >/dev/null 2>&1; echo "照片出口關掉了。App 要改回雲端照片，請跟 Claude 說。"; }
-case "$1" in setup|check|off|small|newkey) "$1" ;; *) echo "用法：photo_server.sh setup｜check｜small｜newkey｜off"; exit 2 ;; esac
+case "$1" in small) small "${@:2}" ;; setup|check|off|newkey) "$1" ;; *) echo "用法：photo_server.sh setup｜check｜small｜newkey｜off"; exit 2 ;; esac

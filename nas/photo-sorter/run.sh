@@ -139,6 +139,8 @@ people() { # 最多幾分鐘 [--no-display]
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
     photo-sorter:1 nice -n 10 python /app/people.py --config /app/config.json --minutes "$@"
 }
+# 還沒有小圖的先補（一張不到一秒），不用等修圖做完：沒有小圖，手機滑到哪都要抓好幾 MB 的大圖，看起來像空白（使用者 2026-12-27 東北）
+if [ -n "$EXEC" ] && [ -f state/nas_images ] && [ -s display_work/index.json ] && [[ " $* " != *" --clock "* ]]; then { date '+%F %T'; bash ./photo_server.sh small --first; } > logs/小圖先補.txt 2>&1; tail -n 1 logs/小圖先補.txt; fi
 # 前一天已經在相簿、還沒認臉的先認，不用等今天的修圖（使用者 2026-12-27）；沒有就幾秒鐘結束
 if [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ] && [[ " $* " != *" --clock "* ]]; then people 120 --no-display; fi
 docker run --rm --name photo-sorter-run --memory 1536m \

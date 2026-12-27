@@ -26,7 +26,8 @@ def make(src: Path, outs: list[tuple[str, Path]]) -> None:
     from PIL import Image
     with Image.open(src) as im:
         icc = im.info.get("icc_profile")
-        im.draft("RGB", (1600, 1600))
+        big = 1600 if any(z == "m" for z, _ in outs) else 800
+        im.draft("RGB", (big, big))
         img = im.convert("RGB")
     for size, dst in sorted(outs):          # m 排在 s 前面：s 從 m 縮，比較快
         img = img.resize(fit(*img.size, size), Image.LANCZOS) if fit(*img.size, size) != img.size else img
@@ -36,7 +37,8 @@ def make(src: Path, outs: list[tuple[str, Path]]) -> None:
         os.replace(tmp, dst)
 
 
-def run(display: Path, thumbs: Path, end: float) -> dict:
+def run(display: Path, thumbs: Path, end: float, first: bool = False) -> dict:
+    """first：只補「連一張小圖都沒有」的相簿格子圖（s），給修圖前先跑；其他的照舊等修圖後再做"""
     res, want = {"made": 0, "ready": 0, "failed": 0, "left": 0, "removed": 0}, set()
     files = sorted((p for p in display.glob("*/*/*.jpg") if not p.name.startswith(".") and "@eaDir" not in p.parts),
                    key=lambda p: p.stat().st_mtime, reverse=True)
@@ -46,6 +48,8 @@ def run(display: Path, thumbs: Path, end: float) -> dict:
         outs = [(z, thumbs / z / rel.parent / (rel.name + ".webp")) for z in sizes]
         want.update(o for _, o in outs)
         m = p.stat().st_mtime
+        if first:
+            outs = [(z, o) for z, o in outs if z == "s" and not o.exists()]
         if all(o.exists() and o.stat().st_mtime >= m for _, o in outs):
             res["ready"] += 1
             continue
@@ -60,7 +64,7 @@ def run(display: Path, thumbs: Path, end: float) -> dict:
             res["failed"] += 1
             for _, o in outs:               # 舊的不能留著：會一直顯示修圖前的樣子
                 o.unlink(missing_ok=True)
-    if files:                               # 展示區是空的（沒掛好）就不清
+    if files and not first:                 # 展示區是空的（沒掛好）就不清
         for o in thumbs.glob("*/*/*/*"):
             if o not in want and o.is_file():
                 o.unlink()
@@ -76,8 +80,9 @@ if __name__ == "__main__":
     ap.add_argument("--display", default="/app/display")
     ap.add_argument("--thumbs", default="/app/thumbs")
     ap.add_argument("--minutes", type=float, default=240)
+    ap.add_argument("--first", action="store_true", help="只補完全沒有小圖的")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     end, stop = time.time() + a.minutes * 60, os.environ.get("SORTER_STOP")
-    r = run(Path(a.display), Path(a.thumbs), min(end, float(stop)) if stop else end)
+    r = run(Path(a.display), Path(a.thumbs), min(end, float(stop)) if stop else end, a.first)
     print(f"小圖：新做 {r['made']}、沿用 {r['ready']}、失敗 {r['failed']}、還沒做 {r['left']}、清掉舊的 {r['removed']}")
