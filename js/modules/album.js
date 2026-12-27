@@ -45,11 +45,14 @@
     const own = items.filter((x) => x.gps && x.t).map((x) => [Date.parse(x.t), x.gps]);
     let k = 0;
     return items.map((x) => {
-      if (x.gps) return x.gps;
+      x._loc = x.gps ? 'own' : ''; if (x.gps) return x.gps;
       if (!x.t || !own.length) return null;
       const t = Date.parse(x.t);
       while (k + 1 < own.length && Math.abs(own[k + 1][0] - t) <= Math.abs(own[k][0] - t)) k++;
-      return Math.abs(own[k][0] - t) <= 1800000 ? own[k][1] : null;
+      if (Math.abs(own[k][0] - t) <= 1800000) { x._loc = 'near'; return own[k][1]; }
+      /* 隔比較久，但前後的手機照片都在同一個地方（500 公尺內、3 小時內）→ 中間沒有離開，也算那裡 */
+      const p = own[k][0] <= t ? k : k - 1, a = own[p], b = own[p + 1]; if (a && b && b[0] - a[0] <= 108e5 && km(a[1], b[1]) < 0.5) { x._loc = 'near'; return a[1]; }
+      return null;
     });
   }
   /* 一天的照片切成段：隔超過 45 分鐘、走到另一個行程景點（400 公尺內最近的），或離開超過 600 公尺，就另一段。
@@ -159,7 +162,7 @@
       const fw = view.querySelector('#ph_who'), fx = view.querySelector('#ph_clr'), setF = (f) => { st.face = f; draw(); scrollTo(0, 0); };
       if (fw) fw.onclick = () => TH.faces.pick({ folder: opt.folder, items: data.items, st: st.face, onApply: setF, refresh: reWho, people: { get: () => saved.raw('people:' + opt.folder), set: (r) => saved.set('people:' + opt.folder, r) }, async onChanged() { try { await reWho(true); const all = new Set(data.items.flatMap((q) => q.who || [])); st.face.names = st.face.names.filter((n) => all.has(n)); draw(true); } catch (e) { TH.toast('名字存好了，重新整理照片就會更新'); } } });
       const bk = view.querySelector('#ph_back'); if (bk) bk.onclick = () => { st.hid = false; draw(); scrollTo(0, 0); };
-      if (fx) fx.onclick = () => setF({ names: [], all: false });
+      if (fx) fx.onclick = () => setF({ names: [], all: false, kind: '', place: '', day: '', src: '' });
       document.documentElement.style.setProperty('--top', document.getElementById('top').offsetHeight + 'px');
       const dl = view.querySelector('#ph_dl'); if (dl) dl.onclick = () => TH.photos.download(items);
       const more = view.querySelector('#ph_more'); if (more) more.onclick = () => {

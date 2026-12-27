@@ -14,15 +14,15 @@ with sync_playwright() as p:
     g.goto('http://127.0.0.1:8765/');T=g.evaluate(SEED);go=lambda h:(g.evaluate("h=>TH.go(h)",h),g.wait_for_timeout(800))
     names=lambda d:g.evaluate("async([T,d])=>(await TH.docs.list('stop',{trip:T})).filter(s=>s.data.day===d).sort((a,b)=>a.data.order-b.data.order).map(s=>s.data.name)",[T,d])
     go('#/plan/'+T+'/1');t=g.inner_text('#view');assert '下午有點空' in t and '步數偏少' in t,t
-    g.click('#fill');g.wait_for_timeout(500);t=g.inner_text('#fl');assert '待排的景點' in t,t;g.click('.sheet-x')
+    g.click('#more1');g.click('#fill');g.wait_for_timeout(500);t=g.inner_text('#fl');assert '待排的景點' in t,t;g.click('.sheet-x')
     # 休息站：建議、換地點、備案、加入
-    g.click('#tea');g.wait_for_timeout(500);t=g.inner_text('#teab');assert '建議' in t and '大神社' in t and '咖啡' in t,t
+    g.click('#more1');g.click('#tea');g.wait_for_timeout(500);t=g.inner_text('#teab');assert '建議' in t and '大神社' in t and '咖啡' in t,t
     g.locator('[data-bk]').first.click();g.wait_for_timeout(300);g.click('.sheet-x');g.wait_for_timeout(500);g.locator('[data-open]').nth(1).click();g.wait_for_timeout(300);assert '想換或時間多的話' in g.inner_text('#view')
     g.locator('[data-more]').first.click();g.wait_for_timeout(700);assert [x[:2] for x in names(1)] in (['午餐','大神','咖啡','晚餐'],['午餐','咖啡','大神','晚餐']),names(1);assert not g.evaluate("async T=>(await TH.docs.list('stop',{trip:T})).some(s=>(s.data.more||[]).length)",T)
-    g.click('#buy');g.wait_for_timeout(600);t=g.inner_text('#teab');assert '銘菓 老舗本店' in t and '查不到那個時間有沒有開' in t,t;g.locator('[data-kind=eat]').click();g.locator('[data-kind=shop]').click();g.wait_for_timeout(500);g.locator('[data-in]').first.click();g.wait_for_timeout(700);assert any('老舗' in x for x in names(1)),names(1)
+    g.click('#more1');g.click('#buy');g.wait_for_timeout(600);t=g.inner_text('#teab');assert '銘菓 老舗本店' in t and '查不到那個時間有沒有開' in t,t;g.locator('[data-kind=eat]').click();g.locator('[data-kind=shop]').click();g.wait_for_timeout(500);g.locator('[data-in]').first.click();g.wait_for_timeout(700);assert any('老舗' in x for x in names(1)),names(1)
     n=g.evaluate("T=>TH.fill.auto(T)",T);print('自動',n,names(1),names(2));assert n['backups']>=1
     assert g.evaluate("calls.filter(c=>c[0]==='places.guide').length")==0
     g.evaluate("async T=>{const t=await TH.docs.get(T);await TH.docs.save('trip',{...t.data,stage:'review'},{id:T})}",T);go('#/plan/'+T+'/2');t=g.inner_text('#view');assert g.locator('#tea').count()==0 and '步數偏少' not in t
     g.evaluate("async T=>{const t=await TH.docs.get(T);await TH.docs.save('trip',{...t.data,stage:'plan'},{id:T})}",T);go('#/me');assert '每日步數下限' in g.inner_text('#view') or g.locator('#s_min').count()
-    g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/plan/'+T+'/1');assert g.locator('#fill').count()==0 and g.locator('#tea').count()==0
+    g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/plan/'+T+'/1');assert g.locator('#more1').count()==0 and g.locator('#tea').count()==0
     assert not errs,errs;print('補滿一天通過')

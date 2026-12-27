@@ -132,7 +132,7 @@
       go: (b) => TH.go(b.dataset.x), map: () => TH.tmap.sheet(o), pack: (b) => download(m, b), tk: (b) => DD.ticketView(o, bk(b.dataset.x)), newtk: () => DD.ticketEdit(o, null, { type: '機票' }),
       got: (b) => { const s = stop(b.dataset.x), x = s.data; DD.ticketEdit(o, null, { name: x.name, ref: s.id, useDate: m.date(x.day), useTime: x.arrive || '', type: /餐/.test(x.cat || x.name) ? '餐廳訂位' : '門票' }); },
       find: (b) => (b.dataset.x === '機票' ? open('https://www.google.com/travel/flights?hl=zh-TW&q=' + encodeURIComponent('到' + (o.d.city || o.d.country || '') + '的機票 ' + o.d.start + ' 到 ' + (o.d.end || '')), '_blank', 'noopener') : TH.go('#/plan/' + o.id + '/wizard/3')),
-      gotb: (b) => DD.ticketEdit(o, null, { type: b.dataset.x, name: b.dataset.x === '機票' ? '去程機票' : '', useDate: o.d.start || '' }),
+      gotb: (b) => (b.dataset.x === '機票' ? TH.flight.open(o, () => TH.render()) : DD.ticketEdit(o, null, { type: b.dataset.x, name: '', useDate: o.d.start || '' })),
       nob: async (b) => { const t = b.dataset.x, was = o.d.noBook || []; await TH.docs.patch(o.id, { noBook: was.concat(t) }); await TH.render(); TH.undo(t + '不再提醒', '', async () => { await TH.docs.patch(o.id, { noBook: was }); TH.render(); }); },
       keep: async (b) => { const x = bk(b.dataset.x); await TH.docs.patch(x.id, { cancelKeep: true }); TH.toast('好，不再提醒'); TH.render(); },
       tick: async (b) => { const t = m[b.dataset.g][+b.dataset.x], done = !t.done, g = b.dataset.g === 'list' ? 'list' : 'todo'; if (t.ids.length) for (const id of t.ids) { await TH.docs.patch(id, { done }); } else await TH.docs.save('todo', { group: g, key: t.key, from: t.from || '', title: t.title, due: t.due || '', done }, trip); const y = scrollY; await TH.render(); scrollTo(0, y); },

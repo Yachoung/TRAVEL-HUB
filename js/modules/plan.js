@@ -44,7 +44,7 @@
   const hhmm = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
   const dayCount = (t) => (t.start && t.end ? Math.round((new Date(t.end) - new Date(t.start)) / 864e5) + 1 : 3);
   const dateOf = (t, i) => { if (!t.start) return '第 ' + i + ' 天'; const d = new Date(t.start + 'T00:00:00'); d.setDate(d.getDate() + i - 1); return (d.getMonth() + 1) + '/' + d.getDate() + '（' + '日一二三四五六'[d.getDay()] + '）'; };
-  const capOf = (i, n) => (n === 1 ? FULL_DAY : i === 1 ? FIRST_DAY : i === n ? LAST_DAY : FULL_DAY);
+  const capDef = (i, n) => (n === 1 ? FULL_DAY : i === 1 ? FIRST_DAY : i === n ? LAST_DAY : FULL_DAY);
 
   async function stepLimitOf(tripId) {
     const ms = await TH.docs.list('member', { trip: tripId });
@@ -71,7 +71,9 @@
     while (pool.length) { pool.sort((a, b) => km(cur, a) - km(cur, b)); cur = pool.shift(); out.push(cur); }
     return out;
   }
-  function draft(spots, base, n, limit) {
+  /** caps：有航班時間時，第一天和最後一天實際能玩幾分鐘 */
+  function draft(spots, base, n, limit, caps) {
+    const capOf = (i, k) => (caps && caps[i] != null ? caps[i] : capDef(i, k));
     const pool = spots.slice();
     const plan = {};
     const middle = []; for (let i = 2; i < n; i++) middle.push(i);
@@ -163,35 +165,42 @@
     }
 
     if (w.step === 2) {
+      const E = TH.explore;
       view.innerHTML = head + '<div class="card muted">讀取景點…</div>';
       try {
-        for (const a of w.areas) if (!w.lib[a]) w.lib[a] = (await TH.api('places.list', { area: a })).places;
+        await Promise.all(w.areas.map(async (a) => { if (!w.lib[a]) w.lib[a] = await E.hot(a, (await TH.api('places.list', { area: a })).places); }));
       } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
       const mine = (await TH.docs.list('place')).filter((p) => p.data.lat != null && w.areas.some((a) => [p.data.area, p.data.city].some((x) => x && (a.includes(x) || x.includes(a.split('・')[0])))));
       const all = [];
-      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, geoLevel: p.data.geoLevel || '', desc: p.data.note, mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [], dwell: p.data.dwell || null }));
+      mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, geoLevel: p.data.geoLevel || '', desc: p.data.note, img: p.data.img || '', mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [], dwell: p.data.dwell || null }));
       w.areas.forEach((a) => (w.lib[a] || []).forEach((p) => {
         if (p.status === '不去' || p.cat === '住宿' || p.lat === '' || p.lat == null) return;
-        if (all.some((x) => x.wd && x.wd === p.id)) return;
-        all.push({ key: 'wd:' + p.id, name: p.name, ja: p.ja, cat: p.cat, area: a, lat: Number(p.lat), lng: Number(p.lng), pop: Number(p.pop) || 0, desc: p.desc, wd: p.id, want: p.status === '想去' });
+        const own = all.find((x) => (x.wd && x.wd === p.id) || (x.mine && ((x.gid && x.gid === p.gid) || (x.name === p.name && TH.plan.km({ lat: +x.lat, lng: +x.lng }, { lat: +p.lat, lng: +p.lng }) < 1))));
+        if (own) { if (own.mine) { own.g = own.g || p.g || null; own.img = own.img || p.img || ''; own.season = own.season || p.season || ''; own.desc = own.desc || E.about(p); if (own.cat === '景點') own.cat = p.cat; } return; }   // 收藏過的只出現一次，把評分和介紹補上去
+        all.push({ key: 'wd:' + p.id, name: p.name, ja: p.ja, cat: p.cat, area: a, lat: Number(p.lat), lng: Number(p.lng), pop: Number(p.pop) || 0, desc: E.about(p), intro: p.intro || '', season: p.season || '', img: p.img || '', g: p.g || null, rank: p.rank, gid: p.gid || '', wd: p.only ? null : p.id, want: p.status === '想去' });
       }));
-      all.sort((a, b) => b.pop - a.pop);
+      all.sort((a, b) => !!b.mine - !!a.mine || (a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank) || b.pop - a.pop);
       w.all = all;
       if (!Object.keys(w.picked).length) {
         // 預設勾：口袋名單、標過想去的、人氣前 12 名
-        let hot = 0; all.forEach((x) => { const sight = x.cat !== '其他' && !X.isFest(x.name); if (x.mine || x.want || (sight && x.pop >= 4 && hot++ < 12)) w.picked[x.key] = true; });
+        let hot = 0; all.forEach((x) => { const sight = x.cat !== '其他' && !X.isFest(x.name); if (x.mine || x.want || (sight && (x.g || x.pop >= 4) && hot++ < 12)) w.picked[x.key] = true; });
       }
       const n = dayCount(d);
       const cnt = () => Object.values(w.picked).filter(Boolean).length;
+      /* 你去的那幾天剛好是花季嗎：季節文字裡的月份跟旅程月份對一下 */
+      const mon = d.start ? [...new Set([d.start, d.end || d.start].map((x) => +x.slice(5, 7)))] : [], now = (x) => String(x.season || '').split('；').filter((q) => { const m = (q.match(/\d+(?= 月)/g) || []).map(Number); return m.length && mon.some((k) => (m.length > 1 ? (m[0] <= m[m.length - 1] ? k >= m[0] && k <= m[m.length - 1] : k >= m[0] || k <= m[m.length - 1]) : k === m[0])); }).map((q) => q.split(' ')[0]);
+      const f = w.f || (w.f = Object.assign(E.F0(), { only: false }));
+      const one = (x) => { const k = E.facts(x), s0 = now(x); return '<label class="card pick pk2">' + (x.img ? '<img class="th" loading="lazy" decoding="async" src="' + esc(E.imgUrl(x.img)) + '" alt="" onerror="this.remove()">' : TH.look.thumb({ name: x.name, cat: k.cat }, 24)) +
+        '<span class="grow"><b>' + esc(x.name) + '</b>' + (x.mine ? ' <span class="tag ok">收藏</span>' : '') + (x.want ? ' <span class="tag ok">想去</span>' : '') + (E.top(x.g) ? ' <em class="hotb">熱門</em>' : '') + E.rate(x.g) + '<span class="small muted">' + esc([k.cat, k.min ? '約 ' + TH.dd.stayTxt(k.min) : '', w.areas.length > 1 ? x.area : ''].filter(Boolean).join('，')) + '</span>' + (s0.length ? '<span class="seanow">你去的時候可能遇到' + s0.join('、') + '</span>' : '') + (x.desc ? '<span class="small dsc">' + esc(String(x.desc).slice(0, 90)) + '</span>' : '') + '</span><input type="checkbox" data-k="' + esc(x.key) + '"' + (w.picked[x.key] ? ' checked' : '') + ' aria-label="選 ' + esc(x.name) + '"></label>'; };
+      const list = () => all.filter((x) => (!f.only || w.picked[x.key]) && E.pass(f, x, E.facts(x)));
+      const fill = () => { const box = TH.$('#w_l', view); if (!box) return; const L = list(); TH.$('#w_n', view).textContent = L.length === all.length ? '' : '列出 ' + L.length + ' 個'; if (L.length) E.pour(box, L, one); else box.innerHTML = '<div class="card muted small">沒有符合的，放寬條件看看</div>'; };
       const draw = () => {
-        view.innerHTML = head + '<h2>想去哪些地方？</h2><p class="muted small">已先勾好口袋名單、你標過「想去」的，和人氣最高的景點。' + n + ' 天大約可以排 ' + Math.max(3, (n - 1) * 4) + ' 個，多勾的會放進「待排」。</p>' +
-          '<div class="row small" style="margin:0 2px 8px"><span class="grow">已選 <b>' + cnt() + '</b> 個</span><button class="btn sec small" id="w_none">全部取消</button></div>' +
-          all.map((x) => '<label class="card pick"><input type="checkbox" data-k="' + esc(x.key) + '"' + (w.picked[x.key] ? ' checked' : '') + '>' +
-            '<span class="grow"><b>' + esc(x.name) + '</b>' + (x.mine ? ' <span class="tag ok">口袋名單</span>' : '') + (x.want ? ' <span class="tag ok">想去</span>' : '') +
-            '<br><span class="small muted">' + esc(x.cat) + '・' + esc(x.area) + (x.pop && !x.mine ? '・' + (x.pop >= 20 ? '★★★' : x.pop >= 8 ? '★★' : '★') : '') + '</span>' +
-            (x.desc ? '<br><span class="small">' + esc(String(x.desc).slice(0, 60)) + '</span>' : '') + '</span></label>').join('') +
+        view.innerHTML = head + '<h2>想去哪些地方？</h2><p class="muted small">已先勾好你的收藏和最熱門的。' + n + ' 天大約可以排 ' + Math.max(3, (n - 1) * 4) + ' 個，多勾沒關係，排不下的會放進「待排」。</p>' +
+          '<div class="v2 xl">' + E.bar(f, '搜尋名稱、想看的東西') + '</div><div class="row small" style="margin:10px 2px 8px"><span class="grow">已選 <b>' + cnt() + '</b> 個　<span id="w_n" class="muted"></span></span><button class="btn sec small" id="w_only" aria-pressed="' + f.only + '">' + (f.only ? '看全部' : '只看已選') + '</button><button class="btn sec small" id="w_none">全部取消</button></div><div id="w_l"></div>' +
           '<div class="wnav"><button class="btn sec" id="w_back">上一步</button><button class="btn" id="w_next">下一步：住宿</button></div>';
-        view.querySelectorAll('[data-k]').forEach((c) => (c.onchange = () => { w.picked[c.dataset.k] = c.checked; keepW(tripId, w); TH.$('.row b', view).textContent = cnt(); }));
+        fill(); E.bindBar(view, f, () => all, true, fill, draw);
+        TH.$('#w_l', view).onchange = (e) => { const c = e.target.closest('[data-k]'); if (!c) return; w.picked[c.dataset.k] = c.checked; keepW(tripId, w); TH.$('.row b', view).textContent = cnt(); };
+        TH.$('#w_only', view).onclick = () => { f.only = !f.only; draw(); };
         TH.$('#w_none', view).onclick = () => { const was = w.picked, n0 = cnt(); if (!n0) return; w.picked = {}; all.forEach((x) => (w.picked[x.key] = false)); keepW(tripId, w); draw(); TH.undo('取消了 ' + n0 + ' 個', '', () => { w.picked = was; keepW(tripId, w); if (w.step === 2) draw(); }); };
         TH.$('#w_back', view).onclick = () => { w.step = 1; wizard(view, tripId); };
         TH.$('#w_next', view).onclick = () => { if (!cnt()) return TH.toast('至少選一個'); delete w.ctr; delete w.hres; w.step = 3; wizard(view, tripId); };
@@ -224,6 +233,7 @@
       const NEED = [['washer', '洗衣機'], ['kitchen', '廚房'], ['breakfast', '早餐'], ['parking', '停車場'], ['bath', '大浴場・溫泉'], ['wifi', '免費 Wi-Fi']];
       const segBtns = (name, opts, cur) => '<div class="seg" data-seg="' + name + '">' + opts.map((o) => '<button type="button" data-v="' + o[0] + '"' + (String(cur) === String(o[0]) ? ' class="cur"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
       view.innerHTML = head + '<h2>住在哪裡？</h2><p class="muted small">' + (fromStops ? '選好之後，每天的交通會從新的住宿重新算。' : '還沒訂也沒關係，直接按下面「排出每天行程」，之後隨時可以換。') + '</p>' +
+        (!fromStops && window.TH_FLIGHT.abroad(d) ? '<div class="card" id="w_fl"><div class="title">✈️ 航班時間</div><div class="muted small" style="margin-bottom:8px">還沒訂就空著，照樣能排：先當成第一天下午 2 點開始、最後一天下午 1 點離開。之後填了會再檢查一次。</div>' + '<div class="v2">' + TH.flight.fields(d.flight) + '</div></div>' : '') +
         '<div class="card"><div class="title">📍 建議住這附近</div>' +
         '<div class="muted small">住這附近，到你選的 ' + ctr.used.length + ' 個景點最省時間。</div>' +
         '<div style="margin-top:6px"><b id="h_label">' + esc(w.hres ? w.hres.label + ' 附近' : '找飯店時會標出最近的車站') + '</b>　<a class="small" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + c.lat.toFixed(5) + ',' + c.lng.toFixed(5) + '">看地圖</a></div>' +
@@ -367,7 +377,8 @@
         const redo = stopsNow.length, btn = TH.$('#w_next', view);
         if (redo && !confirm('這趟已經排了 ' + redo + ' 個地方，要整趟重排嗎？\n你設成必去、約好時間、有票券的會留著，其他會換掉。\n排完可以按「回到重排之前」。')) return;
         btn.disabled = true; btn.textContent = '正在排，約 10 秒…';
-        try { await generate(t, w, sel); } catch (e) { btn.disabled = false; btn.textContent = '再試一次'; return TH.toast('排到一半出錯：' + e.message, 5000); }
+        const f1 = TH.$('#fl_in', view), f2 = TH.$('#fl_out', view); if (f1 && (f1.value || f2.value || d.flight)) await TH.flight.save(tripId, Object.assign({}, d.flight, { in: f1.value, out: f2.value }));
+        try { await generate(await TH.docs.get(tripId), w, sel); } catch (e) { btn.disabled = false; btn.textContent = '再試一次'; return TH.toast('排到一半出錯：' + e.message, 5000); }
         delete W[tripId]; keepW(tripId, null);
         TH.go('#/plan/' + tripId);
       };
@@ -458,7 +469,8 @@
     const kept = old.filter((s) => s.data.locked || s.data.must || s.data.arrive || s.data.track || bk.includes(s.id));
     const same = (a, b) => (a.wd && a.wd === b.wd) || (a.gid && a.gid === b.gid) || (a.pid && a.pid === b.pid) || a.name === b.name;
     const spots = sel.filter((x) => !kept.some((k) => same(k.data, x))).map((x) => ({ name: x.name, ja: x.ja || '', cat: x.cat, lat: x.lat, lng: x.lng, stay: dwellStay(x.dwell) || stayOf(x), wd: x.wd || null, area: x.area, desc: x.desc || '', gid: x.gid || '', pid: x.pid || '', dwell: x.dwell || null, geoLevel: x.geoLevel || '' }));
-    const r = draft(spots, w.base, n, limit);
+    const F = window.TH_FLIGHT, e = F.edges(d), caps = {}, tm = {}; if (n > 1) { if (e.start != null) { caps[1] = Math.max(0, 1230 - e.start); tm[1] = { start: F.T(Math.ceil(e.start / 5) * 5) }; } if (e.end != null) { caps[n] = Math.max(0, e.end - 540); tm[n] = { start: '09:00', end: F.T(e.end) }; } }
+    const r = draft(spots, w.base, n, limit, caps);
     if (old.length) await TH.auto.mark(t.id, d.plan || null, old);   // 重排前先存一份，可以回來
     // 清掉舊的草稿站點（自己鎖定的保留）
     for (const s of old) if (!kept.includes(s)) await TH.docs.remove(s.id);
@@ -466,7 +478,7 @@
       for (let j = 0; j < r.days[i].length; j++) await TH.docs.save('stop', Object.assign({}, r.days[i][j], { day: i + 1, order: j + 1 + kept.filter((k) => k.data.day === i + 1).length }), { trip: t.id });
     }
     for (let j = 0; j < r.rest.length; j++) await TH.docs.save('stop', Object.assign({}, r.rest[j], { day: 0, order: j + 1 }), { trip: t.id });
-    await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
+    await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, times: tm, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
     TH.toast('正在景點附近找休息站和當地的店…', 8000);
     if (TH.fill) await TH.fill.auto(t.id);
     if (old.length) await TH.auto.made(t.id, old);

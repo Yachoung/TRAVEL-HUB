@@ -107,12 +107,12 @@
     const n = o.stops.filter((s) => s.data.day).length, need = o.stops.filter((s) => s.data.day && s.data.needBook), left = TH.look.unbooked(o), lack = window.TH_PREP.basics(d, o.bookings, today).map((b) => b.type);
     const L = [
       { t: '挑景點，排成每天的行程', ok: n > 0, s: n ? '排了 ' + n + ' 個地方，還可以再調整' : '用勾的選景點，程式幫你分天排好', go: n ? '#/plan/' + id : '#/plan/' + id + '/wizard' },
-      { t: '訂機票', ok: !lack.includes('機票'), s: lack.includes('機票') ? '訂好後記進來，到時候不用翻信找' : '有了', go: '#/before/' + id + '/book', no: TH_PREP.home(d) },
+      { t: '訂機票', ok: !lack.includes('機票'), fl: !lack.includes('機票'), s: lack.includes('機票') ? '還沒訂也能先排行程，填了時間會再檢查一次' : TH.flight.txt(d) || '訂好了，還沒填時間。按這裡補', go: '#/before/' + id + '/book', no: TH_PREP.home(d) },
       { t: '訂住宿', ok: !lack.includes('住宿'), s: lack.includes('住宿') ? '可以從離景點近的開始找' : '有了', go: '#/before/' + id + '/book' },
       { t: '訂門票、餐廳', ok: need.length > 0 && !left.length, s: left.length ? '還有 ' + left.length + ' 個沒訂' : need.length ? '都訂好了' : '在行程卡按「要預約或買票」，就會提醒你', go: need.length ? '#/before/' + id + '/book' : '#/plan/' + id, soft: !need.length },
       { t: '出發前準備', ok: false, s: '待辦、行李清單、天氣、存到手機', go: '#/before/' + id, soft: true },
     ].filter((q) => !q.no), i = L.findIndex((q) => !q.ok && !q.soft), cur = i < 0 ? L.findIndex((q) => !q.ok) : i;
-    return '<section><h2 class="sec">規劃到哪了</h2><div class="vcard rows nxs">' + L.map((q, k) => '<button class="stp' + (q.ok ? ' ok' : k === cur ? ' cur' : '') + '" data-go="' + q.go + '"><i>' + (q.ok ? icon('check', 16) : k + 1) + '</i><span class="grow"><b>' + q.t + (k === cur ? '<em>下一步</em>' : '') + '</b><small>' + q.s + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') + '</div></section>';
+    return '<section><h2 class="sec">規劃到哪了</h2><div class="vcard rows nxs">' + L.map((q, k) => '<button class="stp' + (q.ok ? ' ok' : k === cur ? ' cur' : '') + '"' + (q.fl ? ' data-fl="1"' : '') + ' data-go="' + q.go + '"><i>' + (q.ok ? icon('check', 16) : k + 1) + '</i><span class="grow"><b>' + q.t + (k === cur ? '<em>下一步</em>' : '') + '</b><small>' + q.s + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') + '</div></section>';
   }
 
   async function detail(view, id) {
@@ -144,7 +144,7 @@
         '<button class="btn sec small" data-m="' + esc(m.id) + '">修改</button></div>').join('') || '<div class="muted">還沒有成員</div>') +
       '<div style="margin-top:10px"><button class="btn sec small" id="addM">＋ 加成員</button></div></div></section>' +
       '<button class="vbtn ghost bad" id="del">刪除這趟旅程</button></div>';
-    view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => TH.go(b.dataset.go)));
+    view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { TH.from = /^#\/(explore|watch|album)/.test(b.dataset.go) ? id : ''; if (b.dataset.fl) return TH.flight.open(o, () => TH.render()); TH.go(b.dataset.go); }));
     TH.$('#edit', view).onclick = () => editTrip(t);
     view.querySelectorAll('[data-miss]').forEach((b) => (b.onclick = async () => { b.disabled = true; await TH.extras.keep(o, b.dataset.miss === 'all' ? miss : [miss[+b.dataset.miss]]); TH.toast('已存進收藏'); TH.render(); }));
     TH.$('#addM', view).onclick = () => TH.people.pickForTrip(t, members, () => editMember(id, null, true));

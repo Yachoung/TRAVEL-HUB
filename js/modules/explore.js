@@ -36,7 +36,30 @@
     return mode === 'lib' ? lib(view) : list(view);
   }
 
-  const X = window.TH_TAX, ic = (n, z) => TH.icon(n, z), stars = (pop) => (pop >= 20 ? '★★★' : pop >= 8 ? '★★' : '★');
+  const X = window.TH_TAX, ic = (n, z) => TH.icon(n, z);
+  /* 評分：只用 Google 即時的（後端查，不存進資料庫）。以前的星星是「有幾種語言的維基百科」，會被當成評分，改成文字（使用者 12/27） */
+  const known = (pop) => (pop >= 20 ? '國際知名' : pop >= 10 ? '知名' : ''), top = (g) => !!g && g.count >= 3000 && g.rating >= 4.1;
+  const rate = (g) => (g && g.rating ? '<span class="gr"><i>★</i> ' + Number(g.rating).toFixed(1) + '<small>（Google ' + Number(g.count).toLocaleString() + ' 則）</small></span>' : '');
+  /* ---------- Google 熱門：一個地區一次 20 個，這次開 App 內記著，不存手機 ---------- */
+  const HOT = {}, norm = (s) => String(s || '').toLowerCase().replace(/[\s・·()（）「」]/g, '').replace(/[瀧滝]/g, '瀧').replace(/[嶋島]/g, '島'), dkm = (a, b) => TH.plan.km({ lat: +a.lat, lng: +a.lng }, { lat: +b.lat, lng: +b.lng });
+  const GT = { sculpture: '建築・街景', nature_preserve: '自然・公園', art_museum: '美術館・博物館', history_museum: '美術館・博物館', museum: '美術館・博物館', art_gallery: '美術館・博物館', park: '自然・公園', national_park: '山岳・展望', garden: '自然・公園', botanical_garden: '自然・公園', shinto_shrine: '神社・寺', buddhist_temple: '神社・寺', place_of_worship: '神社・寺', church: '神社・寺', castle: '城・史蹟', historical_landmark: '城・史蹟', historical_place: '城・史蹟', zoo: '樂園・動物園・水族館', aquarium: '樂園・動物園・水族館', amusement_park: '樂園・動物園・水族館', observation_deck: '見學・展望設施', shopping_mall: '百貨・商場', market: '市場', beach: '海岸・湖泊', lake: '海岸・湖泊', hiking_area: '山岳・展望', mountain_peak: '山岳・展望', hot_spring: '溫泉', public_bath: '溫泉' };
+  function join(area, lib, L) {
+    lib.forEach((p) => { delete p.g; delete p.rank; }); const extra = [];
+    L.forEach((g, i) => {
+      const a = norm(g.name), hit = lib.filter((p) => p.lat).map((p) => { const d = dkm(p, g), n = [p.name, p.ja].map(norm).filter((x) => x.length > 1), same = n.some((x) => x === a), part = n.some((x) => a.includes(x) || x.includes(a)); return { p, d, s: same && d < 3 ? 0 : part && d < 1 ? 1 : 9 }; }).filter((q) => q.s < 9 && !q.p.g).sort((x, y) => x.s - y.s || x.d - y.d)[0];
+      if (hit) { hit.p.g = g; hit.p.rank = i; hit.p.gid = hit.p.gid || g.gid; }
+      else extra.push({ id: 'g:' + g.gid, gid: g.gid, name: g.name, ja: '', cat: GT[g.pt] || X.catOf('景點', g.name), adm: '', area, lat: g.lat, lng: g.lng, pop: 0, desc: '', intro: '', season: '', img: '', status: '未看', g, rank: i, only: true });
+    });
+    return extra;
+  }
+  /** 把 Google 熱門併進景點庫：對得到的加評分，對不到的補一張卡，熱門排前面。查不到就照原本的 */
+  async function hot(area, lib) {
+    try {
+      if (!HOT[area]) { const P = lib.filter((p) => p.lat), mid = (k) => P.map((p) => +p[k]).sort((a, b) => a - b)[P.length >> 1]; HOT[area] = (await TH.api('places.hot', P.length ? { area, lat: mid('lat'), lng: mid('lng') } : { area })).places; }
+      const base = lib.filter((p) => !p.only), extra = join(area, base, HOT[area]), mine = await TH.docs.list('place'); extra.forEach((p) => { if (mine.some((m) => m.data.gid === p.gid)) p.status = '想去'; });
+      return base.concat(extra).sort((a, b) => (a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank) || (+b.pop || 0) - (+a.pop || 0));
+    } catch (e) { console.warn('Google 熱門', e.message); return lib; }
+  }
   const imgUrl = (u) => (u ? String(u).replace(/^http:/, 'https:') + (String(u).includes('?') ? '&' : '?') + 'width=330' : '');
 
   /* ---------- 類型、停留時間、篩選（收藏和景點庫共用；使用者 12/25） ---------- */
@@ -44,10 +67,11 @@
   /** 一個地點的重點：小類、大類、建議停留（Google 有「大家通常停留」就用那個，沒有就用這一類的一般值）、室內、時段 */
   const facts = (x) => { const c = X.catOf(x.type || x.cat, x.name), own = TH.dwellStay(x.dwell), min = own || X.stay(c); return { cat: c, big: X.CATS[c][0], min, own: !!own, indoor: INDOOR.test(c), slot: X.slot(c), fest: X.isFest(x.name) }; };
   const STAY = [['s', '1 小時內', (m) => m > 0 && m <= 60], ['m', '1～2 小時', (m) => m > 60 && m <= 120], ['l', '2 小時以上', (m) => m > 120]];
-  const F0 = () => ({ big: '', cat: '', stay: '', rain: false, hot: false, want: false, next: false, q: '' });
-  const pass = (f, x, k) => (!f.big || k.big === f.big) && (!f.cat || k.cat === f.cat) && (!f.stay || STAY.find((q) => q[0] === f.stay)[2](k.min)) && (!f.rain || k.indoor) && (!f.hot || (+x.pop || 0) >= 8) && (!f.want || x.status === '想去') && (!f.next || (Array.isArray(x.tags) ? x.tags : []).includes('下次想去')) && (!f.q || [x.name, x.ja, x.adm, x.city, x.area, x.desc, x.note, k.cat, (Array.isArray(x.tags) ? x.tags : []).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase()));
-  const count = (f) => ['big', 'cat', 'stay', 'rain', 'hot', 'want', 'next'].filter((k) => f[k] && !(k === 'big' && f.cat)).length;
-  const tags = (x, k) => '<div class="tgs"><span class="vt">' + esc(k.cat) + '</span>' + (k.min ? '<span class="vt">' + ic('clock', 14) + (k.own ? '停留 ' : '建議 ') + TH.dd.stayTxt(k.min) + '</span>' : '') + (k.indoor ? '<span class="vt">室內</span>' : '') + (k.slot === '早上' || k.slot === '晚上' ? '<span class="vt">' + k.slot + '去</span>' : '') + (k.fest ? '<span class="vt amber">活動，要對日期</span>' : '') + '</div>';
+  const SEA = ['櫻花', '紅葉', '梅花', '繡球花', '薰衣草', '紫藤', '螢火蟲', '玩水', '滑雪', '樹冰'];
+  const F0 = () => ({ sea: '', top: false, big: '', cat: '', stay: '', rain: false, hot: false, want: false, next: false, q: '' });
+  const pass = (f, x, k) => (!f.big || k.big === f.big) && (!f.cat || k.cat === f.cat) && (!f.stay || STAY.find((q) => q[0] === f.stay)[2](k.min)) && (!f.rain || k.indoor) && (!f.hot || (+x.pop || 0) >= 10 || !!x.g) && (!f.top || top(x.g)) && (!f.sea || String(x.season || '').includes(f.sea)) && (!f.want || x.status === '想去') && (!f.next || (Array.isArray(x.tags) ? x.tags : []).includes('下次想去')) && (!f.q || [x.name, x.ja, x.adm, x.city, x.area, x.desc, x.intro, x.season, x.note, k.cat, (Array.isArray(x.tags) ? x.tags : []).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase()));
+  const count = (f) => ['sea', 'top', 'big', 'cat', 'stay', 'rain', 'hot', 'want', 'next'].filter((k) => f[k] && !(k === 'big' && f.cat)).length;
+  const tags = (x, k) => '<div class="tgs"><span class="vt">' + esc(k.cat) + '</span>' + (k.min ? '<span class="vt">' + ic('clock', 14) + (k.own ? '停留 ' : '建議 ') + TH.dd.stayTxt(k.min) + '</span>' : '') + (k.indoor ? '<span class="vt">室內</span>' : '') + (k.slot === '早上' || k.slot === '晚上' ? '<span class="vt">' + k.slot + '去</span>' : '') + (k.fest ? '<span class="vt amber">活動，要對日期</span>' : '') + (x.season ? String(x.season).split('；').map((s) => '<span class="vt sea">' + esc(s) + '</span>').join('') : '') + '</div>';
   /** 篩選面板。items：目前這一區全部；數字會跟著條件變 */
   function filterSheet(f, items, lib, done) {
     const c = TH.sheet.open('<div class="v2" id="flt"></div>', null, { onClose: () => done() }), box = TH.$('#flt', c);
@@ -55,7 +79,7 @@
       const K = items.map((x) => [x, facts(x)]), n = (p) => K.filter(([x, k]) => pass(Object.assign({}, f, p), x, k)).length, b = (k, v, t, p) => '<button data-k="' + k + '" data-v="' + esc(String(v)) + '" aria-pressed="' + (String(f[k]) === String(v)) + '">' + esc(t) + ' <small>' + n(p) + '</small></button>';
       const bigs = [...new Set(K.map((q) => q[1].big))].sort((a, b) => (a === '其他') - (b === '其他')), cats = f.big ? [...new Set(K.filter((q) => q[1].big === f.big).map((q) => q[1].cat))] : [];
       box.innerHTML = '<h1 class="serif">篩選</h1><h2 class="sec">類型</h2><div class="vchips">' + bigs.map((v) => b('big', v, v, { big: v, cat: '' })).join('') + '</div>' + (cats.length > 1 ? '<div class="vchips sub">' + cats.map((v) => b('cat', v, v, { cat: v })).join('') + '</div>' : '') +
-        '<h2 class="sec">建議停留</h2><div class="vchips">' + STAY.map((q) => b('stay', q[0], q[1], { stay: q[0] })).join('') + '</div><h2 class="sec">其他</h2><div class="vchips">' + b('rain', true, '室內，雨天可去', { rain: true }) + (lib ? b('hot', true, '人氣高 ★★ 以上', { hot: true }) + b('want', true, '已想去', { want: true }) : b('next', true, '下次想去', { next: true })) + '</div>' +
+        '<h2 class="sec">建議停留</h2><div class="vchips">' + STAY.map((q) => b('stay', q[0], q[1], { stay: q[0] })).join('') + '</div>' + (SEA.some((v) => K.some((q) => String(q[0].season || '').includes(v))) ? '<h2 class="sec">季節</h2><div class="vchips">' + SEA.filter((v) => K.some((q) => String(q[0].season || '').includes(v))).map((v) => b('sea', v, v, { sea: v })).join('') + '</div>' : '') + '<h2 class="sec">其他</h2><div class="vchips">' + (lib && K.some((q) => q[0].g) ? b('top', true, 'Google 熱門高分', { top: true }) : '') + b('rain', true, '室內，雨天可去', { rain: true }) + (lib ? b('hot', true, '知名景點', { hot: true }) + b('want', true, '已想去', { want: true }) : b('next', true, '下次想去', { next: true })) + '</div>' +
         '<button class="vbtn main" id="f_ok">看 ' + n({}) + ' 個</button>' + (count(f) ? '<button class="vbtn ghost" id="f_no">清除篩選</button>' : '') + '<p class="cap mid">建議停留是這一類的一般時間；有「大家通常停留」資料的會用那個。</p>';
       box.querySelectorAll('[data-k]').forEach((e) => (e.onclick = () => { const k = e.dataset.k, v = e.dataset.v === 'true' ? true : e.dataset.v; f[k] = String(f[k]) === String(v) ? (v === true ? false : '') : v; if (k === 'big') f.cat = ''; draw(); }));
       TH.$('#f_ok', box).onclick = () => { TH.sheet.close(); done(); }; const no = TH.$('#f_no', box); if (no) no.onclick = () => { Object.assign(f, F0(), { q: f.q }); draw(); };
@@ -72,7 +96,7 @@
   }
 
   /* ---------- 景點庫：存在手機，先顯示上次的，過期才在背景更新 ---------- */
-  const OLD = 12 * 36e5, LF = F0(), saveLib = () => TH.meta.set('lib:' + LIB.area, { at: LIB.at[LIB.area] || TH.now(), places: LIB.places[LIB.area] }); LIB.at = {};
+  const OLD = 12 * 36e5, LF = F0(), saveLib = () => TH.meta.set('lib2:' + LIB.area, { at: LIB.at[LIB.area] || TH.now(), places: LIB.places[LIB.area].filter((p) => !p.only).map((p) => { const q = Object.assign({}, p); delete q.g; delete q.rank; return q; }) }); LIB.at = {};
   async function cached(key, api, args, pick, fresh) {
     const c = await TH.meta.get(key); if (c && TH.now() - c.at < OLD) return c.v || c.places;
     const get = async () => { const v = pick(await TH.api(api, args)); return v; };
@@ -88,7 +112,7 @@
     }
     if (!LIB.areas) {
       view.innerHTML = segHTML() + '<div class="empty"><p class="muted">讀取景點庫…</p></div>'; bindSeg(view);
-      try { LIB.areas = await cached('libareas', 'places.areas', {}, (r) => r.areas, (v) => { LIB.areas = v; TH.meta.set('libareas', { at: TH.now(), v }); }); LIB.err = ''; } catch (e) { LIB.err = e.message; LIB.areas = null; }
+      try { LIB.areas = await cached('libareas2', 'places.areas', {}, (r) => r.areas, (v) => { LIB.areas = v; TH.meta.set('libareas2', { at: TH.now(), v }); }); LIB.err = ''; } catch (e) { LIB.err = e.message; LIB.areas = null; }
       if (!here()) return;
       if (!LIB.areas) { view.innerHTML = segHTML() + '<div class="empty"><p>讀不到景點庫</p><p class="muted small">' + esc(LIB.err) + '</p></div>'; return bindSeg(view); }
       LIB.area = LIB.area || (await TH.meta.get('liblast')) || (LIB.areas[0] || {}).area || '';
@@ -97,35 +121,37 @@
     const pickArea = () => { bindSeg(view); view.querySelectorAll('[data-la]').forEach((b) => (b.onclick = () => { LIB.area = b.dataset.la; Object.assign(LF, F0()); TH.meta.set('liblast', LIB.area); lib(view); })); const c = view.querySelector('[data-la].cur'); if (c) c.parentNode.scrollLeft = c.offsetLeft - 100; };
     if (!LIB.places[LIB.area]) {
       const area = LIB.area; view.innerHTML = top + '<div class="empty"><p class="muted">讀取「' + esc(area) + '」…</p></div>'; pickArea();
-      const put = (v, first) => { LIB.places[area] = v; LIB.at[area] = TH.now(); TH.meta.set('lib:' + area, { at: TH.now(), places: v }); if (!first && here() && LIB.area === area && scrollY < 200) lib(view); };
-      try { LIB.places[area] = await cached('lib:' + area, 'places.list', { area }, (r) => r.places, put); }
+      const put = (v, first) => { LIB.places[area] = v; LIB.at[area] = TH.now(); TH.meta.set('lib2:' + area, { at: TH.now(), places: v }); if (!first && here() && LIB.area === area && scrollY < 200) lib(view); };
+      try { LIB.places[area] = await cached('lib2:' + area, 'places.list', { area }, (r) => r.places, put); }
       catch (e) { if (here()) { view.innerHTML = top + '<div class="empty"><p>讀取失敗</p><p class="muted small">' + esc(e.message) + '</p></div>'; pickArea(); } return; }
       if (!here()) return;
     }
-    const all = LIB.places[LIB.area];
-    view.innerHTML = top + '<div class="v2 xl">' + bar(LF, '搜尋名稱、地區') + '<div class="btw xn"><span class="cap" id="x_n"></span><label class="cap"><input type="checkbox" id="l_no"' + (LIB.showNo ? ' checked' : '') + '> 顯示「不去」</label></div><div id="x_l" class="plist"></div><p class="cap">景點清單來自 Wikidata，人氣是看有幾種語言的維基百科介紹它。按「想去」會同時加進收藏。</p></div>';
+    let all = LIB.places[LIB.area];
+    view.innerHTML = top + '<div class="v2 xl">' + bar(LF, '搜尋名稱、地區') + '<div class="btw xn"><span class="cap" id="x_n"></span><label class="cap"><input type="checkbox" id="l_no"' + (LIB.showNo ? ' checked' : '') + '> 顯示「不去」</label></div><div id="x_l" class="plist"></div><p class="cap">評分是 Google 現在的；景點和介紹來自 Wikidata、維基百科。季節是照維基百科提到的花和活動整理，每年會差一兩週。按「想去」會同時加進收藏。</p></div>';
     pickArea();
-    const box = TH.$('#x_l', view), fill = () => { if (!box.isConnected) return; const L = all.filter((p) => (LIB.showNo || p.status !== '不去') && pass(LF, p, facts(p))); TH.$('#x_n', view).textContent = L.length + ' 個，人氣高的在前面'; if (L.length) pour(box, L, pcard); else { if (watch) watch.disconnect(); box.innerHTML = '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
+    const box = TH.$('#x_l', view), fill = () => { if (!box.isConnected) return; const L = all.filter((p) => (LIB.showNo || p.status !== '不去') && pass(LF, p, facts(p))); TH.$('#x_n', view).textContent = L.length + ' 個，熱門的在前面'; if (L.length) pour(box, L, pcard); else { if (watch) watch.disconnect(); box.innerHTML = '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
     fill(); bindBar(view, LF, () => all, true, fill, () => lib(view));
+    { const a0 = LIB.area; hot(a0, all).then((v) => { if (v === all || !here() || LIB.area !== a0) return; all = v; if (scrollY < 200) fill(); }); }
     TH.$('#l_no', view).onchange = (e) => { LIB.showNo = e.target.checked; fill(); };
     box.onclick = (e) => {
       const b = e.target.closest('[data-want],[data-no],[data-gp]'); if (!b) return; const p = all.find((x) => x.id === (b.dataset.want || b.dataset.no || b.dataset.gp)); if (!p) return;
-      if (b.dataset.gp) return TH.gplace(Object.assign({}, p, { wd: p.id }), (gid) => { p.gid = gid; }); mark(p, b.dataset.want ? '想去' : '不去', b.closest('.pcd'));
+      if (b.dataset.gp) return TH.gplace(Object.assign({}, p, { wd: p.only ? '' : p.id }), (gid) => { p.gid = gid; }); mark(p, b.dataset.want ? '想去' : '不去', b.closest('.pcd'));
     };
   }
   /** 給「加行程」用：這趟地區的景點庫（有存過就不用等） */
   async function library(o) {
-    const areas = LIB.areas || (await cached('libareas', 'places.areas', {}, (r) => r.areas, (v) => TH.meta.set('libareas', { at: TH.now(), v }))), want = ((o.d.plan && o.d.plan.areas) || []).concat(String(o.d.city || '').split(/[、,，\/ ]+/)).filter(Boolean), out = [];
-    for (const a of areas.filter((x) => want.some((w) => x.area.includes(w) || w.includes(x.area.split('・')[0]))).slice(0, 4)) out.push(...(LIB.places[a.area] = LIB.places[a.area] || (await cached('lib:' + a.area, 'places.list', { area: a.area }, (r) => r.places, (v) => TH.meta.set('lib:' + a.area, { at: TH.now(), places: v })))));
+    const areas = LIB.areas || (await cached('libareas2', 'places.areas', {}, (r) => r.areas, (v) => TH.meta.set('libareas2', { at: TH.now(), v }))), want = ((o.d.plan && o.d.plan.areas) || []).concat(String(o.d.city || '').split(/[、,，\/ ]+/)).filter(Boolean), out = [];
+    for (const a of areas.filter((x) => want.some((w) => x.area.includes(w) || w.includes(x.area.split('・')[0]))).slice(0, 4)) out.push(...(LIB.places[a.area] = LIB.places[a.area] || (await cached('lib2:' + a.area, 'places.list', { area: a.area }, (r) => r.places, (v) => TH.meta.set('lib2:' + a.area, { at: TH.now(), places: v })))));
     return out;
   }
-  TH.explore = { facts, pass, count, F0, filterSheet, library };
+  TH.explore = { facts, pass, count, F0, filterSheet, library, hot, rate, top, tags, about, imgUrl, bar, pour, bindBar };
   function bindBar(view, f, items, isLib, fill, redraw) {
     const q = TH.$('#x_q', view); q.oninput = () => { f.q = q.value.trim(); clearTimeout(q._t); q._t = setTimeout(fill, 200); };
     TH.$('#x_f', view).onclick = () => filterSheet(f, items(), isLib, redraw);
   }
   /** 先改畫面再存；存失敗才改回來。只重畫這一張卡片 */
   async function mark(p, to, el) {
+    if (p.only) return markG(p, to, el);
     const was = p.status, next = was === to ? '未看' : to, paint = () => { if (el && el.isConnected) { const t = document.createElement('div'); t.innerHTML = pcard(p); const n = t.firstElementChild; el.replaceWith(n); el = n; } };
     p.status = next; paint();
     try {
@@ -138,10 +164,20 @@
       saveLib();
     } catch (e) { p.status = was; paint(); TH.toast('失敗：' + e.message); }
   }
+  /** 只有 Google 有、景點庫沒有的：想去就直接存進收藏 */
+  async function markG(p, to, el) {
+    const on = p.status === to; p.status = on ? '未看' : to; const t = document.createElement('div'); t.innerHTML = pcard(p); if (el && el.isConnected) el.replaceWith(t.firstElementChild);
+    const mine = (await TH.docs.list('place')).find((x) => x.data.gid === p.gid);
+    if (to === '想去' && !on && !mine) { await TH.docs.save('place', { name: p.name, type: '景點', country: '', city: p.area || '', area: p.area || '', note: '', tags: [p.cat], shots: [], url: '', lat: p.lat, lng: p.lng, gid: p.gid, status: '已確認', source: 'google' }, { trip: null }); TH.toast('已加進收藏'); }
+    if (to === '想去' && on && mine) { await TH.docs.remove(mine.id); TH.toast('已從收藏拿掉'); }
+  }
+  /* 翻譯偶爾會整句留在日文，那種就不顯示 */
+  const jp = (s) => (String(s || '').match(/[ぁ-ん]/g) || []).length > 5;
+  function about(p) { return (jp(p.intro) ? '' : p.intro) || (/[ぁ-んァ-ヶ]/.test(p.desc || '') ? '' : p.desc || ''); }
   function pcard(p) {
     const k = facts(p), pop = Number(p.pop) || 0;
-    return '<div class="vcard pcd' + (p.status === '不去' ? ' off' : '') + '"><div class="pt">' + (p.img ? '<img class="th" loading="lazy" decoding="async" width="84" height="84" src="' + esc(imgUrl(p.img)) + '" alt="" onerror="this.remove()">' : '') + '<div class="grow"><small>' + esc(p.adm || p.area || '') + ' <span class="stars" aria-label="人氣">' + stars(pop) + '</span></small><b>' + esc(p.name) + '</b>' + (p.ja && p.ja !== p.name ? '<small>' + esc(p.ja) + '</small>' : '') + '</div></div>' + tags(p, k) + (p.desc ? '<p class="nt">' + esc(p.desc) + '</p>' : '') +
-      '<div class="pa"><button data-want="' + esc(p.id) + '" aria-pressed="' + (p.status === '想去') + '">' + ic(p.status === '想去' ? 'check' : 'plus', 18) + '想去</button><button data-no="' + esc(p.id) + '" aria-pressed="' + (p.status === '不去') + '">' + ic('x', 18) + '不去</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><button class="btn sec small" data-gp="' + esc(p.id) + '">Google 評分</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.ja || p.name) + '">Google 地圖</a>' + (p.wiki ? '<a target="_blank" rel="noopener" href="' + esc(p.wiki) + '">維基百科</a>' : '') + '</div></details></div></div>';
+    return '<div class="vcard pcd' + (p.status === '不去' ? ' off' : '') + '"><div class="pt">' + (!p.img ? TH.look.thumb({ name: p.name, cat: k.cat }, 24) : '') + (p.img ? '<img class="th" loading="lazy" decoding="async" width="84" height="84" src="' + esc(imgUrl(p.img)) + '" alt="" onerror="this.remove()">' : '') + '<div class="grow"><small>' + esc([p.adm || p.area, known(pop)].filter(Boolean).join('，')) + (top(p.g) ? ' <em class="hotb">熱門</em>' : '') + '</small><b>' + esc(p.name) + '</b>' + (p.ja && p.ja !== p.name ? '<small>' + esc(p.ja) + '</small>' : '') + rate(p.g) + '</div></div>' + tags(p, k) + (about(p) ? '<p class="nt">' + esc(about(p)) + '</p>' : '') +
+      '<div class="pa"><button data-want="' + esc(p.id) + '" aria-pressed="' + (p.status === '想去') + '">' + ic(p.status === '想去' ? 'check' : 'plus', 18) + '想去</button>' + (p.only ? '' : '<button data-no="' + esc(p.id) + '" aria-pressed="' + (p.status === '不去') + '">' + ic('x', 18) + '不去</button>') + '<details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><button class="btn sec small" data-gp="' + esc(p.id) + '">Google 評論</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.ja || p.name) + '">Google 地圖</a>' + (p.wiki ? '<a target="_blank" rel="noopener" href="' + esc(p.wiki) + '">維基百科</a>' : '') + '</div></details></div></div>';
   }
 
   const platformOf = (url) => {

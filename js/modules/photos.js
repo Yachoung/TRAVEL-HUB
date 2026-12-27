@@ -18,6 +18,26 @@
 
   /* ---------- 下載：分批準備（可取消），再交給手機的分享面板「儲存影像」。
    * 存第 1 批時就在背景準備第 2 批；存完的馬上放掉，幾百張也不會把手機記憶體用完。手機一次收不了那麼多張就自動改小批 ---------- */
+  /** 把拍攝時間寫進 JPEG（EXIF）：存進手機相簿後，照拍的時間排，不會照下載的先後排（使用者 12/27）。
+   *  用 App 時間軸上的時間（相機時差已經校正過），不寫位置 */
+  P.stamp = function (buf, t) {
+    const u = new Uint8Array(buf), m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)/.exec(t || ''); if (!m || u[0] !== 0xff || u[1] !== 0xd8) return buf;
+    let way = 1;   // 原本有記轉向的要留著，不然直的照片會躺下來
+    for (let i = 2; i + 4 < u.length && u[i] === 0xff && u[i + 1] !== 0xda; i += 2 + (u[i + 2] << 8) + u[i + 3]) if (u[i + 1] === 0xe1 && u[i + 4] === 69 && u[i + 5] === 120) {
+      const b = i + 10, le = u[b] === 73, g2 = (o) => (le ? u[o] | (u[o + 1] << 8) : (u[o] << 8) | u[o + 1]), g4 = (o) => (le ? g2(o) | (g2(o + 2) << 16) : (g2(o) << 16) | g2(o + 2)), d = b + g4(b + 4);
+      for (let k = 0; k < g2(d) && d + 14 + k * 12 < u.length; k++) if (g2(d + 2 + k * 12) === 0x0112) { const v = g2(d + 10 + k * 12); if (v >= 1 && v <= 8) way = v; }
+    }
+    const s = m[1] + ':' + m[2] + ':' + m[3] + ' ' + m[4] + ':' + m[5] + ':' + m[6] + '\0', x = [];
+    const w2 = (n) => x.push(n >> 8, n & 255), w4 = (n) => { w2(n >>> 16); w2(n & 65535); }, str = (q) => { for (const c of q) x.push(c.charCodeAt(0)); }, tag = (id, ty, n, v) => { w2(id); w2(ty); w4(n); w4(v); };
+    str('MM'); w2(42); w4(8);                                   // TIFF 檔頭
+    w2(3); tag(0x0112, 3, 1, way * 65536); tag(0x0132, 2, 20, 50); tag(0x8769, 4, 1, 70); w4(0);     // 轉向、修改時間、EXIF 區
+    str(s);                                                      // 50～69
+    w2(2); tag(0x9003, 2, 20, 100); tag(0x9004, 2, 20, 120); w4(0); str(s); str(s);   // 拍攝時間、數位化時間
+    const seg = [0xff, 0xe1, (x.length + 8) >> 8, (x.length + 8) & 255, 69, 120, 105, 102, 0, 0, ...x], keep = [[0, 2]]; let i = 2;
+    while (i + 4 < u.length && u[i] === 0xff && u[i + 1] !== 0xda) { const n = 2 + (u[i + 2] << 8) + u[i + 3], ex = u[i + 1] === 0xe1 && u[i + 4] === 69 && u[i + 5] === 120; if (!ex) keep.push([i, i + n]); i += n; }   // 舊的 EXIF 拿掉
+    keep.push([i, u.length]); const at = u[2] === 0xff && u[3] === 0xe0 ? 2 : 1, out = new Uint8Array(seg.length + keep.reduce((a, k) => a + k[1] - k[0], 0)); let o = 0;
+    keep.forEach((k, n) => { if (n === at) { out.set(seg, o); o += seg.length; } out.set(u.subarray(k[0], k[1]), o); o += k[1] - k[0]; }); return out.buffer;
+  };
   P.batch = 30;
   P.download = function (list) {
     const nv = list.filter(isV).length; list = list.filter((x) => !isV(x));
@@ -30,7 +50,8 @@
     q('#dl_no').onclick = end;
     const one = async (x) => {
       try { const r = await fetch(url(x.fid), { signal: ac.signal }); if (!r.ok) throw new Error(r.status);
-        return new File([await r.blob()], (x.t ? x.t.slice(5, 19).replace(/[-T:]/g, '') : x.id) + '_' + x.src + '.jpg', { type: 'image/jpeg' });
+        let b = await r.arrayBuffer(); try { b = P.stamp(b, x.t); } catch (e) { /* 寫不進去就用原本的 */ }
+        return new File([b], (x.t ? x.t.slice(0, 19).replace(/[-:]/g, '').replace('T', '_') : x.id) + '_' + x.src + '.jpg', Object.assign({ type: 'image/jpeg' }, x.t ? { lastModified: new Date(x.t).getTime() || Date.now() } : {}));
       } catch (e) { return null; }
     };
     /* 準備一批：同時抓 3 張 */
@@ -44,7 +65,7 @@
       q('#dl_ok').hidden = true; job.on(); await job.done; if (ac.signal.aborted) return; job.on = null; miss += job.miss; job.miss = 0;
       if (!job.files.length) { jobs.shift(); saved += job.n; if (left.length || jobs.length) return step(); if (saved === miss) { q('#dl_t').textContent = '下載失敗，請確認網路後再試一次。'; q('#dl_no').textContent = '關閉'; return; } return step(); }
       if (!jobs[1]) make();
-      q('#dl_t').textContent = (miss ? miss + ' 張下載失敗。' : '') + (jobs[1] ? '分批存比較穩，下一批已經在準備。' : more ? '最後一批了。' : '準備好了。') + '按儲存後，選「儲存影像」就會進手機相簿。';
+      q('#dl_t').textContent = (miss ? miss + ' 張下載失敗。' : '') + (jobs[1] ? '分批存比較穩，下一批已經在準備。' : more ? '最後一批了。' : '準備好了。') + '按儲存後，選「儲存影像」就會進手機相簿，照拍攝時間排。';
       q('#dl_ok').hidden = false; q('#dl_ok').disabled = false; q('#dl_ok').textContent = more ? '儲存第 ' + from + '～' + (saved + job.n) + ' 張' : '儲存';
       q('#dl_no').textContent = saved ? '先存到這裡' : '取消下載';
       q('#dl_ok').onclick = async () => {

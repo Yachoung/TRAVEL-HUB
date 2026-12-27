@@ -43,6 +43,7 @@
     }) });
     const most = Math.max(1, ...Array.from({ length: o.n }, (_, i) => o.tracks.filter((t) => t.data.day === i + 1).length)), seen = {}, out = [];
     for (let k = 0; k < most; k++) mk(k).forEach((c) => { const key = [c.day, c.title, c.id].join('|'); if (!seen[key]) { seen[key] = 1; out.push(c); } });
+    if (TH.flight) out.push(...TH.flight.check(o));
     return out;
   };
   DD.limitOf = (o, r) => { const ms = r.members.length ? o.members.filter((m) => r.members.includes(m.id)) : o.members; const l = ms.map((m) => Number(m.data.stepLimit) || 0).filter(Boolean); return l.length ? Math.min(...l) : o.stepLimit; };

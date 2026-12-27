@@ -24,7 +24,7 @@ await S('stop',{day:1,order:1,name:'甲地',cat:'景點',lat:34.67,lng:135.5,sta
     # 還沒訂機票、住宿要講；說不用訂就不再提醒
     go('#/before/'+T);assert '沒有要訂的' not in g.inner_text('#view') and '來回機票' in g.inner_text('#view')
     go('#/before/'+T+'/book');shot('book');g.locator('[data-do=nob]').first.click();g.wait_for_timeout(500);assert '來回機票' not in g.inner_text('#view');g.click('#undo [data-b=undo]');g.wait_for_timeout(500);assert '來回機票' in g.inner_text('#view')
-    g.locator('[data-do=gotb]').first.click();g.wait_for_timeout(200);g.click('#k_ok');g.wait_for_timeout(500);assert '還沒訂 1' in g.inner_text('#view')
+    g.locator('[data-do=gotb]').first.click();g.wait_for_timeout(200);g.click('#fl_ok');g.wait_for_timeout(200);assert '至少填' in g.inner_text('#toast');g.fill('#fl_in','14:30');g.fill('#fl_out','18:00');g.click('#fl_ok');g.wait_for_timeout(700);g.click('#fr_ok');g.wait_for_timeout(500);assert '還沒訂 1' in g.inner_text('#view')
     go('#/trips/'+T);t=g.inner_text('#view');assert '規劃到哪了' in t and '下一步' in t;shot('steps')
     # 成員：有帳不能移除；沒有帳可以，能復原
     said.clear();g.locator('.list-item:has-text("阿明") [data-m]').click();g.click('#m_del');g.wait_for_timeout(400);assert '1 筆帳' in said[0];g.click('.sheet-x');g.wait_for_timeout(200);assert '阿明' in g.inner_text('#view')

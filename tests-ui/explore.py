@@ -14,7 +14,7 @@ with sync_playwright() as p:
     c.route('**/commons.wikimedia.org/**',lambda r:r.abort());pic=lambda n:OUT and g.screenshot(path=OUT+'/'+n+'.png')
     g.goto('http://127.0.0.1:8765/');g.evaluate(MOCK,L);go=lambda h:(g.evaluate("h=>TH.go(h)",h),g.wait_for_timeout(500))
     go('#/explore');t=g.inner_text('#view');assert '停留 2 小時' in t and '室內' in t and '2 個收藏' in t,t;pic('x1-mine');g.fill('#x_q','拉麵');g.wait_for_timeout(500);assert '1 個收藏' in g.inner_text('#x_n') and g.evaluate("document.activeElement.id")=='x_q';g.fill('#x_q','')
-    g.click('[data-mode=lib]');g.wait_for_selector('#x_l .pcd',timeout=9000);assert f'{N} 個' in g.inner_text('#x_n'),g.inner_text('#x_n');n=g.locator('#x_l .pcd').count();assert n<=60,n;pic('x2-lib');assert '建議' in g.inner_text('#x_l .pcd >> nth=0')
+    g.click('[data-mode=lib]');g.wait_for_selector('#l_no',state='attached',timeout=9000);g.wait_for_selector('#x_l .pcd',timeout=9000);assert f'{N} 個' in g.inner_text('#x_n'),g.inner_text('#x_n');n=g.locator('#x_l .pcd').count();assert n<=60,n;pic('x2-lib');assert '建議' in g.inner_text('#x_l .pcd >> nth=0')
     for _ in range(30): g.mouse.wheel(0,6000);g.wait_for_timeout(60)
     assert g.locator('#x_l .pcd').count()==N;g.evaluate("scrollTo(0,0)")
     g.click('#x_f');g.wait_for_timeout(300);pic('x3-filter');g.click('[data-k=big][data-v="文化建築"]');g.click('[data-k=stay][data-v=m]');pic('x4-filter');k=int(g.inner_text('#f_ok').split()[1]);g.click('#f_ok');g.wait_for_timeout(400);assert g.inner_text('#x_n').startswith(f'{k} 個') and 0<k<N;assert g.inner_text('#x_f b')=='2';pic('x5-result')
