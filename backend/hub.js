@@ -951,7 +951,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 55 }; },
+    'ping': function () { return { pong: true, version: 57 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1789,6 +1789,36 @@ var HUB_EXPORT = (function () {
       return { trips: trips.map(function (t) {
         return { folder: t.folder, name: t.name, start: t.start, end: t.end, photos: t.photos, videos: t.videos, covers: nas ? nasCovers_(t, idx.generated, nas, fm) : albumCovers_(t.folder), hubTrip: t.hubTrip || '', place: t.place || '' };
       }), nas: nas ? nas.base : '', generated: idx.generated, canShare: who.role !== 'viewer' };
+    },
+    /** 相似照片統計（擁有者，只讀）：每趟相鄰兩張隔幾秒、同來源還是不同來源、原檔名一樣的有幾對 */
+    'album.dups': function (a, who) {
+      need_(who, 'owner');
+      var n = nasImg_(who, { nas: 1 });
+      return { trips: albumIndex_(n).trips.filter(function (t) { return !a.folder || t.folder.indexOf(a.folder) >= 0; }).map(function (t) {
+        var it = nasManifest_(t.folder, n).items.filter(function (x) { return x.kind === 'photo' && x.t; }).sort(function (x, y) { return x.t < y.t ? -1 : 1; }), r = { folder: t.folder, photos: it.length, same: { s0: 0, s1: 0, s5: 0, s15: 0, s60: 0 }, other: { s0: 0, s1: 0, s5: 0, s15: 0, s60: 0 }, sameName: 0, src: {}, run: {}, hint: 0, edited: 0, eg: [] }, run = 1;
+        var core = function (x) { return String(x.file).split('/').pop().replace(/^\d+-\d+_\d+_[^_]+_/, '').replace(/\.\w+$/, ''); };
+        it.forEach(function (x, i) {
+          r.src[x.src] = (r.src[x.src] || 0) + 1; if (x.hint) r.hint++; if (x.edited) r.edited++; if (!i) return;
+          var p = it[i - 1], g = (new Date(x.t.slice(0, 19) + 'Z') - new Date(p.t.slice(0, 19) + 'Z')) / 1000, k = g < 1 ? 's0' : g <= 1 ? 's1' : g <= 5 ? 's5' : g <= 15 ? 's15' : g <= 60 ? 's60' : '';
+          if (k) r[x.src === p.src ? 'same' : 'other'][k]++; if (g <= 5 && core(x) === core(p)) r.sameName++;
+          if (g <= 5) { run++; if (r.eg.length < 12 && i % 7 === 0) r.eg.push([p.t.slice(5, 19), g, p.src, core(p), x.src, core(x), p.w + 'x' + p.h, x.w + 'x' + x.h].join(' ')); } else { r.run[run] = (r.run[run] || 0) + 1; run = 1; }
+        });
+        return r;
+      }) };
+    },
+    /** 足跡地圖用：每本相簿在哪些地方有照片（約 1 公里一格＋張數）。看不到的相簿不給；一次最多算 20 秒，沒算完回 next */
+    'album.spots': function (a, who) {
+      var n = nasImg_(who, a), idx = albumIndex_(n), l = idx.trips.filter(function (t) { return albumAllowed_(who, t); }), out = [], t0 = Date.now(), cache = CacheService.getScriptCache(), i = Number(a.from) || 0;
+      for (; i < l.length && (Date.now() - t0 < 20000 || !out.length); i++) {
+        var t = l[i], key = 'spot_' + md5_(t.folder + '|' + t.photos + '|' + (n ? 1 : 0)), hit = cache.get(key), pts = hit ? JSON.parse(hit) : null;
+        if (!pts) {
+          var g = {}, m = albumRead_(t.folder, who, a), hm = hideMap_(t.folder);
+          (m ? m.items : []).forEach(function (x) { if (x.gps && x.kind === 'photo' && hm[x.id] !== 'hide') { var k = x.gps.map(function (v) { return Number(v).toFixed(2); }).join(','); g[k] = (g[k] || 0) + 1; } });
+          pts = Object.keys(g).map(function (k) { var q = k.split(','); return [+q[0], +q[1], g[k]]; }); try { cache.put(key, JSON.stringify(pts), 21600); } catch (e) {}
+        }
+        out.push({ folder: t.folder, name: t.name, start: t.start, end: t.end, hubTrip: t.hubTrip || '', pts: pts });
+      }
+      return { albums: out, next: i < l.length ? i : null };
     },
     /** 先把一趟（或全部）的編號數好。排在 commands 工作表用，一次最多數 4 分鐘 */
     'album.scan': function (a, who) {
