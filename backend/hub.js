@@ -619,6 +619,7 @@ var HUB_EXPORT = (function () {
     var models = (p.getProperty('GEMINI_MODEL') || 'gemini-flash-latest,gemini-flash-lite-latest').split(',');
     /* 12/19 實測：flash-lite-latest（3.5 flash lite）約 1 秒；flash-latest（3.8 flash）7～44 秒不穩；2.5 系列已停用 */
     if (opt && opt.fast) models = ['fast:gemini-flash-lite-latest'].concat(models);
+    if (opt && opt.only) models = models.slice(0, 1);   // 大量補資料用：快速模型額度用完就停，不要換成很慢的、也不要吃掉大家平常要用的額度
     var last = '', busy = false;
     if (!(opt && opt.fast)) models = models.concat(['wait', models[0], 'gemini-flash-lite-latest']);   // 忙線（5xx）才會走到這裡：等一下再試
     for (var i = 0; i < models.length; i++) {
@@ -951,7 +952,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 57 }; },
+    'ping': function () { return { pong: true, version: 58 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1294,9 +1295,9 @@ var HUB_EXPORT = (function () {
         var ask = part.filter(function (x) { return !x.busy && !(x.zh && x.zh.length > 25) && x.ja && x.ja.length > 25; }), tr = {};
         if (ask.length) try {
           use_('ai.bulk'); ai++;
-          var g = gemini_([{ text: '把每段日文景點介紹濃縮成一到兩句繁體中文（台灣用語，40～80 字），說明這是什麼地方、特色是什麼。只用原文有的內容，不要補充。地名、人名用漢字。只回 JSON：{"a":[{"i":0,"t":"…"}]}\n\n' + ask.map(function (x, k) { return '### ' + k + '：' + x.r[2] + '\n' + x.ja.slice(0, 500); }).join('\n\n') }], { fast: true }).data;
+          var g = gemini_([{ text: '把每段日文景點介紹濃縮成一到兩句繁體中文（台灣用語，40～80 字），說明這是什麼地方、特色是什麼。只用原文有的內容，不要補充。地名、人名用漢字。只回 JSON：{"a":[{"i":0,"t":"…"}]}\n\n' + ask.map(function (x, k) { return '### ' + k + '：' + x.r[2] + '\n' + x.ja.slice(0, 500); }).join('\n\n') }], { fast: true, only: true }).data;
           (g.a || []).forEach(function (o) { tr[Number(o.i)] = trad_(String(o.t || '')).slice(0, 130); });
-        } catch (e) { ask.forEach(function (x) { x.busy = true; }); if (/上限/.test(e.message)) { left = []; } }
+        } catch (e) { ask.forEach(function (x) { x.busy = true; }); if (/上限|quota|exhausted|AI 分析失敗/i.test(e.message)) { left = []; } }
         ask.forEach(function (x, k) { x.tr = tr[k] || ''; });
         part.forEach(function (x) {
           if (x.busy) { bad++; return; }
