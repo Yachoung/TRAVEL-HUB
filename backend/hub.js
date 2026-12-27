@@ -611,8 +611,123 @@ var HUB_EXPORT = (function () {
       lay: (o.layovers || []).map(function (l) { return { id: l.id || '', name: l.name || '', dur: l.duration || 0, overnight: !!l.overnight }; })
     };
   }
+  /* ---------- 飯店（使用者 2026-12-28）：各國都能查、候選清單、房價紀錄 ----------
+   * 價格來自 SerpApi 的 Google 飯店。hotels 工作表：trip | key（入住|退房|城市）| at | 查到的候選 JSON | 價格紀錄 JSON {名稱:[[日期,每晚,總價]]} | 自動追蹤的條件 JSON */
+  function km_(a1, b1, a2, b2) { var R = 6371, d1 = (a2 - a1) * Math.PI / 180, d2 = (b2 - b1) * Math.PI / 180;
+    var x = Math.sin(d1 / 2) * Math.sin(d1 / 2) + Math.cos(a1 * Math.PI / 180) * Math.cos(a2 * Math.PI / 180) * Math.sin(d2 / 2) * Math.sin(d2 / 2); return 2 * R * Math.asin(Math.sqrt(x)); }
+  function gaAt_(v) { return v instanceof Date ? Utilities.formatDate(v, 'Asia/Taipei', 'yyyy-MM-dd HH:mm') : String(v || '').replace(/^'/, ''); }
+  /** 中心附近的車站。big＝大車站（長途車、好轉車），其他是地鐵、路面電車 */
+  function hoStations_(lat, lng) {
+    var cache = CacheService.getScriptCache(), sk = 'st2_' + lat.toFixed(3) + '_' + lng.toFixed(3), hit = cache.get(sk); if (hit) return JSON.parse(hit);
+    var ask = function (types, rank, r) { use_('g.nearby'); return (gplaces_('places:searchNearby', { includedTypes: types, maxResultCount: 20, rankPreference: rank, languageCode: 'zh-TW',
+      locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: r } } }, 'places.displayName,places.location,places.primaryType,places.types').places || []).filter(function (x) { return x.location; }); };
+    var all = ask(['subway_station', 'train_station', 'light_rail_station', 'transit_station'], 'DISTANCE', 3000), top = []; try { top = ask(['train_station'], 'POPULARITY', 6000); } catch (e) {}
+    var o = function (x, big) { return { name: (x.displayName || {}).text || '', lat: x.location.latitude, lng: x.location.longitude, big: big }; }, out = [], seen = {};
+    top.slice(0, 3).map(function (x) { return o(x, 1); }).concat(all.filter(function (x) { return !/bus/.test(x.primaryType || '') && !/バス|巴士|Bus /i.test((x.displayName || {}).text || ''); }).map(function (x) { return o(x, 0); }))
+      .forEach(function (x) { if (x.name && !seen[x.name]) { seen[x.name] = 1; out.push(x); } });
+    cache.put(sk, JSON.stringify(out), 21600); return out;
+  }
+  function hoNear_(L, lat, lng, big) { var b = null; L.forEach(function (s) { if (big && !s.big) return; var d = km_(lat, lng, s.lat, s.lng); if (!b || d < b.km) b = { name: s.name, km: Math.round(d * 100) / 100 }; }); return b; }
+  /** 依序試幾種問法，有合理的結果就停。查無結果、或抓到別的同名城市（離中心太遠）才試下一種 */
+  function hoAsk_(params, words, ok) {
+    var cache = CacheService.getScriptCache(), last = null, n = 0;
+    for (var i = 0; i < words.length; i++) {
+      var p = Object.assign({}, params, { q: words[i] }), hk = 'ho3_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(hk), r;
+      if (hit) r = JSON.parse(hit);
+      else { try { n++; r = serp_(p); } catch (e) { if (!/any results/i.test(e.message)) throw e; r = {}; }
+        r = { properties: (r.properties || (r.name && r.gps_coordinates ? [r] : [])).map(hoSlim_), next: (r.serpapi_pagination || {}).next_page_token || '' };
+        try { cache.put(hk, JSON.stringify(r), 21600); } catch (e) {} }
+      if (r.properties.some(ok)) return { r: r, q: words[i], cached: n === 0, used: n }; last = r;
+    }
+    return { r: last || { properties: [] }, q: '', cached: n === 0, used: n };
+  }
+  function hoSlim_(h) { return { name: h.name, type: h.type, gps_coordinates: h.gps_coordinates, rate_per_night: h.rate_per_night, total_rate: h.total_rate, extracted_hotel_class: h.extracted_hotel_class, overall_rating: h.overall_rating, reviews: h.reviews, location_rating: h.location_rating,
+    amenities: h.amenities, essential_info: h.essential_info, images: (h.images || []).slice(0, 1), link: h.link, property_token: h.property_token, check_in_time: h.check_in_time, check_out_time: h.check_out_time, prices: (h.prices || []).slice(0, 4).map(function (p) { return { source: p.source }; }), free_cancellation: h.free_cancellation, description: String(h.description || '').slice(0, 160) }; }
+  function hoSearch_(a) {
+    var lat = Number(a.lat), lng = Number(a.lng);
+    if (a.lat == null || !isFinite(lat) || !isFinite(lng)) throw new Error('沒有中心位置');
+    if (!/^\d{4}-\d\d-\d\d$/.test(a.ci || '') || !/^\d{4}-\d\d-\d\d$/.test(a.co || '') || a.co <= a.ci) throw new Error('旅程還沒有日期（要入住、退房日期才查得到價格）');
+    if (a.ci < today_()) throw new Error('入住日已經過了，查不到價格');
+    var stations = []; try { stations = hoStations_(lat, lng); } catch (e) {}   // 車站查不到也照樣找飯店
+    var big = hoNear_(stations, lat, lng, true), city = String(a.city || '').split(/[、,・]/)[0].trim(), label = a.label || (stations[0] ? stations[0].name : '');
+    var adults = Math.max(1, Math.min(20, Number(a.adults) || 2)), kids = Math.max(0, Math.min(10, Number(a.children) || 0));
+    var params = { engine: 'google_hotels', check_in_date: a.ci, check_out_date: a.co, adults: adults, children: kids, currency: 'TWD', gl: 'tw', hl: 'en' };
+    if (kids) params.children_ages = Array(kids).fill(8).join(',');
+    if (a.rentals) params.vacation_rentals = 'true';
+    if (a.sort) params.sort_by = a.sort;
+    if (Number(a.pmax) > 0) params.max_price = Math.round(Number(a.pmax)); if (Number(a.pmin) > 0) params.min_price = Math.round(Number(a.pmin));
+    if (Number(a.rating) >= 3.5) params.rating = Number(a.rating) >= 4.5 ? 9 : Number(a.rating) >= 4 ? 8 : 7;
+    if (!a.rentals && Number(a.cls) >= 2) params.hotel_class = [2, 3, 4, 5].filter(function (n) { return n >= Number(a.cls); }).join(',');
+    if (!a.rentals && a.cancel) params.free_cancellation = 'true';
+    if (a.page) params.next_page_token = a.page;
+    var tail = a.rentals ? '' : ' 飯店', en = a.rentals ? ' vacation rentals' : ' hotels', words = [];
+    if (a.q) words.push(String(a.q)); if (a.area === 'station' && big && city) words.push(big.name.indexOf(city) >= 0 ? big.name + tail : city + ' ' + big.name + tail);
+    if (city) words.push([a.country, city].filter(Boolean).join(' ') + tail, city + en); if (label) words.push([label, city].filter(Boolean).join(' ') + tail);
+    words = words.filter(function (x, i) { return x.trim() && words.indexOf(x) === i; }).slice(0, 3); if (!words.length) throw new Error('沒有城市名稱');
+    var near = function (h) { var g = h.gps_coordinates || {}; return g.latitude != null && km_(lat, lng, g.latitude, g.longitude) < 40; }, A = hoAsk_(params, words, near), r = A.r;
+    var list = (r.properties || []).filter(near).map(function (h) {
+      var g = h.gps_coordinates, hl = g.latitude, hg = g.longitude, ess = h.essential_info || [], sl = 0; ess.forEach(function (e) { var m = String(e).match(/Sleeps\s*(\d+)/i); if (m) sl = Number(m[1]); });
+      var st = hoNear_(stations, hl, hg), bg = hoNear_(stations, hl, hg, true), wk = function (d) { return Math.max(1, Math.round(d * 1300 / 75)); };
+      return { name: h.name || '', type: h.type || '', lat: hl, lng: hg, km: Math.round(km_(lat, lng, hl, hg) * 100) / 100,
+        price: ((h.rate_per_night || {}).extracted_lowest) || null, total: ((h.total_rate || {}).extracted_lowest) || null, net: ((h.total_rate || {}).extracted_before_taxes_fees) || null,
+        cls: h.extracted_hotel_class || null, rating: h.overall_rating ? Math.round(h.overall_rating * 10) / 10 : null, reviews: h.reviews || 0, locRating: h.location_rating || null,
+        amen: h.amenities || [], ess: ess, sleeps: sl, img: ((h.images || [])[0] || {}).thumbnail || '', link: h.link || '', token: h.property_token || '',
+        checkin: h.check_in_time || '', checkout: h.check_out_time || '', cancel: !!h.free_cancellation || !!a.cancel, sources: (h.prices || []).map(function (p) { return p.source; }),
+        station: st ? { name: st.name, km: st.km, min: wk(st.km), src: 'est' } : null, big: bg ? { name: bg.name, km: bg.km, min: wk(bg.km) } : null, desc: h.description || '' };
+    });
+    return { label: label, hub: big ? big.name : '', stations: stations.slice(0, 8), hotels: list, next: r.next || '', cached: A.cached, used: A.used, word: A.q, usage: usage_().serp };
+  }
+  function hoDetail_(a) {
+    if (!a.token) throw new Error('這家沒有編號，查不到詳情'); if (!a.ci || !a.co) throw new Error('沒有入住日期');
+    var adults = Math.max(1, Number(a.adults) || 2), kids = Math.max(0, Number(a.children) || 0), p = { engine: 'google_hotels', q: a.name || 'hotel', property_token: a.token, check_in_date: a.ci, check_out_date: a.co, adults: adults, children: kids, currency: 'TWD', gl: 'tw', hl: 'zh-TW' };
+    if (kids) p.children_ages = Array(kids).fill(8).join(',');
+    var cache = CacheService.getScriptCache(), k = 'hd_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(k); if (hit) return Object.assign(JSON.parse(hit), { cached: true });
+    var j = serp_(p), seen = {}, offers = [];
+    (j.featured_prices || []).concat(j.prices || []).forEach(function (x) {
+      var tot = ((x.total_rate || {}).extracted_lowest) || null, one = ((x.rate_per_night || {}).extracted_lowest) || null; if (!x.source || (!tot && !one)) return;
+      var rooms = (x.rooms || []).slice(0, 6).map(function (r) { return { n: String(r.name || '').slice(0, 60), g: r.num_guests || null, t: ((r.total_rate || {}).extracted_lowest) || null, p: ((r.rate_per_night || {}).extracted_lowest) || null, b: String(((r.rates || [])[0] || {}).beds || '').slice(0, 40) }; });
+      if (seen[x.source]) { if (rooms.length && !seen[x.source].rooms.length) seen[x.source].rooms = rooms; return; }
+      seen[x.source] = { s: x.source, url: /^https:\/\//.test(x.link || '') ? x.link : '', off: !!x.official, one: one, tot: tot, net: ((x.total_rate || {}).extracted_before_taxes_fees) || null, free: x.free_cancellation ? String(x.free_cancellation_until_date || '可免費取消') : '', rooms: rooms }; offers.push(seen[x.source]);
+    });
+    offers.sort(function (x, y) { return (x.tot || x.one * 99) - (y.tot || y.one * 99); });
+    var T = j.typical_price_range || {}, am = []; (((j.amenities_detailed || {}).groups) || []).forEach(function (g) { (g.list || []).forEach(function (x) { if (x.available !== false && x.title) am.push(x.title); }); });
+    var out = { at: today_(), offers: offers.slice(0, 8), typ: T.extracted_lowest ? [T.extracted_lowest, T.extracted_highest] : null, amen: am.slice(0, 40), addr: j.address || '', phone: j.phone || '', checkin: j.check_in_time || '', checkout: j.check_out_time || '',
+      stars: (j.ratings || []).map(function (x) { return [x.stars, x.count]; }), bad: (j.reviews_breakdown || []).filter(function (x) { return x.negative >= 3; }).sort(function (x, y) { return y.negative / y.total_mentioned - x.negative / x.total_mentioned; }).slice(0, 4).map(function (x) { return { n: x.description || x.name, bad: x.negative, all: x.total_mentioned }; }) };
+    out.offers.forEach(function (x) { if (x.url.length > 1800) x.url = ''; }); try { cache.put(k, JSON.stringify(out), 21600); } catch (e) {} return out;
+  }
+  function hoSheet_() { var sh = sheet_('hotels'); if (!sh) { sh = ss_().insertSheet('hotels'); sh.appendRow(['trip', 'key', 'at', 'json', 'hist', 'auto']); } return sh; }
+  function hoRows_(sh) { var n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, 6).getValues(); }
+  function hoTrip_(who, id) { var t = readDocs_(), i = t.index[id]; if (i === undefined) throw new Error('旅程還沒同步到雲端，請先按「立即同步」'); var d = JSON.parse(t.rows[i][3]); if (d.kind !== 'trip' || d.deleted || !inScope_(who, d)) throw new Error('找不到這趟旅程'); return d; }
+  /** 查一段住宿、跟上次的價格合併、存起來。兩種都要（飯店＋公寓）時各查 1 次 */
+  function hoRun_(trip, key, q) {
+    var kinds = q.kind === 'both' ? [false, true] : [q.kind === 'apart'], got = null, err = '';
+    kinds.forEach(function (rent) { try { var r = hoSearch_(Object.assign({}, q, { rentals: rent })); if (!got) got = r; else { got.hotels = got.hotels.concat(r.hotels.filter(function (h) { return !got.hotels.some(function (x) { return x.name === h.name; }); })); got.used += r.used; got.cached = got.cached && r.cached; } } catch (e) { err = String(e.message || e); } });
+    if (!got) throw new Error(err || '查詢失敗'); var sh = hoSheet_(), rows = hoRows_(sh), i = -1; rows.forEach(function (r, k) { if (r[0] === trip && r[1] === key) i = k; });
+    var hist = i >= 0 ? JSON.parse(rows[i][4] || '{}') : {}, old = i >= 0 ? (JSON.parse(rows[i][3] || '{}').hotels || []) : [], t = today_();
+    if (!got.hotels.length) return Object.assign(got, { hist: hist, at: '' });   // 這次沒結果就不蓋掉上次的
+    got.hotels.forEach(function (h) { var o = old.filter(function (x) { return x.name === h.name; })[0]; if (o && o.d) h.d = o.d; if (h.price) hist[h.name] = (hist[h.name] || []).filter(function (x) { return x[0] !== t; }).concat([[t, h.price, h.total]]).slice(-30); });
+    (q.keep || []).forEach(function (n) { if (!got.hotels.some(function (h) { return h.name === n; })) { var o = old.filter(function (x) { return x.name === n; })[0]; if (o) got.hotels.push(Object.assign({}, o, { gone: 1 })); } });   // 正在用的、收藏的，這次沒出現也留著
+    var names = Object.keys(hist); if (names.length > 60) names.sort(function (a, b) { return hist[b].slice(-1)[0][0] < hist[a].slice(-1)[0][0] ? -1 : 1; }).slice(60).forEach(function (n) { delete hist[n]; });
+    var L = got.hotels.slice(0, 45), js = JSON.stringify({ hub: got.hub, label: got.label, word: got.word, stations: got.stations, hotels: L, q: q }); while (js.length > 48000 && L.length > 5) { L = L.slice(0, L.length - 5); js = JSON.stringify({ hub: got.hub, label: got.label, word: got.word, stations: got.stations, hotels: L, q: q }); }
+    var at = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd HH:mm'), row = [trip, key, "'" + at, js, JSON.stringify(hist), JSON.stringify(q)]; if (i >= 0) sh.getRange(i + 2, 1, 1, 6).setValues([row]); else sh.appendRow(row);
+    return Object.assign(got, { hist: hist, at: at });
+  }
+  /** 自動追蹤：開關打開、旅程有開追蹤、還沒入住的，每 3 天查一次；一次只查一段。剩太少次數就停 */
+  var HO_EVERY = 3, HO_KEEP = 10;
+  function hoDaily_() {
+    var s = fareSet_(); if (!s.hotel) return null; var t = today_(), sh = hoSheet_(), rows = hoRows_(sh), D = readDocs_();
+    var next = rows.filter(function (r) {
+      var i = D.index[r[0]]; if (i === undefined) return false; var d = JSON.parse(D.rows[i][3]), k = String(r[1]).split('|'); if (d.deleted || !d.data.hotelOn || k[0] <= t) return false;
+      var L = (d.data.plan && d.data.plan.bases && d.data.plan.bases.length ? d.data.plan.bases : [Object.assign({ from: 1, to: days_(d.data.start, d.data.end) }, (d.data.plan || {}).base || {})]);
+      if (!L.some(function (b) { return hoDay_(d.data.start, b.from) === k[0] && hoDay_(d.data.start, b.to + 1) === k[1] && !(b.h && b.h.paid); })) return false;   // 日期改了、已經付清的不再查
+      return days_(gaAt_(r[2]).slice(0, 10), t) >= HO_EVERY;
+    })[0]; if (!next) return null;
+    var left = serpLeft_(true); if (left === null || left < HO_KEEP) return { hotelSkip: '次數先留著，剩 ' + left };
+    var r = hoRun_(next[0], next[1], JSON.parse(next[5] || '{}')); return { hotel: next[1], n: r.hotels.length };
+  }
+  function hoDay_(start, n) { var d = new Date(start + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n - 1); return d.toISOString().slice(0, 10); }
   /* ---------- 機票：航線清單和開關（跟機票雷達共用「追蹤城市」「設定」兩張工作表） ---------- */
-  var FARE_KEYS = { weekly: true, market: true, mkOff: [], gapWarn: 10000, gapGo: 20000, ground: 2400, avoid: ['CN', 'ME', 'RU'] }, HOMES = ['KHH', 'TNN', 'TPE'], FARE_MAX = 14;
+  var FARE_KEYS = { weekly: true, market: true, hotel: false, asked: '', mkOff: [], gapWarn: 10000, gapGo: 20000, ground: 2400, avoid: ['CN', 'ME', 'RU'] }, HOMES = ['KHH', 'TNN', 'TPE'], FARE_MAX = 14;
   function radar_(name) { return SpreadsheetApp.openById(RADAR_SHEET).getSheetByName(name); }
   function fareSet_() { var o = {}, p = PropertiesService.getScriptProperties().getProperty('FARE_SET'); try { o = JSON.parse(p || '{}'); } catch (e) {} Object.keys(FARE_KEYS).forEach(function (k) { if (o[k] === undefined) o[k] = FARE_KEYS[k]; }); return o; }
   /* ---------- 市場行情：每天查一個遠一點的目的地，一次拿到半年的價格，約一個月輪一遍（使用者 2026-12-27：頻率不用高、分佈要廣，好知道什麼價位算便宜） ----------
@@ -1056,7 +1171,7 @@ var HUB_EXPORT = (function () {
     if (d.start && d.end && left > 0 && left <= 330 && d.lat != null && (!last || days_(last, today_()) >= (left <= 60 ? 1 : 3))) {
       try {
         var bs = (d.bases || []).filter(function (b) { return b.lat != null && b.ci && b.co; }), hn = Number(p.getProperty('ga_hn_' + doc.id) || 0), b = bs.length ? bs[hn % bs.length] : { lat: d.lat, lng: d.lng, ci: d.start, co: d.end, city: areas[0] };
-        var r = API['hotels.search']({ lat: b.lat, lng: b.lng, city: b.city || area, ci: b.ci, co: b.co, adults: d.adults || 2 }, { role: 'owner' });
+        var r = API['hotels.search']({ lat: b.lat, lng: b.lng, city: b.city || area, country: d.country, ci: b.ci, co: b.co, adults: d.adults || 2 }, { role: 'owner' });
         out.added.hotel = r.hotels.filter(function (h) { return h.name && h.price && (h.rating || 0) >= 3.8 && (h.km == null || h.km < 8); }).slice(0, 12).reduce(function (c, h) {
           var old = rows.filter(function (x) { return x[0] === doc.id && x[1] === 'hotel' && x[2] === h.name; })[0], hist = old ? (JSON.parse(old[9] || '{}').hist || []) : [];
           hist = hist.filter(function (x) { return x[0] !== today_(); }).concat([[today_(), h.price]]).slice(-40);
@@ -1128,7 +1243,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 62 }; },
+    'ping': function () { return { pong: true, version: 63 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
@@ -1137,6 +1252,7 @@ var HUB_EXPORT = (function () {
       other.forEach(function (k) { sh.getRange(k + 1, 3, 1, 3).setValues([['', '', '']]); });
       var r = gaDaily_(); if (!r.target) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
       if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) >= 6) try { var mk = mkDaily_(); if (mk) r.market = mk; } catch (e) { r.mkWhy = String(e.message || e).slice(0, 200); }   // 每天一個目的地的行情
+      try { var hd = hoDaily_(); if (hd) r.hotel = hd; } catch (e) { r.hotelWhy = String(e.message || e).slice(0, 200); }
       return r;
     },
     /** 補一次景點介紹（測試、剛選好地區時用） */
@@ -1228,7 +1344,7 @@ var HUB_EXPORT = (function () {
     /** 改設定：weekly（每週追蹤開關）、價差、交通費、避開的地方。中國、香港、澳門不能關 */
     'fares.set': function (a, who) {
       need_(who, 'editor'); var s = fareSet_(), p = a.set || {};
-      if (typeof p.weekly === 'boolean') s.weekly = p.weekly; if (typeof p.market === 'boolean') s.market = p.market;
+      if (typeof p.weekly === 'boolean') s.weekly = p.weekly; if (typeof p.market === 'boolean') s.market = p.market; if (typeof p.hotel === 'boolean') s.hotel = p.hotel; if (typeof p.asked === 'string') s.asked = p.asked.slice(0, 40);
       if (Array.isArray(p.mkOff)) s.mkOff = p.mkOff.filter(function (x) { return MK.indexOf(x) >= 0; });
       ['gapWarn', 'gapGo', 'ground'].forEach(function (k) { if (p[k] !== undefined && isFinite(Number(p[k]))) s[k] = Math.max(0, Math.min(200000, Math.round(Number(p[k])))); });
       if (Array.isArray(p.avoid)) s.avoid = ['CN'].concat(p.avoid.filter(function (x) { return x === 'ME' || x === 'RU'; }));
@@ -1359,64 +1475,26 @@ var HUB_EXPORT = (function () {
       return out;
     },
     /** 找飯店：以中心點找最近車站當地名 → Google Hotels（SerpApi）→ 每家算離中心、離車站幾分鐘 */
-    'hotels.search': function (a, who) {
-      need_(who, 'viewer');
-      var lat = Number(a.lat), lng = Number(a.lng);
-      if (!isFinite(lat) || !isFinite(lng)) throw new Error('沒有中心位置');
-      if (!a.ci || !a.co) throw new Error('旅程還沒有日期（要入住、退房日期才查得到價格）');
-      var cache = CacheService.getScriptCache();
-      /* 1. 中心附近的車站（地鐵＋JR），快取 6 小時 */
-      var sk = 'st_' + lat.toFixed(3) + '_' + lng.toFixed(3), stations = cache.get(sk);
-      if (stations) stations = JSON.parse(stations);
-      else {
-        use_('g.nearby');
-        var j = gplaces_('places:searchNearby', {
-          includedTypes: ['subway_station', 'train_station', 'light_rail_station'], maxResultCount: 20, rankPreference: 'DISTANCE', languageCode: 'zh-TW',
-          locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius: 3000 } }
-        }, 'places.displayName,places.location,places.primaryType');
-        stations = (j.places || []).map(function (x) { return { name: (x.displayName || {}).text || '', lat: x.location.latitude, lng: x.location.longitude }; });
-        cache.put(sk, JSON.stringify(stations), 21600);
-      }
-      var label = a.label || (stations[0] ? stations[0].name : '');
-      /* 2. Google Hotels */
-      var adults = Math.max(1, Number(a.adults) || 2), kids = Math.max(0, Number(a.children) || 0);
-      var params = { engine: 'google_hotels', q: (a.q || (label + ' ' + (a.city || ''))) + (a.rentals ? '' : ' 飯店'), check_in_date: a.ci, check_out_date: a.co,
-        adults: adults, children: kids, currency: 'TWD', gl: 'tw', hl: 'en' };
-      if (kids) params.children_ages = Array(kids).fill(8).join(',');
-      if (a.rentals) params.vacation_rentals = 'true';
-      if (a.sort) params.sort_by = a.sort;
-      if (a.page) params.next_page_token = a.page;
-      var hk = 'ho_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(params))), hit = cache.get(hk);
-      var r = hit ? JSON.parse(hit) : serp_(params);
-      if (!hit) { try { cache.put(hk, JSON.stringify({ properties: r.properties || [], serpapi_pagination: r.serpapi_pagination || {} }), 21600); } catch (e) {} }
-      function km_(a1, b1, a2, b2) { var R = 6371, d1 = (a2 - a1) * Math.PI / 180, d2 = (b2 - b1) * Math.PI / 180;
-        var x = Math.sin(d1 / 2) * Math.sin(d1 / 2) + Math.cos(a1 * Math.PI / 180) * Math.cos(a2 * Math.PI / 180) * Math.sin(d2 / 2) * Math.sin(d2 / 2); return 2 * R * Math.asin(Math.sqrt(x)); }
-      function mins_(t) { var m = String(t || '').match(/(\d+)\s*(min|hr)/); if (!m) return null; return m[2] === 'hr' ? Number(m[1]) * 60 : Number(m[1]); }
-      var STA = /station|subway|metro|line|駅|站/i;
-      var list = (r.properties || []).map(function (h) {
-        var g = h.gps_coordinates || {}, hl = g.latitude, hg = g.longitude, st = null;
-        /* Google 給的「附近地點」裡步行到車站的時間 */
-        (h.nearby_places || []).forEach(function (np) {
-          if (!STA.test(np.name || '') || /airport/i.test(np.name || '')) return;
-          (np.transportations || []).forEach(function (t) { if (/walk/i.test(t.type || '')) { var m = mins_(t.duration); if (m != null && (!st || m < st.min)) st = { name: np.name, min: m, src: 'google' }; } });
-        });
-        /* 沒有的話用最近車站的直線距離估算（×1.3、每分鐘 75 公尺） */
-        if (hl != null && stations.length) {
-          var best = null; stations.forEach(function (s) { var d = km_(hl, hg, s.lat, s.lng); if (!best || d < best.d) best = { d: d, name: s.name }; });
-          if (best && best.d < 3) { var em = Math.max(1, Math.round(best.d * 1300 / 75)); if (!st || em < st.min - 3) st = { name: best.name, min: em, src: 'est' }; }
-        }
-        var ess = h.essential_info || [], sl = 0; ess.forEach(function (e) { var m = String(e).match(/Sleeps\s*(\d+)/i); if (m) sl = Number(m[1]); });
-        return {
-          name: h.name || '', type: h.type || '', lat: hl, lng: hg, km: hl != null ? Math.round(km_(lat, lng, hl, hg) * 100) / 100 : null,
-          price: ((h.rate_per_night || {}).extracted_lowest) || null, total: ((h.total_rate || {}).extracted_lowest) || null,
-          cls: h.extracted_hotel_class || null, rating: h.overall_rating || null, reviews: h.reviews || 0, locRating: h.location_rating || null,
-          amen: h.amenities || [], noAmen: h.excluded_amenities || [], ess: ess, sleeps: sl,
-          img: ((h.images || [])[0] || {}).thumbnail || '', link: h.link || '', token: h.property_token || '',
-          checkin: h.check_in_time || '', sources: (h.prices || []).map(function (p) { return p.source; }).slice(0, 6),
-          station: st, desc: h.description || ''
-        };
+    'hotels.search': function (a, who) { need_(who, 'viewer'); return hoSearch_(a); },
+    /** 一家飯店的詳情：各訂房網的價格和連結、房型、免費取消、含稅價、設施、評論重點。用 1 次查價 */
+    'hotels.detail': function (a, who) { need_(who, 'viewer'); return hoDetail_(a); },
+    /** 這趟每段住宿目前存著的候選和價格紀錄（不用查價次數） */
+    'hotels.view': function (a, who) {
+      need_(who, 'viewer'); hoTrip_(who, a.trip); var rows = hoRows_(hoSheet_()), out = {};
+      rows.forEach(function (r) { if (r[0] === a.trip) out[r[1]] = { at: gaAt_(r[2]), r: JSON.parse(r[3] || '{}'), hist: JSON.parse(r[4] || '{}') }; });
+      return { stays: out, left: serpLeft_(), set: fareSet_() };
+    },
+    /** 查一段住宿並存起來。a：{trip, key, q}，q 是搜尋條件 */
+    'hotels.run': function (a, who) { need_(who, 'editor'); hoTrip_(who, a.trip); var r = hoRun_(a.trip, a.key, a.q || {}); r.left = serpLeft_(); return r; },
+    /** 把查到的詳情（可訂的價格）存回候選清單，家人也看得到 */
+    'hotels.offers': function (a, who) {
+      need_(who, 'editor'); hoTrip_(who, a.trip); var d = hoDetail_(a.q || {}), sh = hoSheet_(), rows = hoRows_(sh);
+      rows.forEach(function (r, i) {
+        if (r[0] !== a.trip || r[1] !== a.key) return; var j = JSON.parse(r[3] || '{}');
+        (j.hotels || []).forEach(function (h) { if (h.token === a.q.token) h.d = d; });
+        var t = JSON.stringify(j); if (t.length < 49000) sh.getRange(i + 2, 4).setValue(t);
       });
-      return { label: label, stations: stations.slice(0, 8), hotels: list, next: (r.serpapi_pagination || {}).next_page_token || '', cached: !!hit, usage: usage_().serp };
+      return Object.assign({}, d, { left: serpLeft_() });
     },
     /** 查飯店開業／翻新年份（Gemini 免費版＋Google 搜尋；只送飯店名稱這種公開資料） */
     'hotels.year': function (a, who) {
