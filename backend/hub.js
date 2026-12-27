@@ -1011,20 +1011,24 @@ var HUB_EXPORT = (function () {
         p.setProperty(hk, today_());
       } catch (e) { out.errors.push('飯店：' + String(e.message || e)); }
     }
-    p.setProperty(nk, String(n + 1)); p.setProperty('ga_d_' + doc.id, today_()); p.setProperty('ga_r_' + doc.id, JSON.stringify({ at: today_(), added: out.added, errors: out.errors.slice(0, 3) }));
+    p.setProperty(nk, String(n + 1)); p.setProperty('ga_d_' + doc.id, today_() + '|' + (gaTimes_(p, doc.id) + 1)); p.setProperty('ga_r_' + doc.id, JSON.stringify({ at: today_(), added: out.added, errors: out.errors.slice(0, 3) }));
     return out;
   }
-  /** 每天凌晨 4 點後，每 10 分鐘做一個地區，全部做完就等明天 */
+  /** 這個地區今天做了幾輪 */
+  function gaTimes_(p, id) { var c = String(p.getProperty('ga_d_' + id) || '').split('|'); return c[0] === today_() ? Number(c[1]) || 1 : 0; }
+  /* 每天總共 4 輪（一輪 3 次 Google 搜尋，一個月約 370 次，在免費額度內），收集中的地區平分：只選一個就全部給它（使用者 2026-12-27：想改抓瑞士） */
+  var GA_DAY = 4;
+  /** 每天凌晨 4 點後，每 10 分鐘做一輪，做完就等明天 */
   function gaDaily_() {
     var p = PropertiesService.getScriptProperties(), t = today_(); if (p.getProperty('ga_all') === t || Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) < 4) return { idle: true };
     var list = readDocs_().rows.filter(function (r) { return r[1] === 'gather' && !r[5]; }).map(function (r) { return JSON.parse(r[3]); }).filter(gaActive_).slice(0, 3);   // 最多 3 個地區，免費次數才夠
-    var next = list.filter(function (d) { return p.getProperty('ga_d_' + d.id) !== t; })[0];
+    var each = Math.max(1, Math.floor(GA_DAY / Math.max(1, list.length))), next = list.filter(function (d) { return gaTimes_(p, d.id) < each; })[0];
     if (!next) { p.setProperty('ga_all', t); return { done: list.length }; }
     return { target: next.id, r: gaRound_(next) };
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 60 }; },
+    'ping': function () { return { pong: true, version: 61 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
@@ -1044,8 +1048,8 @@ var HUB_EXPORT = (function () {
     'gather.status': function (a, who) {
       need_(who, 'viewer');
       var t = readDocs_(), rows = gaRows_(gaSheet_()), p = PropertiesService.getScriptProperties(), out = {};
-      t.rows.forEach(function (r) { if (r[1] !== 'gather' || r[5]) return; var d = JSON.parse(r[3]); if (inScope_(who, d)) out[d.id] = { n: { eat: 0, shop: 0, sight: 0, hotel: 0 }, fresh: 0, active: gaActive_(d), last: JSON.parse(p.getProperty('ga_r_' + d.id) || 'null') }; });
-      rows.forEach(function (r) { var o = out[r[0]]; if (!o || r[8]) return; o.n[r[1]]++; if (gaDate_(r[6]) === today_()) o.fresh++; });
+      t.rows.forEach(function (r) { if (r[1] !== 'gather' || r[5]) return; var d = JSON.parse(r[3]); if (inScope_(who, d)) out[d.id] = { n: { eat: 0, shop: 0, sight: 0, hotel: 0 }, fresh: 0, week: 0, active: gaActive_(d), last: JSON.parse(p.getProperty('ga_r_' + d.id) || 'null') }; });
+      rows.forEach(function (r) { var o = out[r[0]]; if (!o || r[8]) return; o.n[r[1]]++; var f = gaDate_(r[6]); if (f === today_()) o.fresh++; if (f && days_(f, today_()) < 7) o.week++; });
       return { targets: out, usage: usage_()['g.local'], today: today_() };
     },
     /** 看收集到的：依評分排序，一次 8 個。店家資料當場向 Google 查，不存 */
@@ -1053,6 +1057,7 @@ var HUB_EXPORT = (function () {
       need_(who, 'viewer');
       var d = gaDoc_(who, a.id), kind = String(a.kind || 'eat'), from = Math.max(0, Number(a.from) || 0), rows = gaRows_(gaSheet_()).filter(function (r) { return r[0] === d.id && r[1] === kind && !r[8]; });
       if (a.area) rows = rows.filter(function (r) { return r[4] === a.area; });
+      if (a.week) rows = rows.filter(function (r) { return days_(gaDate_(r[6]), today_()) < 7; });
       rows.sort(kind === 'hotel' && a.sort !== 'score' ? function (x, y) { return JSON.parse(x[9]).price - JSON.parse(y[9]).price; } : function (x, y) { return y[5] - x[5]; });
       var page = rows.slice(from, from + 8), out = { total: rows.length, next: from + 8 < rows.length ? from + 8 : null, items: [] }, cache = CacheService.getScriptCache(), need = [];
       if (kind === 'hotel') { out.items = page.map(function (r) { var h = JSON.parse(r[9]); h.key = r[2]; h.area = r[4]; h.last = gaDate_(r[7]); return h; }); return out; }
@@ -1063,7 +1068,7 @@ var HUB_EXPORT = (function () {
           headers: { 'X-Goog-Api-Key': key_('GOOGLE_MAPS_KEY'), 'X-Goog-FieldMask': 'id,displayName,rating,userRatingCount,primaryTypeDisplayName,businessStatus,regularOpeningHours,googleMapsUri,location,priceLevel,formattedAddress' } }; }));
         res.forEach(function (x, i) { if (x.getResponseCode() !== 200) return; var j = JSON.parse(x.getContentText()), q = slimPlace_(j); q.addr = j.formattedAddress || ''; got[need[i]] = q; try { cache.put('gb_' + need[i], JSON.stringify(q), 21600); } catch (e) {} });
       }
-      page.forEach(function (r) { var q = got[r[2]]; if (q && !/^CLOSED_PERM/.test(q.status)) out.items.push(Object.assign({}, q, { key: r[2], word: r[3], area: r[4], fresh: gaDate_(r[6]) === today_() })); });
+      page.forEach(function (r) { var q = got[r[2]]; if (q && !/^CLOSED_PERM/.test(q.status)) out.items.push(Object.assign({}, q, { key: r[2], word: r[3], area: r[4], first: gaDate_(r[6]), fresh: gaDate_(r[6]) === today_() })); });
       return out;
     },
     'gather.hide': function (a, who) {

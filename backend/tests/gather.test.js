@@ -15,12 +15,18 @@ function mk(over) {
   f.call('sync.push', { docs: [doc(over)] }); f.st = st; return f;
 }
 test('兩列 tick 輪流，每 10 分鐘剛好執行一次、列數不變', () => { const f = mk(); for (let i = 0; i < 7; i++) A.equal(f.shell(), 1); A.equal(f.sheets.commands.rows.length, 4); });
-test('一天只收集一輪；隔天換城市；工作表不留 Google 的店名和評分', () => {
-  const f = mk(); for (let i = 0; i < 5; i++) f.shell();
-  A.deepEqual(f.st.q, ['日本 松山 名物 鄉土料理', '日本 松山 商店街', '日本 松山 必去景點']);
-  f.st.day = '2026-12-26'; for (let i = 0; i < 5; i++) f.shell(); A.equal(f.st.q.length, 6); A.match(f.st.q[3], /高松/);
+test('只有一個地區：一天 4 輪都給它；兩個就平分；三個各一輪', () => {
+  const run = (n) => { const f = mk(); for (let k = 1; k < n; k++) f.call('sync.push', { docs: [Object.assign(doc({ name: 'x' + k, country: '瑞士', areas: ['C' + k] }), { id: ID.slice(0, -1) + k })] }); for (let i = 0; i < 12; i++) f.shell(); return f.st.q; };
+  A.equal(run(1).length, 12); const b = run(2); A.equal(b.length, 12); A.equal(b.filter((q) => /瑞士/.test(q)).length, 6); A.equal(run(3).length, 9);
+});
+test('近 7 天新增：算得出來、可以只看這些', () => {
+  const f = mk(); f.call('gather.run', { id: ID }); f.st.day = '2027-01-05'; f.call('gather.run', { id: ID }); const s = f.call('gather.status', {}).targets[ID]; A.equal(s.week, s.fresh); A.ok(s.n.eat > f.call('gather.view', { id: ID, kind: 'eat', week: true }).total);
+});
+test('每輪換城市；工作表不留 Google 的店名和評分', () => {
+  const f = mk(); for (let i = 0; i < 7; i++) f.shell();
+  A.equal(f.st.q.length, 12); A.deepEqual(f.st.q.slice(0, 3), ['日本 松山 名物 鄉土料理', '日本 松山 商店街', '日本 松山 必去景點']); A.match(f.st.q[3], /高松/);
   const g = f.sheets.gather.rows.filter((r) => r[1] !== 'hotel').slice(1); A.ok(g.length); A.ok(g.every((r) => r[9] === '' && !/店/.test(r.join('|').replace(/商店街/g, '')))); A.ok(!g.some((r) => r[2] === 'bad' || r[2] === 'closed'));
-  const s = f.call('gather.status', {}).targets[ID]; A.equal(s.n.eat, 3); A.equal(s.fresh, 3);
+  const s = f.call('gather.status', {}).targets[ID]; A.equal(s.n.eat, 5);
 });
 test('凌晨 4 點前不跑；出發日到了、關掉就停', () => {
   const f = mk(); f.st.hour = '3'; f.shell(); A.equal(f.st.q.length, 0);

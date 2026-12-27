@@ -19,3 +19,6 @@
 .gst b{font-size:17px}.gst .vbtn{width:auto;flex:none;min-height:44px}.gst .cap{margin-top:8px}.glist{display:flex;flex-direction:column;gap:12px}.gi b,.gh b{font-size:18px;line-height:1.4;overflow-wrap:anywhere}.gi details{margin-top:6px;font-size:14px}.gi summary{min-height:32px;cursor:pointer}
 .gh{overflow:hidden}.gh>img{display:block;width:100%;height:150px;object-fit:cover}.gh .btw{align-items:flex-start}.gp2{flex:none;font-size:18px;font-weight:700;text-align:right}.gat .vseg small:empty{display:none}
 .vcard.gcard{background:#fff;padding:16px 18px}.gh .pad{padding:14px 18px 18px}.gat label.f{margin:0}#gp{display:flex;flex-direction:column;gap:12px}#gp .cap{margin:2px 0 -6px}#gp .vbtn.main{margin-top:8px}.gh .tb{margin-top:12px}.gi .tb{margin-top:12px}
+.geo{margin-bottom:10px}.geo .vchips{gap:8px}.geo .vchips.sub{margin-top:8px}
+.gst2{max-height:34vh;overflow:auto}#gp .vchips [hidden]{display:none}#gp .vseg{margin:4px 0 0}
+#gp #gq{width:100%;min-height:46px;border:0;border-radius:14px;padding:0 14px;font-size:16px;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}.geo{display:flex;flex-direction:column;gap:8px}.geo .vchips.sub{margin:0}.geo .vchips{margin:0}

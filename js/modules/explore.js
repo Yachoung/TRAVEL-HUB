@@ -69,7 +69,7 @@
   const STAY = [['s', '1 小時內', (m) => m > 0 && m <= 60], ['m', '1～2 小時', (m) => m > 60 && m <= 120], ['l', '2 小時以上', (m) => m > 120]];
   const SEA = ['櫻花', '紅葉', '梅花', '繡球花', '薰衣草', '紫藤', '螢火蟲', '玩水', '滑雪', '樹冰'];
   const F0 = () => ({ sea: '', top: false, big: '', cat: '', stay: '', rain: false, hot: false, want: false, next: false, q: '' });
-  const pass = (f, x, k) => (!f.big || k.big === f.big) && (!f.cat || k.cat === f.cat) && (!f.stay || STAY.find((q) => q[0] === f.stay)[2](k.min)) && (!f.rain || k.indoor) && (!f.hot || (+x.pop || 0) >= 10 || !!x.g) && (!f.top || top(x.g)) && (!f.sea || String(x.season || '').includes(f.sea)) && (!f.want || x.status === '想去') && (!f.next || (Array.isArray(x.tags) ? x.tags : []).includes('下次想去')) && (!f.q || [x.name, x.ja, x.adm, x.city, x.area, x.desc, x.intro, x.season, x.note, k.cat, (Array.isArray(x.tags) ? x.tags : []).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase()));
+  const pass = (f, x, k) => (!f.big || k.big === f.big) && (!f.cat || k.cat === f.cat) && (!f.stay || STAY.find((q) => q[0] === f.stay)[2](k.min)) && (!f.rain || k.indoor) && (!f.hot || (+x.pop || 0) >= 10 || !!x.g) && (!f.top || top(x.g)) && (!f.sea || String(x.season || '').includes(f.sea)) && (!f.fresh || x._new) && (!f.want || x.status === '想去') && (!f.next || (Array.isArray(x.tags) ? x.tags : []).includes('下次想去')) && (!f.q || [x.name, x.ja, x.adm, x.city, x.area, x.desc, x.intro, x.season, x.note, k.cat, (Array.isArray(x.tags) ? x.tags : []).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase()));
   const count = (f) => ['sea', 'top', 'big', 'cat', 'stay', 'rain', 'hot', 'want', 'next'].filter((k) => f[k] && !(k === 'big' && f.cat)).length;
   const tags = (x, k) => '<div class="tgs"><span class="vt">' + esc(k.cat) + '</span>' + (k.min ? '<span class="vt">' + ic('clock', 14) + (k.own ? '停留 ' : '建議 ') + TH.dd.stayTxt(k.min) + '</span>' : '') + (k.indoor ? '<span class="vt">室內</span>' : '') + (k.slot === '早上' || k.slot === '晚上' ? '<span class="vt">' + k.slot + '去</span>' : '') + (k.fest ? '<span class="vt amber">活動，要對日期</span>' : '') + (x.season ? String(x.season).split('；').map((s) => '<span class="vt sea">' + esc(s) + '</span>').join('') : '') + '</div>';
   /** 篩選面板。items：目前這一區全部；數字會跟著條件變 */
@@ -104,6 +104,11 @@
     return get().then((v) => { fresh(v, true); return v; });
   }
   let libNo = 0;
+  /* 洲 → 國家 → 地區，跟足跡地圖一樣（使用者 2026-12-27）。景點庫的地區沒寫國家，外國的列在這裡，其他都是日本 */
+  const CT = [['1', '亞洲'], ['2', '歐洲'], ['3', '美洲'], ['4', '大洋洲'], ['5', '非洲']], LC = { 首爾: 'KOR', 釜山: 'KOR', 曼谷: 'THA', 新加坡: 'SGP', 吉隆坡: 'MYS', 河內: 'VNM', 馬尼拉: 'PHL' }, F = window.TH_FOOT;
+  const nat = (area) => LC[area] || 'JPN', cont = (c) => String((F.G.W.r.find((x) => x[0] === c) || [])[3] || 1);
+  const auto = (gs) => '<button class="vcard pad lnb gcard" data-gat style="margin-bottom:12px">' + ic('sparkles', 22) + '<span class="grow"><b>每天自動收集</b><small>' + (gs.length ? '收集中：' + esc(gs.map((g) => g.data.name).join('、')) : '選一個國家，每天到 Google 地圖找餐廳、購物、景點') + '</small></span>' + ic('chevron-right', 20) + '</button>';
+  const autoBind = (view) => { const b = view.querySelector('[data-gat]'); if (b) b.onclick = () => TH.go('#/gather'); };
   async function lib(view) {
     const s = await TH.settings.all(), no = ++libNo, here = () => no === libNo && view.isConnected && mode === 'lib' && /^#\/explore\/?$/.test(location.hash || '#/explore');
     if (!s.backendUrl) {
@@ -117,8 +122,20 @@
       if (!LIB.areas) { view.innerHTML = segHTML() + '<div class="empty"><p>讀不到景點庫</p><p class="muted small">' + esc(LIB.err) + '</p></div>'; return bindSeg(view); }
       LIB.area = LIB.area || (await TH.meta.get('liblast')) || (LIB.areas[0] || {}).area || '';
     }
-    const top = segHTML() + '<div class="chips scroll">' + LIB.areas.map((a) => '<button data-la="' + esc(a.area) + '" class="' + (LIB.area === a.area ? 'cur' : '') + '">' + esc(a.area) + ' <span class="muted">' + a.total + '</span></button>').join('') + '</div>';
-    const pickArea = () => { bindSeg(view); view.querySelectorAll('[data-la]').forEach((b) => (b.onclick = () => { LIB.area = b.dataset.la; Object.assign(LF, F0()); TH.meta.set('liblast', LIB.area); lib(view); })); const c = view.querySelector('[data-la].cur'); if (c) c.parentNode.scrollLeft = c.offsetLeft - 100; };
+    if (!LIB.areas.some((a) => a.area === LIB.area)) LIB.area = (LIB.areas[0] || {}).area || '';
+    const gat = await TH.docs.list('gather'), gOf = (c) => gat.filter((g) => F.countries(g.data.country)[0] === c), on = gat.filter((g) => TH.gather.live(g.data)); if (!here()) return;
+    if (!LIB.cn && !LIB.ct) LIB.cn = nat(LIB.area); if (LIB.cn) LIB.ct = cont(LIB.cn);
+    const cs = [...new Set(LIB.areas.map((a) => nat(a.area)).concat(gat.map((g) => F.countries(g.data.country)[0]).filter(Boolean)))].filter((c) => cont(c) === LIB.ct).sort((a, b) => (b === 'JPN') - (a === 'JPN')), mineA = LIB.areas.filter((a) => nat(a.area) === LIB.cn);
+    const top = segHTML() + auto(on) + '<div class="v2 geo"><div class="vchips">' + CT.map((c) => '<button data-ct="' + c[0] + '" aria-pressed="' + (c[0] === LIB.ct) + '">' + c[1] + '</button>').join('') + '</div><div class="vchips sub">' + cs.map((c) => '<button data-cn="' + c + '" aria-pressed="' + (c === LIB.cn) + '">' + esc(F.name('W', c)) + '</button>').join('') + '<button data-cn="+">＋ 其他國家</button></div></div>' + (!mineA.length ? '' : '<div class="chips scroll">' + mineA.map((a) => '<button data-la="' + esc(a.area) + '" class="' + (LIB.area === a.area ? 'cur' : '') + '">' + esc(a.area) + ' <span class="muted">' + a.total + '</span></button>').join('') + '</div>');
+    const pickArea = () => { bindSeg(view); autoBind(view);
+      view.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { LIB.ct = b.dataset.ct; LIB.cn = ''; const f = LIB.areas.find((a) => cont(nat(a.area)) === LIB.ct), g = gat.find((q) => cont(F.countries(q.data.country)[0]) === LIB.ct); if (f) { LIB.cn = nat(f.area); LIB.area = f.area; } else if (g) LIB.cn = F.countries(g.data.country)[0]; Object.assign(LF, F0()); lib(view); }));
+      view.querySelectorAll('[data-cn]').forEach((b) => (b.onclick = () => { if (b.dataset.cn === '+') return TH.gather.pick({ cont: LIB.ct, c: LIB.ct === '1' ? 'JPN' : '' }); LIB.cn = b.dataset.cn; const f = LIB.areas.find((a) => nat(a.area) === LIB.cn); if (f) { LIB.area = f.area; TH.meta.set('liblast', f.area); } Object.assign(LF, F0()); lib(view); }));
+      view.querySelectorAll('[data-gg]').forEach((b) => (b.onclick = () => TH.go('#/gather/' + b.dataset.gg))); view.querySelectorAll('[data-la]').forEach((b) => (b.onclick = () => { LIB.area = b.dataset.la; Object.assign(LF, F0()); TH.meta.set('liblast', LIB.area); lib(view); })); const c = view.querySelector('[data-la].cur'); if (c) c.parentNode.scrollLeft = c.offsetLeft - 100; };
+    if (!mineA.length) {   // 這個國家（或這一洲）還沒有景點庫：看每天收集到的，或開始收集
+      const gs = LIB.cn ? gOf(LIB.cn) : [], nm = LIB.cn ? F.name('W', LIB.cn) : CT.find((c) => c[0] === LIB.ct)[1];
+      view.innerHTML = top + '<div class="v2"><div class="vcard pad mid"><p><b>' + esc(nm) + (gs.length ? '' : '還沒有資料') + '</b></p><p class="cap">' + (gs.length ? '每天從 Google 地圖找到的餐廳、購物和景點' : '選一個國家，之後每天自動到 Google 地圖找餐廳、購物和景點') + '</p>' + (gs.length ? gs.map((g) => '<button class="vbtn main" data-gg="' + g.id + '" style="margin-top:10px">看' + esc(g.data.name) + '</button>').join('') : '<button class="vbtn main" data-cn="+" style="margin-top:10px">選國家</button>') + '</div></div>';
+      return pickArea();
+    }
     if (!LIB.places[LIB.area]) {
       const area = LIB.area; view.innerHTML = top + '<div class="empty"><p class="muted">讀取「' + esc(area) + '」…</p></div>'; pickArea();
       const put = (v, first) => { LIB.places[area] = v; LIB.at[area] = TH.now(); TH.meta.set('lib2:' + area, { at: TH.now(), places: v }); if (!first && here() && LIB.area === area && scrollY < 200) lib(view); };
@@ -189,11 +206,14 @@
     return '網頁';
   };
 
+  /** 編號裡有建立時間（ULID）：近 7 天加進來的 */
+  const born = (id) => [...String(id).split('_').pop().slice(0, 10)].reduce((t, c) => t * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(c), 0), isNew = (id) => TH.now() - born(id) < 7 * 864e5;
   async function list(view) {
     const all = await TH.docs.list('place');
     const areas = [...new Set(all.map((p) => p.data.city).filter(Boolean))];
-    const flat = all.map((p) => Object.assign({}, p.data, { _p: p })), shownOf = () => flat.filter((d) => (!filter.area || d.city === filter.area) && pass(filter, d, facts(d))).map((d) => d._p);
-    view.innerHTML = segHTML() + (areas.length ? '<div class="chips scroll"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' +
+    const flat = all.map((p) => Object.assign({}, p.data, { _p: p, _new: isNew(p.id) })), shownOf = () => flat.filter((d) => (!filter.area || d.city === filter.area) && pass(filter, d, facts(d))).map((d) => d._p);
+    const nw = flat.filter((d) => d._new).length, on = (await TH.docs.list('gather')).filter((g) => TH.gather.live(g.data)), hub = await TH.settings.get('backendUrl'); if (!nw) filter.fresh = false;
+    view.innerHTML = segHTML() + (hub ? auto(on) : '') + (areas.length ? '<div class="chips scroll"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' + (nw ? '<button data-new class="' + (filter.fresh ? 'cur' : '') + '">近 7 天新增 ' + nw + '</button>' : '') +
         areas.map((a) => '<button data-a="' + esc(a) + '" class="' + (filter.area === a ? 'cur' : '') + '">' + esc(a) + '</button>').join('') + '</div>' : '') +
       (all.length ? '<div class="v2 xl">' + bar(filter, '搜尋名稱、地區、標籤') + '<span class="cap xn" id="x_n"></span><div class="plist" id="x_l"></div></div>' :
         '<div class="empty"><div class="big">📌</div><p>口袋名單是空的</p><p class="muted">在 IG、脆、FB 看到想去的店或景點，按「＋ 收藏」把網址和截圖存進來。</p></div>') +
@@ -201,6 +221,7 @@
     const fill = () => { const L = shownOf(), box = TH.$('#x_l', view); if (!box) return; TH.$('#x_n', view).textContent = L.length + ' 個收藏'; if (L.length) pour(box, L, card); else { if (watch) watch.disconnect(); box.innerHTML = '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
     if (all.length) { fill(); bindBar(view, filter, () => flat.filter((d) => !filter.area || d.city === filter.area), false, fill, () => list(view)); }
     dwellSweep(view);
+    autoBind(view); const nb = view.querySelector('[data-new]'); if (nb) nb.onclick = () => { filter.fresh = !filter.fresh; list(view); };
     view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { filter.area = b.dataset.a; list(view); }));
     const lb = TH.$('#x_l', view); if (lb) lb.onclick = async (e) => {
       const b = e.target.closest('[data-edit],[data-loc],[data-share],[data-ok],[data-del]'); if (!b) return; const v = b.dataset;
@@ -216,7 +237,7 @@
     const fresh = d.status === '待確認' && d.source === 'shortcut', costs = d.costs || (d.cost ? [d.cost] : []);
     const more = [...costs.map((x) => (x.label ? x.label + ' ' : '') + TH.costText(x)), ...(d.tags || []).filter((t) => t !== '捷徑' && !X.CATS[t] && X.catOf(t, '') === '其他')].filter(Boolean);
     return '<div class="vcard pcd">' + (fresh ? '<div class="note amber sm">' + ic('sparkles', 18) + '<span>捷徑自動加入，地點對嗎？</span><button data-ok="' + esc(p.id) + '">對</button><button data-del="' + esc(p.id) + '">刪除</button></div>' : '') +
-      '<div class="pt">' + (img || sc ? '<img class="th" src="' + esc(img || sc) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : TH.look.thumb(d, 24)) + '<div class="grow"><small>' + esc([d.type, d.city, d.area].filter(Boolean).join('，')) + '</small><b>' + esc(d.name) + '</b></div></div>' +
+      '<div class="pt">' + (img || sc ? '<img class="th" src="' + esc(img || sc) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : TH.look.thumb(d, 24)) + '<div class="grow"><small>' + esc([d.type, d.city, d.area].filter(Boolean).join('，')) + (isNew(p.id) ? ' <span class="vt amber">新增</span>' : '') + '</small><b>' + esc(d.name) + '</b></div></div>' +
       (d.note ? '<p class="nt">' + esc(d.note) + '</p>' : '') + tags(d, facts(d)) + (more.length ? '<div class="tgs">' + more.map((x) => '<span class="vt">' + esc(x) + '</span>').join('') + '</div>' : '') +
       ((d.shots || []).length > 1 ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
       '<div class="pa">' + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<button data-edit="' + esc(p.id) + '">' + ic('pencil', 18) + '修改</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
