@@ -9,7 +9,7 @@
     const st = (S[tripId] = S[tripId] || { day: 1, open: '', route: '' }), again = () => board(view, tripId);
     if (want !== undefined && /^\d+$/.test(want)) { st.day = +want; st.open = ''; history.replaceState(null, '', '#/plan/' + tripId); }
     st.day = Math.min(st.day, o.n);
-    TH.setTitle(o.d.name, '#/trips/' + tripId);
+    TH.setTitle('排行程', '#/trips/' + tripId);
     if (!o.stops.length) { view.innerHTML = '<div class="empty"><p>還沒有行程</p>' + (o.edit ? '<button class="btn" id="go">開始引導規劃</button>' : '') + '</div>'; const g = TH.$('#go', view); if (g) g.onclick = () => TH.go('#/plan/' + tripId + '/wizard'); return; }
     const day = st.day, date = DD.dateIso(o.d, day), wait = o.stops.filter((s) => !s.data.day || s.data.day > o.n), dy = DD.day(o, day), rt = DD.myRoute(o, dy, st.route), tracks = o.tracks.filter((x) => x.data.day === day);
     const save = (s, p) => TH.docs.save('stop', Object.assign({}, s.data, p), { id: s.id, trip: tripId }), stop = (id) => o.stops.find((s) => s.id === id);
@@ -17,7 +17,7 @@
     const dayOpts = (cur) => Array.from({ length: o.n }, (_, i) => i + 1).filter((k) => k !== cur).map((k) => '<option value="' + k + '">Day ' + k + '　' + TH.plan.dateOf(o.d, k) + '</option>').join('');
 
     let h = '<div class="v2 plan"><div class="dtabs"><button data-day="0" aria-pressed="' + (day === 0) + '">待排 ' + wait.length + '</button>' + Array.from({ length: o.n }, (_, i) => '<button data-day="' + (i + 1) + '" aria-pressed="' + (day === i + 1) + '">Day ' + (i + 1) + '</button>').join('') + '</div>';
-    if (o.edit && o.d.stage !== 'review') h += '<button class="vcard pad autob" id="auto_go">' + icon('sparkles', 22) + '<span class="grow"><b>由程式補滿整趟</b><small>排順序、分天數、補三餐和休息</small></span>' + icon('chevron-right', 20) + '</button>' + ((await TH.auto.canUndo(tripId)) ? '<button class="vbtn ghost" id="auto_undo">回到補滿之前</button>' : '');
+    if (o.edit && o.d.stage !== 'review') h += '<button class="vcard pad autob" id="auto_go">' + icon('sparkles', 22) + '<span class="grow"><b>幫我排好整趟</b><small>自動分天、排順序，補三餐和休息</small></span>' + icon('chevron-right', 20) + '</button>' + ((await TH.auto.canUndo(tripId)) ? '<button class="vbtn ghost" id="auto_undo">' + (await TH.auto.undoName(tripId)) + '</button>' : '');
     let rows = [];
     if (day === 0) {
       if (wait.some((s) => D.located(s.data))) h += '<button class="vbtn soft" id="wmap">' + icon('map', 20) + '在地圖上看</button>';
@@ -43,7 +43,7 @@
       });
       if (!rt.rows.length) h += '<div class="vcard pad mid"><p class="cap">這天還沒有安排</p></div>';
     }
-    if (o.edit) h += (day > 0 && rt.rows.length ? (o.d.stage === 'review' ? '' : '<div class="tb2"><button class="vbtn soft" id="tea">' + icon('coffee', 20) + '加休息站</button><button class="vbtn soft" id="buy">' + icon('gift', 20) + '順路購物</button></div><button class="vbtn soft" id="fill">' + icon('sparkles', 20) + '幫我補滿這一天</button>') : '') + '<button class="vbtn ghost" id="add">' + icon('plus', 20) + '加景點</button>';
+    if (o.edit) h += (day > 0 && rt.rows.length ? (o.d.stage === 'review' ? '<button class="vbtn ghost" id="add">' + icon('plus', 20) + '加景點</button>' : '<button class="vbtn soft" id="more1">' + icon('plus', 20) + '加行程</button>') : '<button class="vbtn ghost" id="add">' + icon('plus', 20) + '加景點</button>');
 
     if (day > 0 && rt.rows.length) {
       const limits = {}; dy.routes.forEach((r) => (limits[r.id] = DD.limitOf(o, r)));
@@ -56,7 +56,7 @@
       if (o.edit && o.d.stage !== 'review' && TH.fill.low(o, day, rt)) g.low = { level: '提醒', title: '步數偏少', fill: 1, low: 1, list: [{ detail: '約 ' + rt.steps.toLocaleString() + ' 步，下限 ' + Number(o.stepMin).toLocaleString() + '。可以在兩站中間多排幾個地方' }] };
       rows = Object.values(g); const nh = g['沒有營業時間資料'], bad = rows.filter((x) => x.level === '錯誤').length, tip = rows.filter((x) => x.level === '提醒').length;
       h += '<section class="vcard pad ck"><div class="ckh"><span class="bx">' + icon('shield-check', 22) + '</span><span class="grow"><h2>檢查小幫手</h2><small>' + (!date ? '旅程填了日期才能檢查' : !rows.length ? '沒有發現問題' : [bad && bad + ' 個問題', tip && tip + ' 個提醒', nh && nh.list.length + ' 個地方還沒查營業時間'].filter(Boolean).join('、')) + '</small></span></div>' +
-        rows.map((x, i) => '<div class="ckr"><span class="grow"><b>' + (x.level === '錯誤' ? icon('triangle-alert', 17) : '') + esc(x.title === '沒有營業時間資料' ? '營業時間還沒查' : x.title) + '</b><small>' + esc(x.list.length > 1 || x.title === '沒有營業時間資料' ? x.list.map((c) => c.stop).filter(Boolean).join('、') : [x.list[0].stop, x.list[0].detail + (x.title === '步數超過上限' ? '，移一個到別天，或改搭車' : '')].filter(Boolean).join('：')) + '</small></span>' + (/^(步數超過上限|跟前一天接不起來)$/.test(x.title) ? '' : '<button data-ck="' + i + '">' + (x.low ? '找地方' : x.fill ? '補滿' : x.title === '沒有營業時間資料' ? '現在查' : /沒排/.test(x.title) ? '找餐廳' : x.title === '還沒預約或買票' ? '加票券' : /^(前面空了很久|有一段空檔|太早結束|玩的時間偏少)$/.test(x.title) ? '加景點' : /^(沒有設定住宿|同一晚有兩間住宿|住宿天數不平均)$/.test(x.title) ? '設定住宿' : x.title === '沒寫怎麼過去' ? '填班次' : '看這站') + '</button>') + (/^沒排/.test(x.title) ? '<button data-nomeal="' + x.title.slice(2) + '">不用排</button>' : '') + '</div>').join('') + '</section>';
+        rows.map((x, i) => '<div class="ckr"><span class="grow"><b>' + (x.level === '錯誤' ? icon('triangle-alert', 17) : '') + esc(x.title === '沒有營業時間資料' ? '營業時間還沒查' : x.title) + '</b><small>' + esc(x.list.length > 1 || x.title === '沒有營業時間資料' ? x.list.map((c) => c.stop).filter(Boolean).join('、') : [x.list[0].stop, x.list[0].detail + (x.title === '步數超過上限' ? '，移一個到別天，或改搭車' : '')].filter(Boolean).join('：')) + '</small></span>' + (/^(步數超過上限|跟前一天接不起來)$/.test(x.title) ? '' : '<button data-ck="' + i + '">' + (x.low ? '找地方' : x.fill ? '幫我挑' : x.title === '沒有營業時間資料' ? '現在查' : /沒排/.test(x.title) ? '找餐廳' : x.title === '還沒預約或買票' ? '加票券' : /^(前面空了很久|有一段空檔|太早結束|玩的時間偏少)$/.test(x.title) ? '加景點' : /^(沒有設定住宿|同一晚有兩間住宿|住宿天數不平均)$/.test(x.title) ? '設定住宿' : x.title === '沒寫怎麼過去' ? '填班次' : /飛機|航班/.test(x.title) ? '填航班' : '看這站') + '</button>') + (/^沒排/.test(x.title) ? '<button data-nomeal="' + x.title.slice(2) + '">不用排</button>' : '') + '</div>').join('') + '</section>';
     }
     h += '<div class="foot"><button id="tod">看今天頁</button>' + (o.edit ? '<button id="redo">重新引導</button><button id="hotel">' + (o.base ? '換住宿' : '設定住宿') + '</button>' : '') + (day > 0 && rt.rows.length && DD.startBase(o, day) && DD.nights(o, day) && o.edit ? '<button id="rt">查真實交通時間</button>' : '') + '</div><p class="cap">' + (rt.real && day ? '走路時間來自 Google 路線。' : '交通時間是用距離估的。') + '日本的電車班次請按「導航」看。</p></div>';
     view.innerHTML = h;
@@ -94,17 +94,23 @@
       if (/沒排/.test(x.title)) { const at = /午餐/.test(x.title) ? 720 : 1080, near = rt.rows.filter((r) => D.located(r.s.data)).sort((p, q) => Math.abs(p.leave - at) - Math.abs(q.leave - at))[0]; return near ? food(near.s) : TH.toast('先幫景點定位'); }
       if (x.title === '還沒預約或買票') return newTk(s);
       if (x.title === '沒有設定住宿') return TH.go('#/plan/' + tripId + ((o.d.plan && (o.d.plan.bases || []).length) || o.base ? '/stays' : '/wizard/3')); if (/^(同一晚有兩間住宿|住宿天數不平均)$/.test(x.title)) return TH.go('#/plan/' + tripId + '/stays');
+      if (/飛機|航班/.test(x.title)) return TH.flight.open(o, again);
       if (x.title === '沒寫怎麼過去') { const k = rt.rows.findIndex((r) => r.s.id === c.id); return TH.stays.leg(o, s, k > 0 ? rt.rows[k - 1].s.data : DD.startBase(o, day), again); }
       if (/^(太早結束|玩的時間偏少)$/.test(x.title)) return addStop(o, day, tracks.length ? rt.id : '', again);
       if (/^(前面空了很久|有一段空檔)$/.test(x.title)) return addStop(o, day, tracks.length ? rt.id : '', again, s);
       const id = c.id || (rt.rows[rt.rows.length - 1] || { s: {} }).s.id; st.open = id; await again(); const el = document.getElementById('c_' + id); if (el) el.scrollIntoView({ block: 'center' });
     });
     const click = (id, f) => { const b = view.querySelector('#' + id); if (b) b.onclick = () => f(b); };
-    click('fill', () => TH.fill.open(o, day, rt, again)); click('tea', () => TH.fill.tea(o, day, rt, again, 'eat')); click('buy', () => TH.fill.tea(o, day, rt, again, 'shop'));
+    /* 以前這裡有四個長得很像的按鈕，合成一個，按了再選（使用者 12/27） */
+    click('more1', () => {
+      const M = [['add', 'map-pin', '景點', '從待排、收藏挑，或打名稱找', () => addStop(o, day, tracks.length ? rt.id : '', again)], ['tea', 'coffee', '休息站', '附近評價好的咖啡、甜點', () => TH.fill.tea(o, day, rt, again, 'eat')], ['buy', 'gift', '順路購物', '商店街、當地名產', () => TH.fill.tea(o, day, rt, again, 'shop')], ['fill', 'sparkles', '不知道加什麼，幫我挑', '看哪裡有空檔，列建議給你勾', () => TH.fill.open(o, day, rt, again)]];
+      const c = TH.sheet.open('<div class="v2"><h1 class="serif">加到 Day ' + day + '</h1><div class="vcard rows">' + M.map((m) => '<button class="tk" id="' + m[0] + '"><span class="bx">' + icon(m[1], 22) + '</span><span class="grow"><b>' + m[2] + '</b><small>' + m[3] + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') + '</div></div>');
+      M.forEach((m) => { TH.$('#' + m[0], c).onclick = m[4]; });
+    });
     on('[data-more]', async (b) => { const s = stop(b.dataset.more), q = s.data.more[+b.dataset.q]; b.disabled = true; await TH.fill.put(o, day, s.id, q); TH.toast('已加入 ' + q.name); again(); });
     on('[data-nomeal]', async (b) => { await TH.auto.skipMeal(o, day, b.dataset.nomeal); again(); });
     click('wmap', () => TH.tmap.trip(o, -1)); click('auto_go', () => TH.go('#/plan/' + tripId + '/auto')); click('edit', () => edit()); click('tms', () => TH.auto.times(o, day, rt, again));
-    click('auto_undo', async () => { if (!confirm('行程會回到按「補滿整趟」之前的樣子。之後你自己新加的站會留著。確定？')) return; await TH.auto.undo(tripId); again(); TH.toast('已經回到之前'); });
+    click('auto_undo', async () => { if (!confirm('行程會回到這次重排之前的樣子。之後你自己新加的站會留著。確定？')) return; await TH.auto.undo(tripId); again(); TH.toast('已經回到之前'); });
     click('add', () => addStop(o, day, tracks.length ? rt.id : '', again)); click('tod', () => TH.go('#/today/' + tripId)); click('split', () => splitSheet(o, day, tracks, again));
     click('redo', () => confirm('重新引導會重排整趟。必去、約好時間、分開走和有票券的站會留著，其他會清掉重排。要繼續嗎？') && TH.go('#/plan/' + tripId + '/wizard/1')); click('hotel', () => TH.go('#/plan/' + tripId + (o.base || (o.d.plan && (o.d.plan.bases || []).length) ? '/stays' : '/wizard/3')));
     click('rt', async (b) => {

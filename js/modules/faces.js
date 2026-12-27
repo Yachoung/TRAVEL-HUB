@@ -24,13 +24,17 @@
   const KIND = { group: '合照', solo: '一個人', view: '風景' };
   const kindOf = (x) => (x.kind === 'video' || x.nf == null ? '' : x.nf === 0 ? 'view' : (x.nm == null ? x.nf : x.nm) > 1 ? 'group' : 'solo');
   /* st：{ names:[], all:false }。影片還不會認人，選了人就先不顯示影片 */
-  F.on = (st) => !!(st && (st.names.length || st.kind));
+  const NO = '（不知道在哪裡）', dn = (d) => (d ? +d.slice(5, 7) + '/' + +d.slice(8, 10) : '');
+  const whereOf = (x) => x._place || NO, own = (st) => ({ names: [], all: false, kind: '', place: '', day: '', src: '' });
+  F.on = (st) => !!(st && (st.names.length || st.kind || st.place || st.day || st.src));
   F.match = function (st, x) {
-    if (!F.on(st)) return true; if (x.kind === 'video') return false;
+    if (!F.on(st)) return true;
+    if ((st.place && whereOf(x) !== st.place) || (st.day && x.day !== st.day) || (st.src && x.src !== st.src)) return false;
+    if (!st.kind && !st.names.length) return true; if (x.kind === 'video') return false;   // 影片還不會認人
     if (st.kind && kindOf(x) !== st.kind) return false; if (!st.names.length) return true;
     const w = x.who || []; return st.all ? st.names.every((n) => w.includes(n)) : st.names.some((n) => w.includes(n));
   };
-  F.label = (st) => (!F.on(st) ? '' : [KIND[st.kind], st.names.join(st.all ? '＋' : '、') + (st.all && st.names.length > 1 ? ' 一起' : '')].filter(Boolean).join('・'));
+  F.label = (st) => (!F.on(st) ? '' : [KIND[st.kind], st.names.join(st.all ? '＋' : '、') + (st.all && st.names.length > 1 ? ' 一起' : ''), st.place, dn(st.day), st.src && st.src + ' 拍的'].filter(Boolean).join('・'));
 
   /* 每個名字：張數、大頭照 */
   function roster(items, groups) {
@@ -41,34 +45,47 @@
 
   /* ---------- 勾選要看誰 ---------- */
   F.pick = async function (o) { // o：{ folder, items, st, onApply(st), onChanged() }
-    let r = { groups: [], canEdit: false }, sel = { names: [...o.st.names], all: o.st.all, kind: o.st.kind || '' };
-    TH.sheet.open('<div class="title">篩選照片</div><div id="fp" class="muted small" style="margin-top:10px">讀取中…</div>');
-    const box = document.getElementById('fp');
-    try { r = await TH.api('album.people', { folder: o.folder, nas: 1 }); } catch (e) { if (box.isConnected) box.textContent = e.message; return; }
+    let r = { groups: [], canEdit: false }, sel = { names: [...o.st.names], all: o.st.all, kind: o.st.kind || '', place: o.st.place || '', day: o.st.day || '', src: o.st.src || '' }, wide = false;
+    /* 先用手機裡的資料馬上打開，人物名單（大頭照、命名）在背景更新；以前每次都等後端 4～5 秒（使用者 12/27） */
+    TH.sheet.open('<div class="title">篩選照片</div><div id="fp"></div>');
+    const box = document.getElementById('fp'); let ready = false;
     /* 手機存的照片清單可能還是改名前的（人物名單是新的）：名字對不起來就先更新，不然改過的人會不見 */
-    const now = new Set(o.items.flatMap((x) => x.who || [])), want = new Set(r.groups.map((g) => g.name).filter((n) => n && n !== '×'));
-    if (o.refresh && ([...want].some((n) => !now.has(n)) || [...sel.names].some((n) => !want.has(n)))) { if (box.isConnected) box.textContent = '名字剛改過，正在更新…'; await o.refresh(); const all = new Set(o.items.flatMap((x) => x.who || [])); sel.names = sel.names.filter((n) => all.has(n)); }
-    if (!box.isConnected) return; box.className = '';
+    const fresh = async () => {
+      const now = new Set(o.items.flatMap((x) => x.who || [])), want = new Set(r.groups.map((g) => g.name).filter((n) => n && n !== '×'));
+      if (!o.refresh || !([...want].some((n) => !now.has(n)) || sel.names.some((n) => !want.has(n)))) return;
+      await o.refresh(); const all = new Set(o.items.flatMap((x) => x.who || [])); sel.names = sel.names.filter((n) => all.has(n));
+    };
     const draw = () => {
       const list = roster(o.items, r.groups), ask = r.groups.filter((g) => !g.name).length, vis = o.items.filter((x) => !x.hide);
       const n = vis.filter((x) => F.match(sel, x)).length, named = list.length > 0;
       const row = (k, name, pic, c) => '<button class="fp-r" role="checkbox" aria-checked="' + sel.names.includes(k) + '" data-k="' + esc(k) + '">' + pic + '<span class="grow">' + esc(name) + '</span><span class="muted small">' + c + ' 張</span><i></i></button>';
       const kinds = '<div class="muted small" style="margin:12px 0 8px">哪一種照片</div><div class="vchips">' + ['', 'group', 'solo', 'view'].map((k) => '<button data-kind="' + k + '" aria-pressed="' + (sel.kind === k) + '">' + (k ? KIND[k] + ' ' + vis.filter((x) => kindOf(x) === k).length : '全部') + '</button>').join('') + '</div>';
-      box.innerHTML = kinds + (sel.kind === 'view' ? '' : '<div class="muted small" style="margin:18px 0 0">照片裡有誰</div>' + (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>')) +
+      /* 地點、日期、誰拍的：數字跟著其他條件變 */
+      const cnt = (k, f) => { const m = new Map(); vis.filter((x) => F.match(Object.assign({}, sel, { [k]: '' }), x)).forEach((x) => { const v = f(x); m.set(v, (m.get(v) || 0) + 1); }); if (sel[k] && !m.has(sel[k])) m.set(sel[k], 0); return [...m]; };
+      const chips = (k, t, l, lab) => (l.length < 2 && !sel[k] ? '' : '<div class="muted small" style="margin:18px 0 8px">' + t + '</div><div class="vchips">' + l.map(([v, c]) => '<button data-f="' + k + '" data-v="' + esc(v) + '" aria-pressed="' + (sel[k] === v) + '">' + esc(lab ? lab(v) : v) + ' ' + c + '</button>').join(''));
+      const pl = cnt('place', whereOf).sort((a, b) => (a[0] === NO) - (b[0] === NO) || b[1] - a[1]), few = pl.length > 9 && !wide ? pl.slice(0, 8).concat(pl.filter((p, i) => i >= 8 && (p[0] === sel.place || p[0] === NO))) : pl, near = vis.filter((x) => x._loc === 'near').length;
+      const where = chips('place', '在哪裡', few) + (pl.length < 2 && !sel.place ? '' : (few.length < pl.length ? '<button data-wide="1">全部 ' + pl.length + ' 個地點</button>' : '') + '</div>' + (near ? '<div class="muted small" style="margin-top:8px">相機沒有定位，其中 ' + near + ' 張是照前後手機照片的位置推估。</div>' : '')) +
+        [['day', '哪一天', cnt('day', (x) => x.day || '').sort((a, b) => (a[0] < b[0] ? -1 : 1)), dn], ['src', '誰拍的', cnt('src', (x) => x.src || '').sort((a, b) => b[1] - a[1])]].map((q) => { const h = chips(...q); return h ? h + '</div>' : ''; }).join('');
+      box.innerHTML = kinds + (sel.kind === 'view' ? '' : '<div class="muted small" style="margin:18px 0 0">照片裡有誰</div>' + (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (!ready ? '讀取中…' : r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>')) +
         (sel.names.length > 1 ? '<div class="pick2 fp-m"><button data-all="0" aria-pressed="' + !sel.all + '">有任何一位就顯示</button><button data-all="1" aria-pressed="' + sel.all + '">要一起入鏡</button></div>' : '') +
-        ('<div class="fp-b"><button class="btn sec" data-a="clear">看全部</button><button class="btn" data-a="ok"' + (F.on(sel) && !n ? ' disabled' : '') + '>' + (F.on(sel) ? '顯示 ' + n + ' 張' : '顯示全部') + '</button></div>') +
-        ((r.canEdit && r.groups.length) || named ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (!r.canEdit ? '改我的叫法' : ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
-        '<div class="muted small" style="margin-top:12px">背景的路人不算。側臉、背影可能認不出來，會被當成風景。影片還不會認人，篩選時先不顯示。</div>';
+        where + ('<div class="fp-b"><button class="btn sec" data-a="clear">看全部</button><button class="btn" data-a="ok"' + (F.on(sel) && !n ? ' disabled' : '') + '>' + (F.on(sel) ? '顯示 ' + n + ' 張' : '顯示全部') + '</button></div>') +
+        ((ready || r.groups.length) && ((r.canEdit && r.groups.length) || named) ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (!r.canEdit ? '改我的叫法' : ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
+        '<div class="muted small" style="margin-top:12px">背景的路人不算。側臉、背影可能認不出來，會被當成風景。影片還不會認人，選了人或合照、風景時先不顯示。</div>';
     };
     box.onclick = (e) => {
-      const k = e.target.closest('[data-k]'), q = e.target.closest('[data-kind]'), m = e.target.closest('[data-all]'), a = e.target.closest('[data-a]');
+      const k = e.target.closest('[data-k]'), q = e.target.closest('[data-kind]'), m = e.target.closest('[data-all]'), a = e.target.closest('[data-a]'), f = e.target.closest('[data-f]');
+      if (e.target.closest('[data-wide]')) { wide = true; return draw(); }
+      if (f) { sel[f.dataset.f] = sel[f.dataset.f] === f.dataset.v ? '' : f.dataset.v; return draw(); }
       if (q) { sel.kind = q.dataset.kind; if (sel.kind === 'view') { sel.names = []; sel.all = false; } draw(); }
       else if (k) { const v = k.dataset.k; sel.names = sel.names.includes(v) ? sel.names.filter((n) => n !== v) : [...sel.names, v]; if (sel.names.length < 2) sel.all = false; draw(); }
       else if (m) { sel.all = m.dataset.all === '1'; draw(); }
       else if (a && a.dataset.a === 'name') F.name({ ...o, r });
-      else if (a) { TH.sheet.close(); o.onApply(a.dataset.a === 'clear' ? { names: [], all: false, kind: '' } : sel); }
+      else if (a) { TH.sheet.close(); o.onApply(a.dataset.a === 'clear' ? own() : sel); }
     };
+    const kept = o.people && (await o.people.get()); if (kept && !kept.groups.some((g) => g.faces[0] && TH.photoStale(g.faces[0].fid))) r = kept;
     draw();
+    try { const n = await TH.api('album.people', { folder: o.folder, nas: 1 }); if (JSON.stringify(n) !== JSON.stringify(r)) { r = n; if (o.people) o.people.set(n); } ready = true; } catch (e) { if (kept || roster(o.items, []).length) return; if (box.isConnected) box.innerHTML = '<div class="muted small" style="margin-top:10px">' + esc(e.message) + '</div>'; return; }
+    await fresh(); if (box.isConnected) draw();
   };
 
   /* 可以選的名字：自己取過的叫法＋親友名單 */

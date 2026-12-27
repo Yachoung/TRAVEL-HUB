@@ -99,7 +99,7 @@
       '<div><div class="small muted">已記帳</div><div class="big2" style="color:var(--ok,#15803d)">' + ntd(paidTotal) + '</div></div>' +
       '<div><div class="small muted">還沒買</div><div class="big2" style="color:var(--accent)">' + ntd(todo) + '</div></div></div>' +
       (S.members.length < 2 ? '<div class="small" style="margin-top:6px;text-align:center;color:var(--accent)">👥 這趟只有你一個人。先回旅程頁「＋ 加成員」（家人或虛擬成員），分帳才算得出來。</div>' : '') +
-      '<div class="small muted" style="margin-top:6px;text-align:center">' + S.n + ' 人・每人約 ' + ntd((paidTotal + todo) / S.n) + '・外幣用今天的匯率估算</div></div>';
+      '<div class="small muted" style="margin-top:6px;text-align:center">' + S.n + ' 人・每人約 ' + ntd((paidTotal + todo) / S.n) + '・外幣用今天的匯率估算</div></div><button class="btn block" id="b_new" style="margin-top:12px">＋ 記一筆</button>';
 
     // 大項
     h += '<h2>大項（機票、住宿、交通票…）</h2>';
@@ -122,7 +122,7 @@
     });
 
     // 已記帳
-    h += '<h2>已記帳（' + S.paid.length + ' 筆）</h2><button class="btn block" id="b_new">＋ 記一筆</button>';
+    h += '<h2>已記帳（' + S.paid.length + ' 筆）</h2>';
     h += S.paid.map((e) => { const d = e.data; return '<div class="card tap bline" data-ope="' + e.id + '"><div class="grow"><b>' + esc(d.title) + '</b><div class="small muted">' + esc(d.date || '') + '・' + (d.cat === 'deposit' ? name(d.payer) + ' 存入公款' : esc(CATN[d.cat] || '') + '・' + name(d.payer) + ' 付・' + (d.parts || []).length + ' 人分') + ((d.shots || []).length ? '・📎' : '') + '</div></div>' +
       '<div style="text-align:right"><b>' + ntd(d.twd) + '</b>' + (d.cur !== 'TWD' ? '<div class="small muted">' + fmt(d.amt, d.cur) + '</div>' : '') + '</div></div>'; }).join('');
 
@@ -275,5 +275,8 @@
   }
 
   TH.register({ id: 'budget', title: '預算・記帳', tab: null, render });
-  TH.budget = { settle, exportCsv }; // 測試用
+  /** 今天頁直接記一筆：分類先選餐飲，幣別用這趟的 */
+  const CUR = { 日本: 'JPY', 韓國: 'KRW', 泰國: 'THB', 越南: 'VND', 新加坡: 'SGD', 馬來西亞: 'MYR', 菲律賓: 'PHP', 香港: 'HKD', 奧地利: 'EUR', 德國: 'EUR', 法國: 'EUR', 義大利: 'EUR', 捷克: 'CZK' };
+  async function quick(tripId) { const S = await load(tripId); if (!S.trip) return; const last = S.paid[0], c = Object.keys(CUR).find((k) => String(S.trip.data.country || '').includes(k)); payForm(tripId, S, { cur: last ? last.data.cur : CUR[c] || 'TWD', cat: 'food' }); }
+  TH.budget = { settle, exportCsv, quick }; // 測試用
 })();

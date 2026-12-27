@@ -120,7 +120,7 @@
       on('[data-lock]', (b) => { const d = +b.dataset.lock; if (!st.lock.delete(d)) st.lock.add(d); again(); });
       on('[data-keep]', (b) => { st.keep.add(b.dataset.keep); again(); }); on('[data-unkeep]', (b) => { st.keep.delete(b.dataset.unkeep); again(); }); on('[data-out]', (b) => { st.out.add(b.dataset.out); st.keep.delete(b.dataset.out); again(); }); on('[data-back]', (b) => { st.out.delete(b.dataset.back); again(); });
       on('[data-rec]', (b) => { const p = st.rec.find((q) => q.key === b.dataset.rec), i = st.adds.indexOf(p); if (i < 0) st.adds.push(p); else st.adds.splice(i, 1); again(); }); on('#au_all', () => { st.all = true; draw(); }); on('#au_cut', () => { st.bases = st.cut; again(); }); on('#au_one', () => { st.bases = null; again(); }); on('.stay button', (b) => { st.bases = TH.stays.act(st.bases, b) || st.bases; again(); }); on('#au_h', () => TH.go('#/plan/' + id + '/wizard/3'));
-      on('#au_ok', async (b) => { b.disabled = true; try { await apply(o, st, Q, R, (t) => { b.textContent = t; }); TH.go('#/plan/' + id + '/1'); TH.toast('整趟排好了'); } catch (e) { console.error(e); TH.toast('排到一半出錯：' + e.message + '。可以按「回到補滿之前」', 6000); TH.go('#/plan/' + id + '/1'); } });
+      on('#au_ok', async (b) => { b.disabled = true; try { await apply(o, st, Q, R, (t) => { b.textContent = t; }); TH.go('#/plan/' + id + '/1'); scrollTo(0, 0); TH.toast('整趟排好了'); } catch (e) { console.error(e); TH.toast('排到一半出錯：' + e.message + '。可以按「回到補滿之前」', 6000); TH.go('#/plan/' + id + '/1'); } });
     }
     calc(); draw();
     if (await TH.settings.get('backendUrl')) await lookup(o, st, (small) => { if (!alive()) return; if (small) { const m = view.querySelector('#au_m'); if (m) m.textContent = st.msg; return; } if (!st.msg && !view.contains(document.activeElement)) again(); else if (!st.msg) again(); else { calc(); draw(); } });
@@ -129,9 +129,13 @@
   /* ---------- 寫入 ---------- */
   const undoKey = (id) => 'autoUndo:' + id;
   A.canUndo = async (id) => { const u = await TH.meta.get(undoKey(id)); return !!u && TH.now() - u.at < 7 * 864e5; };
+  /* 引導規劃整趟重排：排之前記一份，排完記下新加了哪些 */
+  A.mark = (id, plan, stops) => TH.meta.set(undoKey(id), { at: TH.now(), redo: true, plan, stops: stops.map((s) => ({ id: s.id, data: s.data })) });
+  A.made = async (id, old) => { const u = await TH.meta.get(undoKey(id)), was = new Set(old.map((s) => s.id)); if (!u) return; u.made = (await TH.docs.list('stop', { trip: id })).filter((s) => !was.has(s.id)).map((s) => s.id); await TH.meta.set(undoKey(id), u); };
+  A.undoName = async (id) => { const u = await TH.meta.get(undoKey(id)); return u && u.redo ? '回到重排之前' : '回到補滿之前'; };
   A.undo = async function (id) {
     const u = await TH.meta.get(undoKey(id)); if (!u) return; const old = new Set(u.stops.map((s) => s.id));
-    for (const s of await TH.docs.list('stop', { trip: id })) if (!old.has(s.id) && s.data.auto) await TH.docs.remove(s.id);   // 自己後來加的留著
+    for (const s of await TH.docs.list('stop', { trip: id })) if (!old.has(s.id) && (s.data.auto || (u.made || []).includes(s.id))) await TH.docs.remove(s.id);   // 自己後來加的留著
     for (const s of u.stops) { const c = await TH.docs.get(s.id); if (!c || c.deleted || JSON.stringify(c.data) !== JSON.stringify(s.data)) await TH.docs.save('stop', s.data, { id: s.id, trip: id }); }
     await TH.docs.patch(id, { plan: u.plan }); await TH.meta.set(undoKey(id), null);
   };

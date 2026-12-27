@@ -43,7 +43,7 @@ h2{font-size:17px;margin:22px 0 10px} h2:first-child{margin-top:4px}
 .empty .big{font-size:42px}
 .searchbar{display:flex;gap:8px;margin-bottom:12px}
 .searchbar input{flex:1}
-input[type=text],input[type=url],input[type=number],input[type=date],select,textarea{
+input:not([type]),input[type=text],input[type=url],input[type=number],input[type=date],select,textarea{
   width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;background:#fff}
 textarea{min-height:80px;resize:vertical}
 label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px;color:var(--sub);margin-bottom:4px}
@@ -74,7 +74,9 @@ label.f{display:block;margin:0 0 12px} label.f>span{display:block;font-size:13px
 .draft{background:#fef3c7;color:var(--warn);border-radius:12px;padding:8px 12px;font-size:13px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 #toast{position:fixed;left:50%;bottom:calc(var(--tabh) + var(--safe-b) + 18px);transform:translateX(-50%);
   background:var(--ink);color:#fff;padding:9px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;
-  transition:opacity .2s;z-index:40;max-width:90vw}
+  transition:opacity .2s;z-index:90;max-width:90vw}
+/* 表單開著時，提示放在最上面：放下面會被表單或儲存鈕擋住 */
+body:has(#sheet:not([hidden])) #toast{bottom:auto;top:calc(var(--safe-t,env(safe-area-inset-top)) + 14px)}
 #toast.show{opacity:1}
 .kv{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
 .kv:first-child{border-top:0}

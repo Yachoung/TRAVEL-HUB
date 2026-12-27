@@ -17,7 +17,7 @@ go('#/plan/'+T+'/2');g.click('#split');g.wait_for_timeout(200);g.click('[data-r=
 def openc(n): g.click(f'.sh:has-text("{n}")');g.wait_for_timeout(250)
 openc('大阪城');g.select_option('[data-tr]',label='B 路線');g.wait_for_timeout(300);assert '大阪城' not in g.inner_text('.vtl');print('A 路線:',g.locator('.sh b').all_inner_texts())
 g.click('[data-route]:nth-child(2)');g.wait_for_timeout(200);print('B 路線:',g.locator('.sh b').all_inner_texts());assert '在這裡會合' in g.inner_text('.vtl')
-g.click('#add');g.wait_for_timeout(200);shot('5add',False);g.click('.tk:has-text("天王寺動物園")');g.wait_for_timeout(400);s=stops();print('加入:',s['天王寺動物園']['day'],s['天王寺動物園']['stay'],bool(s['天王寺動物園']['track']))
+g.click('#more1');g.click('#add');g.wait_for_timeout(200);shot('5add',False);g.click('.tk:has-text("天王寺動物園")');g.wait_for_timeout(400);s=stops();print('加入:',s['天王寺動物園']['day'],s['天王寺動物園']['stay'],bool(s['天王寺動物園']['track']))
 openc('天王寺動物園');g.click('[data-ed]');g.wait_for_timeout(300);i=[x.strip() for x in g.locator('.er b').all_inner_texts()].index('天王寺動物園');g.locator('.grip').nth(i).focus();g.keyboard.press('ArrowUp');g.wait_for_timeout(200);g.click('[data-e=ok]');g.wait_for_selector('.dfb');g.wait_for_timeout(400);g.click('[data-b=x]');print('往前:',g.locator('.sh b').all_inner_texts())
 g.select_option('[data-stay]','120');g.wait_for_timeout(250);assert stops()['天王寺動物園']['stayLocked']
 g.fill('[data-at]','15:00');g.locator('[data-at]').blur();g.wait_for_timeout(250);assert stops()['天王寺動物園']['arrive']=='15:00'

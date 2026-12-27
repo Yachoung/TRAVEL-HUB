@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.33.5';
+  TH.VERSION = '0.35.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -118,6 +118,14 @@
       TH.events.local(old.kind + '.removed', old);
       TH.sync.soon();
     },
+    /** 把刪掉的放回來 */
+    async restore(id) {
+      const old = await this.get(id); if (!old || !old.deleted) return;
+      const base = this.baseOf(old); if (base) old.base = base;
+      old.deleted = false; old.v += 1; old.updated = TH.now(); old.dirty = 1;
+      await tx('docs', 'readwrite', (s) => s.put(old));
+      TH.events.local(old.kind + '.changed', old); TH.sync.soon();
+    },
     /** 從後端收到的文件（不標記 dirty） */
     putRemote: (doc) => tx('docs', 'readwrite', (s) => { const c = Object.assign({}, doc, { dirty: 0 }); delete c.base; return s.put(c); }),
     putLocal: (doc) => tx('docs', 'readwrite', (s) => s.put(doc)),
@@ -222,6 +230,15 @@
   TH.modules = [];
   TH.register = (m) => TH.modules.push(m);
   TH.go = (hash) => { if (location.hash === hash) TH.render(); else location.hash = hash; };
+  /* 刪掉或大改之後，下方跳出「復原」；換頁就收掉。back() 做還原 */
+  let ub = null, uh = 0; const ugone = () => { clearTimeout(uh); if (ub) ub.remove(); ub = null; };
+  addEventListener('hashchange', ugone);
+  TH.undo = function (msg, sub, back, ms) {
+    ugone(); const el = (ub = document.createElement('div')); el.className = 'dfb v2'; el.id = 'undo'; el.setAttribute('role', 'status');
+    el.innerHTML = '<span class="grow"><b>' + TH.esc(msg) + '</b>' + (sub ? '<small>' + TH.esc(sub) + '</small>' : '') + '</span><button class="vbtn soft" data-b="undo">' + TH.icon('undo-2', 18) + '復原</button><button class="icb s" data-b="x" aria-label="關閉">' + TH.icon('x', 18) + '</button>';
+    el.onclick = async (e) => { const b = e.target.closest('[data-b]'); if (!b) return; ugone(); if (b.dataset.b === 'undo') { await back(); TH.toast('已經復原'); } };
+    document.body.appendChild(el); uh = setTimeout(ugone, ms || 15000);
+  };
   TH.setTitle = (t, back) => {
     document.getElementById('title').textContent = t;
     const b = document.getElementById('back');
@@ -237,6 +254,7 @@
     TH.setTitle(m.title, null);
     try { await m.render(view, parts.slice(1)); } catch (e) { console.error(e); view.innerHTML = '<div class="empty">畫面出錯：' + TH.esc(e.message) + '</div>'; }
     /* 舊頁面畫得慢（例如正在同步），畫完時已經換到別頁而且那頁先畫好了 → 會被蓋掉，重畫現在這頁 */
+    if (no === rNo && TH.from && /^(explore|watch|album)$/.test(parts[0]) && document.getElementById('back').hidden) TH.setTitle(document.getElementById('title').textContent, '#/trips/' + TH.from);   // 從旅程點進來的，按返回回到那趟
     if (no === rNo) rDone = no; else if (at !== location.hash && rDone === rNo) return TH.render();
     view.focus({ preventScroll: true });
   };
@@ -248,7 +266,8 @@
       const sh = document.getElementById('sheet'), card = sh.firstElementChild;
       card.innerHTML = '<div class="sheet-bar"><button type="button" class="sheet-x" aria-label="關閉">✕</button></div>' + html;
       sh.hidden = false; card.scrollTop = 0;
-      TH.sheet._onClose = (opts && opts.onClose) || null;
+      TH.sheet._onClose = (opts && opts.onClose) || null; TH.sheet._typed = false;
+      card.oninput = (e) => { if (e.target.closest('label.f') && /^(text|number|url|tel|textarea)$/.test(e.target.type)) TH.sheet._typed = true; };   // 打過字：不小心點到外面時先問
       sh.onclick = (e) => { if (e.target === sh) TH.sheet.dismiss(); };
       card.querySelector('.sheet-x').onclick = () => TH.sheet.dismiss();
       if (onMount) onMount(card);
@@ -257,7 +276,7 @@
     /* 使用者主動關閉（會先跑 onClose） */
     async dismiss() {
       const f = TH.sheet._onClose;
-      if (f && (await f()) === false) return;
+      if (f) { if ((await f()) === false) return; } else if (TH.sheet._typed && !confirm('剛才填的還沒儲存，要關掉嗎？')) return;
       TH.sheet.close();
     },
     /* 程式關閉（存好之後用，不跑 onClose） */
