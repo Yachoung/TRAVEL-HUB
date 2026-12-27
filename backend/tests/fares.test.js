@@ -7,8 +7,8 @@ test('先選高雄；桃園扣掉交通費每人省 1 萬才提醒、2 萬才建
   A.equal(F.advise([o(45000)], [o(32000)], { gapWarn: 15000 }).level, 'home');
 });
 test('中國、香港、澳門一定避開，關不掉；中東、俄羅斯可以關；目的地本身不算轉機', () => {
-  A.ok(!F.clean(o(1, 'HKG'))); A.ok(!F.clean(o(1, 'PVG'), { avoid: [] })); A.ok(!F.clean(o(1, 'DXB'))); A.ok(F.clean(o(1, 'DXB'), { avoid: [] })); A.ok(F.clean(o(1, 'BKK'))); A.ok(F.clean(o(1)));
-  A.ok(F.clean({ segs: [{ from: 'KHH', to: 'DXB' }], lay: [] }));
+  A.ok(!F.clean(o(1, 'HKG'))); A.ok(!F.clean(o(1, 'PVG'), { avoid: [] })); A.ok(F.clean(o(1, 'DXB'))); A.ok(!F.clean(o(1, 'DOH'))); A.ok(F.clean(o(1, 'DOH'), { avoid: [] })); A.ok(F.clean(o(1, 'BKK'))); A.ok(F.clean(o(1)));
+  A.ok(F.clean({ segs: [{ from: 'KHH', to: 'DOH' }], lay: [] }));
 });
 test('轉機提醒：太趕、過夜、等很久、換機場', () => {
   const x = { segs: [{ from: 'KHH', to: 'NRT' }, { from: 'HND', to: 'LAX' }], lay: [{ id: 'NRT', name: '東京', dur: 70 }] }; A.equal(F.warn(x).length, 2);

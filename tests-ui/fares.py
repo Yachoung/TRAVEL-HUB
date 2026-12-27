@@ -23,12 +23,12 @@ with sync_playwright() as p:
     # 找目的地：查之前顯示幾次；香港轉機的不出現；太趕要提醒
     g.click('[data-md=find]');g.wait_for_timeout(3600);assert g.is_disabled('#q_go');g.click('[data-q=land][data-v=瑞士]');g.click('[data-q=to][data-v=ZRH]');g.click('[data-q=from][data-v=TNN]');t=g.inner_text('.fq');assert '用 1 次' in t and '中國、香港、澳門' in t and '還能查 74 次' in t,t;shot('f3-find',True);t=g.inner_text('#q_m');assert '41,200–52,800' in t and '雪梨' not in t,t;g.locator('#q_m').scroll_into_view_if_needed();g.evaluate("document.querySelector('#q_m').scrollIntoView()");g.evaluate('scrollBy(0,-80)');g.wait_for_timeout(300);shot('f7-market');g.evaluate('scrollTo(0,0)')
     g.click('#q_go');g.wait_for_selector('.fo');g.wait_for_timeout(600);t=g.inner_text('#q_r');assert '30,000' not in t and '46,000' in t and '只有 75 分鐘' in t and '選高雄' in t,t
-    a=g.evaluate("C.filter(x=>x[0]==='fares.search').pop()[1]");assert a['from']==['KHH','TNN'] and 'HKG' in a['ban'] and 'DXB' in a['ban'],a
+    a=g.evaluate("C.filter(x=>x[0]==='fares.search').pop()[1]");assert a['from']==['KHH','TNN'] and 'HKG' in a['ban'] and 'DOH' in a['ban'] and 'DXB' not in a['ban'],a
     # 桃園：貴 → 選高雄；便宜 2 萬以上 → 建議桃園
     g.click('#q_tpe');g.wait_for_timeout(900);t=g.inner_text('#q_r');assert '選高雄' in t and '每人多 8,400' in t and '這個價格一般' in t,t;shot('f4-result')
     g.evaluate("tpe=20000");g.click('#q_go');g.wait_for_selector('#q_tpe');g.wait_for_timeout(500);g.click('#q_tpe');g.wait_for_timeout(900);t=g.inner_text('.fv');assert '建議看桃園' in t and '23,600' in t,t;shot('f5-tpe')
     g.evaluate("none=1");g.click('#q_go');g.wait_for_selector('#q_tpe');g.wait_for_timeout(500);g.click('#q_tpe');g.wait_for_timeout(900);assert '只有桃園有' in g.inner_text('.fv')
     # 標準：中國那條關不掉；中東可以
     g.click('#q_set');g.wait_for_timeout(300);assert g.is_disabled('[data-av=CN]');g.click('[data-av=ME]');g.fill('#r_g','15000');shot('f6-rules');g.click('#r_ok');g.wait_for_timeout(500);assert '中東' not in g.inner_text('#q_set')
-    g.click('#q_go');g.wait_for_selector('.fv');g.wait_for_timeout(500);assert 'DXB' not in g.evaluate("C.filter(x=>x[0]==='fares.search').pop()[1].ban")
+    g.click('#q_go');g.wait_for_selector('.fv');g.wait_for_timeout(500);assert 'DOH' not in g.evaluate("C.filter(x=>x[0]==='fares.search').pop()[1].ban")
     assert not errs,errs;print('機票 通過')

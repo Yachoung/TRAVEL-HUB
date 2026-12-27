@@ -1,12 +1,13 @@
 /* 找機票的規則（使用者 2026-12-27）。純規則，不碰畫面、不連網路。
  * 1. 先看高雄（和台南），高雄可以轉機也選高雄。
  * 2. 只有高雄找不到，或桃園加上來回桃園的交通費後，每人還便宜 1 萬以上才提醒、2 萬以上才建議桃園。
- * 3. 不在中國、香港、澳門和其他避開的地方轉機。 */
+ * 3. 不在中國、香港、澳門和其他避開的地方轉機；杜拜可以。 */
 (function (root) {
   'use strict';
   const AVOID = {
     CN: ['中國、香港、澳門', 'HKG MFM PEK PKX PVG SHA CAN SZX CTU TFU CKG XIY KMG HGH NKG XMN FOC TAO WUH CSX TSN DLC SHE HRB TNA CGO HAK SYX NNG KWE NGB WNZ HFE KHN CGQ URC LHW INC HET SJW TYN ZUH WUX YNT JJN LJG KWL YTY'],
-    ME: ['中東（杜拜、杜哈、阿布達比等）', 'DXB DWC AUH SHJ DOH KWI BAH RUH JED DMM MED MCT AMM BEY TLV IKA THR BGW EBL'],
+    // 杜拜可以（使用者 2026-12-27 19:23）
+    ME: ['中東其他地方（杜哈、阿布達比等，杜拜可以）', 'AUH SHJ DOH KWI BAH RUH JED DMM MED MCT AMM BEY TLV IKA THR BGW EBL'],
     RU: ['俄羅斯、白俄羅斯、烏克蘭', 'SVO DME VKO ZIA LED VVO KHV SVX OVB AER KZN MSQ KBP IEV ODS LWO'],
   };
   const SET = { gapWarn: 10000, gapGo: 20000, ground: 2400, avoid: ['CN', 'ME', 'RU'] };

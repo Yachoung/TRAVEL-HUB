@@ -616,9 +616,9 @@ var HUB_EXPORT = (function () {
   function radar_(name) { return SpreadsheetApp.openById(RADAR_SHEET).getSheetByName(name); }
   function fareSet_() { var o = {}, p = PropertiesService.getScriptProperties().getProperty('FARE_SET'); try { o = JSON.parse(p || '{}'); } catch (e) {} Object.keys(FARE_KEYS).forEach(function (k) { if (o[k] === undefined) o[k] = FARE_KEYS[k]; }); return o; }
   /* ---------- 市場行情：每天查一個遠一點的目的地，一次拿到半年的價格，約一個月輪一遍（使用者 2026-12-27：頻率不用高、分佈要廣，好知道什麼價位算便宜） ----------
-   * 高雄出發、最多轉 1 次、玩 14 天（澳紐 10 天）。價格日曆不能指定不要在哪裡轉機，只能排除航空公司 → 排除中國、香港、中東的航空公司 */
+   * 高雄出發、最多轉 1 次、玩 14 天（澳紐 10 天）。價格日曆不能指定不要在哪裡轉機，只能排除航空公司 → 排除中國、香港、中東（阿聯酋除外，杜拜可以轉）的航空公司 */
   var MK = 'ZRH LAX SYD FRA SFO MEL CDG SEA AKL LHR YVR BNE FCO JFK CHC VIE YYZ AMS HNL PRG MUC BCN MAD MXP LIS BUD ATH CPH ARN HEL KEF EDI'.split(' ');
-  var MK_NO = 'CA,MU,CZ,HU,MF,ZH,3U,FM,SC,HO,9C,CX,HX,UO,NX,EK,QR,EY,GF,SV,KU,WY,RJ,SU';
+  var MK_NO = 'CA,MU,CZ,HU,MF,ZH,3U,FM,SC,HO,9C,CX,HX,UO,NX,QR,EY,GF,SV,KU,WY,RJ,SU';
   function mkSheet_() { var s = radar_('市場行情'); if (!s) { s = SpreadsheetApp.openById(RADAR_SHEET).insertSheet('市場行情'); s.appendRow(['日期', '出發', '到達', '玩幾天', '最早出發', '最晚出發', '筆數', '最低', '便宜（25%）', '中間', '偏貴（75%）', '最高', '各月中間價']); } return s; }
   function mkRows_() { var s = radar_('市場行情'), n = s ? s.getLastRow() : 0; return n < 2 ? [] : s.getRange(2, 1, n - 1, 13).getValues().map(function (r) { return { at: gaDate_(r[0]), from: r[1], code: r[2], days: Number(r[3]), a: gaDate_(r[4]), b: gaDate_(r[5]), n: Number(r[6]), min: Number(r[7]), p25: Number(r[8]), mid: Number(r[9]), p75: Number(r[10]), max: Number(r[11]), m: JSON.parse(r[12] || '{}') }; }); }
   /** 今天該查哪一個：開著的國家裡最久沒查的。次數不夠（要先留兩次每週掃描＋30 次給自己查）就不查 */
