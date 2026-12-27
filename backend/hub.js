@@ -952,7 +952,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 59 }; },
+    'ping': function () { return { pong: true, version: 60 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1291,7 +1291,7 @@ var HUB_EXPORT = (function () {
       if (!sh.getRange(1, 22, 1, 1).getValues()[0][0]) sh.getRange(1, 22, 1, 3).setValues([['介紹', '建議季節', '介紹日期']]);
       rows.forEach(function (r, i) { if (!r[23] && !notSpot_(r[1], r[2], r[4], r[10])) left.push({ i: i, r: r }); });
       left.sort(function (x, y) { return (Number(y.r[9]) || 0) - (Number(x.r[9]) || 0); });
-      var UA = { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)', 'Accept-Language': 'zh-TW' }, total = left.length, size = 8;
+      var UA = { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)', 'Accept-Language': 'zh-TW' }, total = left.length, size = 8, why = '', miss = 0;
       while (left.length && Date.now() - t0 < (a.ms || 230000)) {
         var part = left.splice(0, size), q = [];
         part.forEach(function (x) {
@@ -1309,7 +1309,7 @@ var HUB_EXPORT = (function () {
           use_('ai.bulk'); ai++;
           var g = gemini_([{ text: '把每段日文景點介紹濃縮成一到兩句繁體中文（台灣用語，40～80 字），說明這是什麼地方、特色是什麼。只用原文有的內容，不要補充。地名、人名用漢字。只回 JSON：{"a":[{"i":0,"t":"…"}]}\n\n' + ask.map(function (x, k) { return '### ' + k + '：' + x.r[2] + '\n' + x.ja.slice(0, 500); }).join('\n\n') }], { fast: true, only: true }).data;
           (g.a || []).forEach(function (o) { tr[Number(o.i)] = trad_(String(o.t || '')).slice(0, 130); });
-        } catch (e) { ask.forEach(function (x) { x.busy = true; }); if (/上限|quota|exhausted|AI 分析失敗/i.test(e.message)) { left = []; } }
+        } catch (e) { ask.forEach(function (x) { x.busy = true; }); why = String(e.message).slice(0, 220); if (/上限|per ?day|limit: 0/i.test(e.message) || ++miss > 4) { left = []; } else Utilities.sleep(/quota|rate|exhausted/i.test(e.message) ? 30000 : 8000); }   // 只有當天額度用完才停；每分鐘上限、忙線就等一下再試
         ask.forEach(function (x, k) { x.tr = tr[k] || ''; });
         part.forEach(function (x) {
           if (x.busy) { bad++; return; }
@@ -1317,7 +1317,7 @@ var HUB_EXPORT = (function () {
         });
         Utilities.sleep(busy ? 15000 : 900); if (busy) size = 4;
       }
-      return { total: total, done: done, left: total - done, ai: ai, busy: bad, sec: Math.round((Date.now() - t0) / 1000) };
+      return { total: total, done: done, left: total - done, ai: ai, busy: bad, why: why, sec: Math.round((Date.now() - t0) / 1000) };
     },
 
     /** 附近的商店街、名產店、當地品牌：附近搜尋沒有這種分類，改用文字找（words 最多 2 個）。只回當下查到的，評分不長期存 */
