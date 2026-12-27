@@ -5,6 +5,8 @@
   document.getElementById('tabs').innerHTML = TH.modules.filter((m) => m.tab).map((m) =>
     '<a href="#/' + m.id + '" data-id="' + m.id + '"><span class="ic" aria-hidden="true">' + (IC[m.id] ? TH.icon(IC[m.id], 23) : m.icon) + '</span>' + TH.esc(m.tab) + '</a>').join('');
   document.getElementById('tabs').addEventListener('click', () => { TH.from = ''; });
+  /* 沒網路時按導航：Google 地圖連不上，先問（使用者 2026-12-27）。有些人在 Google 地圖存了離線區域，所以不擋死 */
+  document.addEventListener('click', (e) => { const a = !navigator.onLine && e.target.closest && e.target.closest('a[href*="google.com/maps/dir"]'); if (a && !confirm('現在沒有網路，Google 地圖可能不能導航。\n\n可以在 App 的地圖按右上角箭頭，看自己在哪裡。\n\n還是要打開 Google 地圖嗎？')) { e.preventDefault(); e.stopPropagation(); } }, true);
   addEventListener('hashchange', () => { if (!document.getElementById('sheet').hidden) TH.sheet.close(); TH.render(); });
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('sheet').hidden) TH.sheet.dismiss(); });
   document.getElementById('share').onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });
