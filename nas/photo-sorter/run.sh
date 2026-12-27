@@ -7,8 +7,8 @@ export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 cd "$(dirname "$0")" || exit 1
 mkdir -p logs state
 # 白天 07:00 跑（12/24 使用者改；原本 03:00，硬碟聲影響睡眠）。盤中的股票程式也在這台，CPU 不夠時讓它們先用
-# 23:00 後不再開始新的影片、小圖和修圖（使用者 2026-12-25 改，原本 18:00）；23:00 後手動跑的不限
-H=$(date +%-H); [ -n "$SORTER_STOP" ] || { [ "$H" -ge 6 ] && [ "$H" -lt 23 ] && export SORTER_STOP=$(date -d 23:00 +%s); }
+# 23:30 後不再開始新的影片、小圖和修圖（使用者 2026-12-27 改，原本 23:00）；23:30 後手動跑的不限
+H=$(date +%-H); [ -n "$SORTER_STOP" ] || { [ "$H" -ge 6 ] && [ "$(date +%H%M)" -lt 2330 ] && export SORTER_STOP=$(date -d 23:30 +%s); }
 docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_STOP "$@"; else command docker "$@"; fi; }
 # 上一次還沒跑完就不要再開一次（不更新、不動檔案）
 if [[ " $* " == *" --execute "* ]] && [ -n "$(docker ps -q -f name=photo-sorter- -f name=phone-import)" ]; then
@@ -131,6 +131,14 @@ if [ -n "$EXEC" ] && command -v rsync >/dev/null 2>&1; then
   fi
   [ -d display_work ] && MOUNT=(-v "$PWD/display_work":/app/display)
 fi
+# 人物：認出每張有誰（只看展示版，跟修圖沒有先後關係）
+people() { # 最多幾分鐘 [--no-display]
+  docker run --rm --name photo-sorter-people --memory 1536m -e TZ=Asia/Taipei \
+    -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
+    photo-sorter:1 nice -n 10 python /app/people.py --config /app/config.json --minutes "$@"
+}
+# 前一天已經在相簿、還沒認臉的先認，不用等今天的修圖（使用者 2026-12-27）；沒有就幾秒鐘結束
+if [ ${#MOUNT[@]} -gt 0 ] && [ -s display_work/index.json ] && [[ " $* " != *" --clock "* ]]; then people 120 --no-display; fi
 docker run --rm --name photo-sorter-run --memory 1536m \
   -e TZ=Asia/Taipei \
   -v "$PWD":/app "${MOUNT[@]}" \
@@ -155,12 +163,10 @@ if [ -n "$EXEC" ] && [ -f state/nas_images ]; then { date '+%F %T'; bash ./photo
 if [ -n "$EXEC" ] && [ -f maps.sh ]; then ( bash ./maps.sh check > logs/離線地圖.txt 2>&1 & ); fi
 small
 publish
-# 照片先上傳，影片再慢慢轉（做到 23:00，沒做完隔天接著做）
+# 照片先上傳，影片再慢慢轉（做到 23:30，沒做完隔天接著做）
 if [ ${#MOUNT[@]} -gt 0 ] && [ $RC -ne 2 ] && [[ " $* " != *" --clock "* ]]; then
-  # 人物：認出每張有誰（每天最多 4 小時，只看展示版）
-  docker run --rm --name photo-sorter-people --memory 1536m -e TZ=Asia/Taipei \
-    -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
-    photo-sorter:1 nice -n 10 python /app/people.py --config /app/config.json
+  # 今天新做好的再認一次（最多 4 小時）
+  people 240
   publish
   docker run --rm --name photo-sorter-video --memory 1536m -e TZ=Asia/Taipei \
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \

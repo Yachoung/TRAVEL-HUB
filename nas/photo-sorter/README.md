@@ -94,7 +94,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 ## 步驟 5　實際執行＋每晚自動跑
 
 1. 新增任務 `照片整理-每晚`，使用者 root，**勾選「已啟用」**：
-   - 「排程」：每天、時間 07:00（白天不在家時跑；23:00 後不再開始新的影片）。
+   - 「排程」：每天、時間 07:00（白天不在家時跑；23:30 後不再開始新的影片）。
    - 指令碼：
      ```
      bash /volume1/docker/photo-sorter/run.sh --execute
@@ -177,7 +177,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 - 不做：AI 重畫臉、瘦臉、改五官、去痘（小痣會被誤刪，整批跑沒人檢查）。teamLab 等彩色燈光完全不動。
 - 換標準時，已存在的 `_edit` 會重修；換下來的先放 `state/old_edits/<日期>/`，30 天後刪。之後家人放進來的 `_edit` 不會動。
 - 日夜用拍攝時間＋日落判斷（照片有 GPS 用 GPS，沒有用旅程時區）。
-- 一天最多 10 小時、8,000 張，而且最晚 20:00 停（留 3 小時做展示版和認臉），沒修到的隔天接著修。紀錄在 `state/retouch_state.json`，報告 `logs/修圖_最新.txt`。
+- 一天最多 10 小時、8,000 張，而且最晚 20:30 停（留 3 小時做展示版和認臉），沒修到的隔天接著修。紀錄在 `state/retouch_state.json`，報告 `logs/修圖_最新.txt`。
 - 關掉：`config.json` 加 `"enhance": {"enabled": false}`；單次不修：`run.sh --execute --no-enhance`。
 
 ## 展示版＋清單檔（v2.6，每晚修圖後自動跑）

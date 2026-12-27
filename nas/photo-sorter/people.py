@@ -305,6 +305,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", default=str(Path(__file__).with_name("config.json")))
     ap.add_argument("--minutes", type=float, default=240)
+    ap.add_argument("--no-display", action="store_true", help="只認臉，清單檔留給後面的展示版更新（早上修圖前先跑的那次）")
     a = ap.parse_args(argv)
     base = Path(a.config).resolve().parent
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
@@ -321,7 +322,8 @@ def main(argv=None) -> int:
         return 2
     left = (float(os.environ["SORTER_STOP"]) - time.time()) / 60 if os.environ.get("SORTER_STOP") else a.minutes   # 白天跑的不拖過收工時間
     r = run(cfg, base, max(0, min(a.minutes, left)))
-    display.run_display(cfg, base, ps, True, log)                  # 清單檔補上人物
+    if not a.no_display:
+        display.run_display(cfg, base, ps, True, log)              # 清單檔補上人物
     text = f"人物 {dt.datetime.now():%Y/%m/%d %H:%M}：這次看 {r['new']} 張、還剩 {r['left']} 張；{r['faces']} 張臉、給 App {r['groups']} 組\n"
     (logs / "人物_最新.txt").write_text(text, encoding="utf-8")
     log.info(text.strip())
