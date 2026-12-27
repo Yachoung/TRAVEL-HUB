@@ -136,7 +136,7 @@
     const maps = !mp.any || !mp.miss.length ? '' : '<button class="vcard pad lnb" id="tmap" style="background:#fff;padding:14px 16px">' + icon('map', 22) + '<span class="grow"><b>' + (mp.miss.length ? '下載詳細地圖' : '詳細地圖都存好了') + '</b><br><small class="muted">' + (mp.miss.length ? '出發前再下載，已存 ' + (mp.total - mp.miss.length) + ' / ' + mp.total + ' 個地方' : mp.total + ' 個地方，沒網路也看得到') + '</small></span>' + icon(mp.miss.length ? 'download' : 'check', 20) + '</button>';
     view.innerHTML = '<div class="v2 trip"><div class="hero"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><div class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span><button class="hp" id="edit">' + icon('pencil', 16) + '修改</button></div><div class="hb"><div class="l">' + esc([d.country, d.city].filter(Boolean).join('，')) + '<h1 class="serif">' + esc(TH.look.name(d.name)[0]) + '</h1>' + (TH.look.name(d.name)[1] ? esc(TH.look.name(d.name)[1]) + '，' : '') + esc(d.start ? d.start.replace(/-/g, '/') + (d.end ? ' – ' + d.end.slice(5).replace('-', '/') : '') : '日期未定') + (countdown(d) ? '，' + esc(countdown(d)) : '') + '</div></div></div>' +
       (todo.length && d.stage !== 'review' ? '<button class="note amber" data-go="#/before/' + id + '/book">' + icon('ticket', 22) + '<span><b>' + todo.length + ' 個要先訂</b><br>' + esc(todo.map((x) => x.data.name).join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : '') +
-      TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + maps + '</div>' + (st.role === 'viewer' ? '' : steps(o)) + days + TH.extras.missedCard(miss) +
+      TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + maps + '</div>' + (st.role === 'viewer' ? '' : steps(o)) + (await TH.gather.card(t)) + days + TH.extras.missedCard(miss) +
       (d.appUrl ? '<a class="vcard pad lnb" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">' + icon('external-link', 20) + '打開這趟的旅行 App' + icon('chevron-right', 20) + '</a>' : '') +
       (/^https:\/\//.test(d.docUrl || '') ? '<a class="vcard pad lnb" href="' + esc(d.docUrl) + '" target="_blank" rel="noopener">' + icon('file-text', 20) + '<span class="grow">原始行程檔<br><small class="muted">' + esc(d.docName || '') + '</small></span>' + icon('chevron-right', 20) + '</a>' : '') +
       '<section><h2 class="sec">成員</h2><div class="vcard pad">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
@@ -150,6 +150,7 @@
     if (TH.$('#tmap', view)) TH.$('#tmap', view).onclick = () => TH.tmap.sheet(o, null, () => TH.render());
     TH.$('#edit', view).onclick = () => editTrip(t);
     view.querySelectorAll('[data-miss]').forEach((b) => (b.onclick = async () => { b.disabled = true; await TH.extras.keep(o, b.dataset.miss === 'all' ? miss : [miss[+b.dataset.miss]]); TH.toast('已存進收藏'); TH.render(); }));
+    TH.gather.bind(view, t);
     TH.$('#addM', view).onclick = () => TH.people.pickForTrip(t, members, () => editMember(id, null, true));
     const jm = TH.$('#joinMe', view); if (jm) jm.onclick = () => TH.people.joinTrip(t);
     view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => editMember(id, await TH.docs.get(b.dataset.m))));

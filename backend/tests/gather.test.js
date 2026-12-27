@@ -1,0 +1,39 @@
+const test = require('node:test'), A = require('node:assert'), fake = require('./fake.js');
+const ID = 'gat_01MA0Z5SP815D69CF6Q7Z0AX5D', doc = (x) => ({ id: ID, kind: 'gather', trip: null, v: 1, data: Object.assign({ name: '四國', country: '日本', areas: ['松山', '高松'], lat: 34.3, lng: 134, start: '2027-04-03', end: '2027-04-10', on: true }, x) });
+function mk(over) {
+  const st = { day: '2026-12-25', hour: '5', q: [], price: 3000 }, ok = (o) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(o) });
+  const f = fake({ now: (x) => (x === 'H' ? st.hour : x === 'yyyy-MM' ? st.day.slice(0, 7) : st.day), fetch: (url, o) => {
+    if (/serpapi/.test(url)) return ok({ properties: [{ name: '好飯店', overall_rating: 4.4, reviews: 900, rate_per_night: { extracted_lowest: st.price }, gps_coordinates: { latitude: 34.31, longitude: 134.01 } }, { name: '沒價格', overall_rating: 4.4 }] });
+    if (/searchText/.test(url)) { const b = JSON.parse(o.payload); st.q.push(b.textQuery); const k = st.q.length; return ok({ places: [{ id: 'P' + k, rating: 4.5, userRatingCount: 500 }, { id: 'P_same', rating: 4.1, userRatingCount: 200 }, { id: 'bad', rating: 3.1, userRatingCount: 900 }, { id: 'closed', rating: 4.9, userRatingCount: 900, businessStatus: 'CLOSED_TEMPORARILY' }] }); }
+    if (/searchNearby/.test(url)) return ok({ places: [] });
+    const id = /places\/([^?]+)/.exec(url)[1]; return ok({ id, displayName: { text: '店 ' + id }, rating: 4.5, userRatingCount: 500, location: { latitude: 34, longitude: 134 } });
+  } });
+  f.sheets.commands = { rows: [['api', 'args', 'status', 'result', 'time'], ['tick', '{}', '', '', ''], ['ping', '{}', '完成', '', ''], ['tick', '{}', '完成', '', '']] };
+  const c = f.sheets.commands; c.getDataRange = () => ({ getValues: () => c.rows.map((r) => r.slice()) }); c.getRange = (r, k, n, m) => ({ setValues: (v) => v[0].forEach((y, i) => { c.rows[r - 1][k - 1 + i] = y; }) });
+  /* 跟 Code.gs 的 runCommands 一樣的做法 */
+  f.shell = () => { let n = 0; const rows = c.getDataRange().getValues(); for (let i = 1; i < rows.length; i++) if (rows[i][0] && !rows[i][2]) { const r = f.call(rows[i][0], {}); c.rows[i][2] = '完成'; c.rows[i][3] = r; n++; } return n; };
+  f.call('sync.push', { docs: [doc(over)] }); f.st = st; return f;
+}
+test('兩列 tick 輪流，每 10 分鐘剛好執行一次、列數不變', () => { const f = mk(); for (let i = 0; i < 7; i++) A.equal(f.shell(), 1); A.equal(f.sheets.commands.rows.length, 4); });
+test('一天只收集一輪；隔天換城市；工作表不留 Google 的店名和評分', () => {
+  const f = mk(); for (let i = 0; i < 5; i++) f.shell();
+  A.deepEqual(f.st.q, ['日本 松山 名物 鄉土料理', '日本 松山 商店街', '日本 松山 必去景點']);
+  f.st.day = '2026-12-26'; for (let i = 0; i < 5; i++) f.shell(); A.equal(f.st.q.length, 6); A.match(f.st.q[3], /高松/);
+  const g = f.sheets.gather.rows.filter((r) => r[1] !== 'hotel').slice(1); A.ok(g.length); A.ok(g.every((r) => r[9] === '' && !/店/.test(r.join('|').replace(/商店街/g, '')))); A.ok(!g.some((r) => r[2] === 'bad' || r[2] === 'closed'));
+  const s = f.call('gather.status', {}).targets[ID]; A.equal(s.n.eat, 3); A.equal(s.fresh, 3);
+});
+test('凌晨 4 點前不跑；出發日到了、關掉就停', () => {
+  const f = mk(); f.st.hour = '3'; f.shell(); A.equal(f.st.q.length, 0);
+  for (const x of [{ start: '2026-12-25' }, { on: false }]) { const g = mk(x); for (let i = 0; i < 3; i++) g.shell(); A.equal(g.st.q.length, 0); A.throws(() => g.call('gather.run', { id: ID }), /停止收集/); }
+});
+test('飯店記每次的價格，離出發還久就每 3 天查一次', () => {
+  const f = mk(); f.shell(); f.shell(); let h = f.call('gather.view', { id: ID, kind: 'hotel' }); A.equal(h.items.length, 1); A.deepEqual(h.items[0].hist, [['2026-12-25', 3000]]);
+  f.st.price = 2500; f.st.day = '2026-12-26'; f.shell(); f.shell(); A.equal(f.call('gather.view', { id: ID, kind: 'hotel' }).items[0].hist.length, 1);
+  f.st.day = '2026-12-28'; f.shell(); f.shell(); h = f.call('gather.view', { id: ID, kind: 'hotel' }); A.equal(h.items[0].price, 2500); A.equal(h.items[0].hist.length, 2);
+});
+test('看的時候即時查店名；不要的不再出現；手動一天最多 3 次；只能看的人不能改', () => {
+  const f = mk(); f.call('gather.run', { id: ID }); let v = f.call('gather.view', { id: ID, kind: 'eat' }); A.equal(v.items[0].name, '店 P1'); A.equal(v.total, 2);
+  f.call('gather.hide', { id: ID, key: 'P1' }); v = f.call('gather.view', { id: ID, kind: 'eat' }); A.equal(v.total, 1);
+  f.call('gather.run', { id: ID }); f.call('gather.run', { id: ID }); A.throws(() => f.call('gather.run', { id: ID }), /3 次/);
+  f.sheets.tokens.rows.push(['VW', 'per_x', 'viewer', '', '']); A.throws(() => f.call('gather.hide', { id: ID, key: 'P1' }, 'VW'), /權限/);
+});
