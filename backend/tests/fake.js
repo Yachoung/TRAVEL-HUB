@@ -11,7 +11,7 @@ module.exports = function (opt) {
   if (opt.hubFolder) props.HUB_FOLDER = opt.hubFolder;
   let files = 0, shared = 0; const store = {};
   const g = {
-    SpreadsheetApp: { getActive: () => ({ getSheetByName: (n) => sheets[n], insertSheet: (n) => (sheets[n] = mk([])) }) },
+    SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] }), getActive: () => ({ getSheetByName: (n) => sheets[n], insertSheet: (n) => (sheets[n] = mk([])) }) },
     DriveApp: opt.drive || { Access: {}, Permission: {}, getFolderById: () => ({ getFilesByName: (n) => { let c = (opt.files || {})[n]; return { hasNext: () => c !== undefined, next: () => ({ getBlob: () => ({ getDataAsString: () => c }) }) }; }, createFile: (b) => { const n = 'F' + ++files; store[n] = b; return { setSharing() { shared++; }, getId: () => n }; } }), getFileById: (x) => ({ getBlob: () => ({ getContentType: () => store[x].t, getBytes: () => store[x].b }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },

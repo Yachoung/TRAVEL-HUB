@@ -522,6 +522,7 @@ var HUB_EXPORT = (function () {
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
     'serp': { per: 'day', max: 20 },            // SerpApi 確認價格（和機票雷達共用每月 250 次）
     'ai': { per: 'day', max: 30 },
+    'ai.bulk': { per: 'day', max: 150 },        // 景點介紹日翻中（快速模型，一次 8 個，只送維基百科原文）
     'dwell': { per: 'day', max: 8 },            // 停留時間（用 SerpApi，從 serp 每天 20 次裡最多撥 8 次）
     'g.basic': { per: 'month', max: 8000 }      // 地點基本資料（日文地址）（Essentials 每月免費 10,000）               // Gemini 免費版影片分析（免費版每天可看 8 小時影片）
   };
@@ -732,6 +733,48 @@ var HUB_EXPORT = (function () {
     return { do: list, one: list.length ? trad_(p.one).slice(0, 30) : '', src: list.length ? x.src || [] : [], at: Date.now(), v: 2 };
   }
 
+  /* ---------- 景點庫：不是景點的不要出現（車站、基地、公司、行政區、事故…）。只擋顯示，試算表不刪 ---------- */
+  var SPOT_YES = /寺|神社|神宮|宗座|教堂|廟|庙|清真|修道院|大教堂|祠|靈場|式內社|城堡|御城|平山城|山城|堡$|堡、|宮殿|宮$|皇宮|遺跡|遗址|遺址|古墳|貝塚|古民家|異人館|武家|歷史建築|历史|歷史街|街區|老街|歷史保護|世界遺產|文化財|紀念碑|紀念建築|紀念館|巨像|雕像|博物館|博物馆|美術館|畫廊|科學館|科学|展覽館|水族館|動物園|動物园|植物園|药材园|樂園|乐园|主題公園|公園|公园|庭園|庭园|花園|廣場|步道|瀑布|湖|溫泉|海灘|海滩|沙灘|海岬|岬|海灣|島|山、|山$|火山|峽谷|峡谷|溪谷|洞穴|鐘乳|森林|濕地|沙丘|運河|灯塔|燈塔|觀景|觀光|观光|展望|市場|市集|夜市|商場|mall|Mall|購物|商店街|百貨|時裝大樓|纜車|摩天輪|滑雪|梯田|酒廠|酒造|釀酒|啤酒|陶|劇場|剧场|歌劇|懸索橋|悬索桥|吊橋|石橋|拱橋|門$|城門|鐘樓|塔$|塔、|街$|溶洞|自然保護|國家公園|水壩|大壩|天然紀念物|渓谷|高原|草原/;
+  var SPOT_NO = /超級電腦|語言|方言|殖民地|聯邦制|一院制|兩院制|內閣|外交部|國防部|司法部|司法機關|財政部|內政部|勞動部|勞工部|教育部|环境部|環境部|資訊部|通訊部|公共安全部|外局|委員|行政機關|执行部门|新加坡部門|稅關|影展|电影节|即賣會|貿易展|贸易展|半島|半岛|地理區劃|geography|mukim|的郡|^郡|繪卷|畫作|鐵劍|加农炮|火砲|王冠|珠寶|典禮|慶典|例大祭|遊行|抗議|危機|歷史、|品牌|連鎖|報紙|工會|商會|宗教團體|奉獻生活|時區|傳統|建築風格|後宮|田徑場|曲棍球|橄榄球|高爾夫球場$|高爾夫球場、高爾夫球場$|游泳館|街頭賽道|室內運動場地|體育中心|造币厂|試驗塔|总部|總部|燃料|車輛所|车辆段|機廠|醫療|舰|潛艦|^船、|公墓|cemetery|proposed|residential|屋苑|建築施工|會議室|未分类公共机构|組織、组织|电视节目|州、州|社、社|樑式橋|電車站|车站|車站|鐵路站|地鐵站|捷運站|停車場|公車總站|巴士總站|轉運站|休息區|休息区|機場|机场|空軍|海軍|基地|駐屯|軍營|暴力团|暴力團|黑道|犯罪|火災|火灾|事故|事件|災難|地震|戰役|戰鬥|戰爭|屠殺|空難|沉船|馬拉松|馬拉松|競賽|錦標賽|賽事|體育賽|節日|祭典|音樂節|藝術節|活動|展覽會|博覽會|公司|企業|開發商|銀行|出版社|報社|電視台|電台|廣播|唱片|樂團|樂隊|球隊|俱樂部|足球會|政黨|組織|協會|基金會|理事會|政府|市役所|議會|法院|警察|大使館|領事館|監獄|拘留|看守|學校|小學|中學|高中|高等學校|大學、|大學$|大学$|學院|研究機構|研究机构|研究所|幼稚園|醫院|医院|診所|療養院|圖書館|图书馆|library|教區|教区|行政洞|行政區|町名|^町|、町|大字|丁目|市$|市、|^村|、村|鎮|镇|县|縣$|縣、|^區|區、|區$|地區$|的地區|郊區|近郊|聚落|人口普查|選區|驅逐艦|驱逐舰|潛艇|軍艦|巡洋艦|飯店|旅館|酒店|住宅|公寓|辦公|高速公路|公路橋|公路桥|鐵路橋|铁路|鐵路線|隧道|道路|大道、|國道|高架|交流道|發電|變電|污水|水廠|工廠|港口|貨櫃|平原|山脈|山脉|山口|海峽|海峡|群島$|河流|河川|火葬|墳場|墓園|人物$|家族|電影|遊戲|小說|漫畫|列車|車輛|建設、|建設$|體育館|体育馆|競技場|棒球場|足球場|賽馬場|馬場|摩天大樓|高層建築|高层|廢寺/;
+  /* 類型看不出來時才用名稱擋 */
+  var SPOT_NAME = /停留場|停車場|(?:^|[^A-Za-z])(?:基地|駐屯地|飛行場)$|火災|火灾|事故|事件$|地震$|空襲|戰役|之戰|の戦い|マラソン|馬拉松|選手權|大學$|大学$|高校$|高等学校|研究所$|市役所|縣廳|県庁|區役所|警察署|刑務所|拘置所|病院$|醫院$|株式会社|有限公司|銀行$|放送|テレビ|(?:系統|線)$|ターミナル$/;
+  /* 名氣大到類型再怪也留下 */
+  var SPOT_KEEP = /Harukas|六本木|赤坂$|空中庭園|梅田藍天|梅田スカイ|^明洞|道頓堀|中之島|日本橋|五箇山|任天堂世界|仁寺洞|三清洞|北村|南大門市場|東大門|廣藏|甘川文化村|渡月橋|北野町|下北澤|惠比壽|汐留|西大門刑務所|瀨戶大橋|吉隆坡塔|默迪卡118|樂天世界塔|63大廈|釜山塔|聖淘沙|萊佛士酒店|明石海峽大橋|狸小路$|弘大|梨泰院|江南區|益善洞|聖水洞|新世界|難波$|築地|銀座|原宿|淺草|秋葉原|晴空塔|東京鐵塔|台場|濱海灣|雙子|石油|武道館|國技館|甲子園|築地|展望|太陽之塔|時計台|鐘樓|紅磚|赤レンガ/;
+  /** 回空字串＝是景點；不然回原因 */
+  function notSpot_(name, ja, raw, desc, cat, pop) {
+    var n = String(name || '') + '|' + String(ja || ''), t = String(raw || ''), d = String(desc || '');
+    if (SPOT_KEEP.test(n)) return '';
+    if (/停留場|停車場|火災|火灾|事故|(?:半島|半岛|諸島|群島|消防局|2洞|三成洞)(?:\||$)/.test(n)) return '名稱';
+    if (/電車站|軍用機場|暴力团|火災|監獄|馬拉松/.test(t)) return '類型';
+    if (/^(?:東海地方|九州地方|日本民家|Minka|京|富岳|妈妈|御城|石川縣西部緑地公園陸上競技場|越南国会|法屬印度支那|新加坡|大勝利冠|五種の神器)$/.test(String(name || ''))) return '名稱';
+    if (/で発生した|に起きた|に起こった|発生的|發生的/.test(d) && !SPOT_YES.test(t)) return '事件';
+    if (SPOT_YES.test(t)) return '';
+    if (SPOT_NO.test(t)) return '類型';
+    if (SPOT_NAME.test(String(name || '')) || SPOT_NAME.test(String(ja || ''))) return '名稱';
+    return '';
+  }
+
+  /* ---------- 景點介紹和建議季節：維基百科開頭那段（中文優先，只有日文的再翻成中文），附來源 ---------- */
+  var SEASON = [['櫻花', /桜の名所|桜名所|さくら名所|お花見|花見の名所|桜まつり|さくらまつり|櫻花名所|賞櫻|樱花/], ['紅葉', /紅葉の名所|紅葉名所|もみじの名所|紅葉狩り|もみじまつり|紅葉まつり|紅葉が美し|賞楓|賞紅葉|紅葉名勝/],
+    ['梅花', /梅の名所|梅まつり|梅園|梅林/], ['繡球花', /(?:あじさい|アジサイ|紫陽花)(?:の名所|寺|まつり|園)/], ['薰衣草', /ラベンダー|薰衣草/], ['紫藤', /藤の名所|藤まつり/], ['螢火蟲', /ホタルの名所|蛍の名所|ホタル観賞/], ['玩水', /海水浴場|海水浴/], ['滑雪', /スキー場|滑雪場/], ['樹冰', /樹氷/]];
+  /** 一般的時間，每年會差一兩週。只有日本、韓國，其他地方不寫 */
+  function seasonMonth_(k, area) {
+    var north = /札幌|小樽|北海道|函館|旭川/.test(area), tohoku = /仙台|松島|青森|岩手|秋田|山形|福島/.test(area), okinawa = /沖繩|石垣/.test(area), hill = /白川|高山|阿蘇/.test(area), kr = /首爾|釜山/.test(area);
+    if (k === '櫻花') return okinawa ? '1 月中旬～2 月上旬' : north ? '4 月下旬～5 月上旬' : tohoku || hill ? '4 月上旬～中旬' : kr ? '4 月上旬' : '3 月下旬～4 月上旬';
+    if (k === '紅葉') return okinawa ? '' : north ? '10 月中旬～下旬' : tohoku || hill || kr ? '10 月下旬～11 月上旬' : '11 月中旬～12 月上旬';
+    return { 梅花: '2 月～3 月上旬', 繡球花: '6 月', 薰衣草: north ? '7 月' : '6 月～7 月', 紫藤: '4 月下旬～5 月上旬', 螢火蟲: '5 月下旬～6 月', 玩水: okinawa ? '4 月～10 月' : '7 月～8 月', 滑雪: '12 月～3 月', 樹冰: '1 月～2 月' }[k] || '';
+  }
+  function seasons_(text, area) {
+    if (/新加坡|曼谷|吉隆坡|河內|馬尼拉/.test(area)) return [];
+    return SEASON.filter(function (x) { return x[1].test(text); }).map(function (x) { return [x[0], seasonMonth_(x[0], area)]; }).filter(function (x) { return x[1]; }).slice(0, 3).map(function (x) { return x[0] + ' ' + x[1]; });
+  }
+  /** 取前兩三句，約 90 字，不切在句子中間 */
+  function lead_(x) {
+    var t = String(x || '').replace(/[（(][^（）()]*[）)]/g, '').replace(/\s+/g, ' ').trim(), out = '';
+    t.split(/(?<=。)/).some(function (q) { if (out && (out + q).length > 95) return true; out += q; return out.length > 60; });
+    return out.length > 130 ? out.slice(0, 128) + '…' : out;
+  }
+
   /* ---------- 地點正確性（規則書 R-A1、R-A2） ---------- */
   var REGION_TYPES = ['locality', 'sublocality', 'neighborhood', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'country', 'postal_code', 'route', 'political', 'colloquial_area', 'intersection'];
   var VARIANT = { '與': 'と', '和': 'と', '寶': '宝', '國': '国', '圓': '円', '澤': '沢', '滿': '満', '灣': '湾', '壽': '寿', '鹽': '塩', '廣': '広', '關': '関', '驛': '駅', '櫻': '桜', '藏': '蔵', '龍': '竜', '瀧': '滝', '館': '舘', '緣': '縁', '佛': '仏', '傳': '伝', '樂': '楽', '點': '店', '當': '当', '學': '学', '會': '会', '縣': '県', '區': '区', '條': '条', '齋': '斎', '濱': '浜', '邊': '辺', '嶽': '岳', '德': '徳', '黑': '黒', '靜': '静', '鐵': '鉄', '燒': '焼', '壹': '一', '榮': '栄', '豐': '豊', '巖': '巌', '號': '号', '芳': '芳' };
@@ -908,7 +951,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 51 }; },
+    'ping': function () { return { pong: true, version: 52 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -963,7 +1006,7 @@ var HUB_EXPORT = (function () {
     'places.areas': function (a, who) {
       need_(who, 'viewer');
       var sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點'), n = sh.getLastRow();
-      var rows = n > 1 ? sh.getRange(2, 4, n - 1, 15).getValues() : []; // D(類別)…R(狀態)
+      var rows = n > 1 ? sh.getRange(2, 1, n - 1, 18).getValues().filter(function (r) { return r[17] === '想去' || !notSpot_(r[1], r[2], r[4], r[10]); }).map(function (r) { return r.slice(3); }) : []; // D(類別)…R(狀態)
       var areas = {};
       rows.forEach(function (r) {
         var area = r[3]; if (!area) return;
@@ -976,13 +1019,14 @@ var HUB_EXPORT = (function () {
     'places.list': function (a, who) {
       need_(who, 'viewer');
       var sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點'), n = sh.getLastRow();
-      var rows = n > 1 ? sh.getRange(2, 1, n - 1, 21).getValues() : [];
+      var rows = n > 1 ? sh.getRange(2, 1, n - 1, 24).getValues() : [];
       var out = [];
       rows.forEach(function (r) {
         if (a.area && r[6] !== a.area) return;
         if (a.status && r[17] !== a.status) return;
+        if (r[17] !== '想去' && notSpot_(r[1], r[2], r[4], r[10])) return;
         out.push({ id: r[0], name: r[1], ja: r[2], cat: r[3], adm: r[5], area: r[6], lat: r[7], lng: r[8], pop: r[9],
-          desc: r[10], img: r[11], web: r[12], wiki: r[13], gid: r[14], rating: r[15], tags: r[16], status: r[17] || '未看', note: r[18] });
+          desc: r[10], img: r[11], web: r[12], wiki: r[13], gid: r[14], rating: r[15], tags: r[16], status: r[17] || '未看', note: r[18], intro: r[21] || '', season: r[22] || '' });
       });
       out.sort(function (x, y) { return (Number(y.pop) || 0) - (Number(x.pop) || 0); });
       return { places: out };
@@ -1211,6 +1255,56 @@ var HUB_EXPORT = (function () {
       });
       try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
       return out;
+    },
+
+    /** 一個城市的熱門景點：Google 文字搜尋「必去景點」，帶即時評分。只快取 6 小時，評分不存進資料庫（Google 規定） */
+    'places.hot': function (a, who) {
+      need_(who, 'viewer');
+      var area = String(a.area || '').replace(/[・]/g, ' ').slice(0, 30).trim(); if (!area) throw new Error('沒有地區');
+      var cache = CacheService.getScriptCache(), ck = 'hot1_' + area, hit = cache.get(ck); if (hit) return JSON.parse(hit);
+      use_('g.local');
+      var body = { textQuery: area + ' 必去景點', languageCode: 'zh-TW', maxResultCount: 20 };
+      if (isFinite(Number(a.lat)) && a.lat) body.locationBias = { circle: { center: { latitude: Number(a.lat), longitude: Number(a.lng) }, radius: 40000 } };
+      var j = gplaces_('places:searchText', body, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.primaryTypeDisplayName,places.location,places.businessStatus');
+      var out = { places: (j.places || []).map(function (x) { var p = slimPlace_(x); return { gid: p.gid, name: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', lat: p.lat, lng: p.lng, status: p.status }; })
+        .filter(function (p) { return p.lat != null && !/^CLOSED/.test(p.status) && p.count >= 100 && !/restaurant|cafe|lodging|hotel|travel_agency|tour/.test(p.pt); }) };
+      try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+      return out;
+    },
+    /** 擁有者：補景點介紹和季節，寫進景點庫 V（介紹）、W（季節）、X（日期）欄。一次最多跑 4 分鐘，再叫一次就接著補 */
+    'places.enrich': function (a, who) {
+      need_(who, 'owner');
+      var t0 = Date.now(), sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點'), n = sh.getLastRow(), rows = sh.getRange(2, 1, n - 1, 24).getValues(), left = [], done = 0, ai = 0, bad = 0;
+      if (!sh.getRange(1, 22, 1, 1).getValues()[0][0]) sh.getRange(1, 22, 1, 3).setValues([['介紹', '建議季節', '介紹日期']]);
+      rows.forEach(function (r, i) { if (!r[23] && !notSpot_(r[1], r[2], r[4], r[10])) left.push({ i: i, r: r }); });
+      left.sort(function (x, y) { return (Number(y.r[9]) || 0) - (Number(x.r[9]) || 0); });
+      var UA = { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)', 'Accept-Language': 'zh-TW' }, total = left.length, size = 8;
+      while (left.length && Date.now() - t0 < (a.ms || 230000)) {
+        var part = left.splice(0, size), q = [];
+        part.forEach(function (x) {
+          var m = String(x.r[13] || '').match(/^https?:\/\/(zh|ja)\.wikipedia\.org\/wiki\/(.+)$/), jp = !/新加坡|曼谷|吉隆坡|河內|馬尼拉|首爾|釜山/.test(x.r[6]);
+          if (m && m[1] === 'zh') q.push({ x: x, k: 'zh', url: 'https://zh.wikipedia.org/api/rest_v1/page/summary/' + m[2] });
+          var jt = m && m[1] === 'ja' ? m[2] : jp && x.r[2] ? encodeURIComponent(x.r[2]) : ''; if (jt) q.push({ x: x, k: 'ja', url: 'https://ja.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts&explaintext=1&redirects=1&titles=' + jt });
+        });
+        var res = q.length ? UrlFetchApp.fetchAll(q.map(function (y) { return { url: y.url, muteHttpExceptions: true, headers: UA }; })) : [], busy = false;
+        res.forEach(function (r, k) {
+          var c = r.getResponseCode(), y = q[k]; if (c === 429 || c >= 500) { busy = true; y.x.busy = true; return; } if (c !== 200) return;
+          try { var j = JSON.parse(r.getContentText()); if (y.k === 'zh') y.x.zh = j.type === 'disambiguation' ? '' : j.extract || ''; else y.x.ja = ((((j.query || {}).pages || [])[0]) || {}).extract || ''; } catch (e) {}
+        });
+        var ask = part.filter(function (x) { return !x.busy && !(x.zh && x.zh.length > 25) && x.ja && x.ja.length > 25; }), tr = {};
+        if (ask.length) try {
+          use_('ai.bulk'); ai++;
+          var g = gemini_([{ text: '把每段日文景點介紹濃縮成一到兩句繁體中文（台灣用語，40～80 字），說明這是什麼地方、特色是什麼。只用原文有的內容，不要補充。地名、人名用漢字。只回 JSON：{"a":[{"i":0,"t":"…"}]}\n\n' + ask.map(function (x, k) { return '### ' + k + '：' + x.r[2] + '\n' + x.ja.slice(0, 500); }).join('\n\n') }], { fast: true }).data;
+          (g.a || []).forEach(function (o) { tr[Number(o.i)] = trad_(String(o.t || '')).slice(0, 130); });
+        } catch (e) { ask.forEach(function (x) { x.busy = true; }); if (/上限/.test(e.message)) { left = []; } }
+        ask.forEach(function (x, k) { x.tr = tr[k] || ''; });
+        part.forEach(function (x) {
+          if (x.busy) { bad++; return; }
+          sh.getRange(x.i + 2, 22, 1, 3).setValues([[x.zh && x.zh.length > 25 ? trad_(lead_(x.zh)) : x.tr || '', seasons_((x.ja || '') + (x.zh || ''), String(x.r[6])).join('；'), Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd')]]); done++;
+        });
+        Utilities.sleep(busy ? 15000 : 900); if (busy) size = 4;
+      }
+      return { total: total, done: done, left: total - done, ai: ai, busy: bad, sec: Math.round((Date.now() - t0) / 1000) };
     },
 
     /** 附近的商店街、名產店、當地品牌：附近搜尋沒有這種分類，改用文字找（words 最多 2 個）。只回當下查到的，評分不長期存 */
