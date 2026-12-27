@@ -11,7 +11,11 @@ mkdir -p logs state
 # 更新後會重新執行這個檔案：收工時間照新版重算，不沿用舊版算好的（12/26 就因此還是 18:00 收工）。自己指定 SORTER_STOP 的照指定
 [ -n "$SORTER_STOP" ] && [ -z "$SORTER_UPDATED" ] && export SORTER_KEEP_STOP=1
 H=$(date +%-H); [ -n "$SORTER_KEEP_STOP" ] || { [ "$H" -ge 6 ] && [ "$(date +%H%M)" -lt 2330 ] && export SORTER_STOP=$(date -d 23:30 +%s); }
-docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_STOP "$@"; else command docker "$@"; fi; }
+# 還有超過 200 張沒修圖：白天晚上都跑，早上 05:30 收工，07:30 再接著（使用者 2026-12-27）。修完就照上面，只在白天跑
+if [ -z "$SORTER_KEEP_STOP" ] && [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]] && [ "$(cat state/retouch_left 2>/dev/null || echo 9999)" -gt 200 ]; then
+  export SORTER_LONG=1; [ "$H" -ge 5 ] && export SORTER_STOP=$(date -d 'tomorrow 05:30' +%s) || export SORTER_STOP=$(date -d 05:30 +%s)
+fi
+docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_LONG -e SORTER_STOP "$@"; else command docker "$@"; fi; }
 # 上一次還沒跑完就不要再開一次（不更新、不動檔案）
 if [[ " $* " == *" --execute "* ]] && [ -n "$(docker ps -q -f name=photo-sorter- -f name=phone-import)" ]; then
   echo "上一次的照片整理還在跑，這次先不執行。" | tee logs/skip.txt; exit 0
@@ -139,6 +143,12 @@ people() { # 最多幾分鐘 [--no-display]
     -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo:ro \
     photo-sorter:1 nice -n 10 python /app/people.py --config /app/config.json --minutes "$@"
 }
+# 要修很久時：先整理、去掉重複和太像的、更新相簿（不修圖），再補小圖、修圖。不用等全部修完才看得到，要拿掉的也不會白修（使用者 2026-12-27）
+if [ -n "$EXEC" ] && [ -n "$SORTER_LONG" ] && [ ${#MOUNT[@]} -gt 0 ]; then
+  docker run --rm --name photo-sorter-run --memory 1536m -e TZ=Asia/Taipei -v "$PWD":/app "${MOUNT[@]}" -v "$VOL/photo":/photo \
+    photo-sorter:1 python /app/photo_sorter.py --config /app/config.json --no-enhance "$@" > logs/先去重複.txt 2>&1
+  tail -n 1 logs/先去重複.txt
+fi
 # 還沒有小圖的先補（一張不到一秒），不用等修圖做完：沒有小圖，手機滑到哪都要抓好幾 MB 的大圖，看起來像空白（使用者 2026-12-27 東北）
 if [ -n "$EXEC" ] && [ -f state/nas_images ] && [ -s display_work/index.json ] && [[ " $* " != *" --clock "* ]]; then { date '+%F %T'; bash ./photo_server.sh small --first; } > logs/小圖先補.txt 2>&1; tail -n 1 logs/小圖先補.txt; fi
 # 前一天已經在相簿、還沒認臉的先認，不用等今天的修圖（使用者 2026-12-27）；沒有就幾秒鐘結束

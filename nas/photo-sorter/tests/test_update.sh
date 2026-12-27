@@ -19,7 +19,7 @@ sed "s#^export PATH=.*#export PATH=$T/bin:\$PATH#" -i "$T"/{web,nas}/{run,update
 export SORTER_BASE="file://$T/web"; cd "$T/nas"
 ver() { sed -i "s/^VERSION = .*/VERSION = \"$2\"/" "$1/photo_sorter.py"; }
 last() { tail -n1 ran.txt; }
-ver . 1.0; ver ../web 2.0; echo '{"mine":1}' > config.json
+mkdir -p state; echo 0 > state/retouch_left; ver . 1.0; ver ../web 2.0; echo '{"mine":1}' > config.json
 bash run.sh > /dev/null;            [[ $(last) == *'"1.0"'* ]]                       # 試跑不更新
 bash run.sh --execute > /dev/null;  [[ $(last) == *'"2.0"'*--execute ]]              # 先更新再執行
 [ "$(wc -l < ran.txt)" = 2 ]; grep -q mine config.json; [ ! -e .new ]

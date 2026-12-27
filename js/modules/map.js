@@ -8,8 +8,17 @@
   const S = { year: '', who: '', view: 0 };
   async function load() {
     const [trips, stops, places, visits, members] = await Promise.all(['trip', 'stop', 'place', 'visit', 'member'].map((k) => TH.docs.list(k)));
-    return { trips, stops, places, visits, members, today: TH.dd.today() };
+    return { trips, stops, places, visits, members, albums: ((await TH.meta.get('foot:spots')) || {}).a || [], today: TH.dd.today() };
   }
+  /** 相簿的照片位置（約 1 公里一格，只有張數）：存在手機，每天在背景更新一次；有變就回 true */
+  let busy = null;
+  M.spots = () => (busy = busy || (async () => {
+    try {
+      const old = await TH.meta.get('foot:spots'); if (old && TH.now() - old.at < 6 * 36e5) return false;
+      let a = [], from = 0; for (let i = 0; i < 12; i++) { const r = await TH.api('album.spots', { nas: 1, from }); a = a.concat(r.albums); if (r.next == null) break; from = r.next; }
+      await TH.meta.set('foot:spots', { at: TH.now(), a }); return JSON.stringify(a) !== JSON.stringify((old || {}).a || []);
+    } catch (e) { return false; } finally { busy = null; }
+  })());
   function svg(k, r, o) {
     const m = F.G[k]; let vb = [0, 0, m.w, m.h];
     if (k === 'W' && o.view) { const v = VIEW[o.view], a = F.xy(m, v[4], v[1]), b = F.xy(m, v[2], v[3]); vb = [a[0], a[1], b[0] - a[0], b[1] - a[1]]; }
@@ -17,7 +26,7 @@
     return '<svg class="fmap" viewBox="' + vb.map((x) => x.toFixed(1)).join(' ') + '" role="img" aria-label="' + esc(o.label) + '" style="--sw:' + (sw * (k === 'W' ? .5 : .7)).toFixed(2) + '">' + box +
       m.r.map((x) => '<path' + (o.tap ? ' data-r="' + x[0] + '"' : '') + ' class="' + ((r[x[0]] || {}).st || '') + '" d="' + x[2].map((p) => 'M' + p.join(' ') + 'Z').join('') + '"/>').join('') + '</svg>';
   }
-  const n = (r, st) => Object.values(r).filter((x) => x.st === st).length;
+  const n = (r, st) => F.prefs(r, st);   // 北海道分區，但只算 1 個都道府縣
   /** 首頁的小卡片：還沒有任何紀錄就不顯示 */
   M.card = async function () {
     const r = F.collect(await load()), c = n(r.W, 'been'); if (!c) return '';
@@ -27,12 +36,13 @@
   const past = (t, today) => t.data.stage === 'review' || (t.data.start && t.data.start <= today);
   const md = (x) => x.slice(5).split('-').map(Number).join('/');
   async function render(view, args) {
+    if (!args.fresh) M.spots().then((ch) => { if (ch && location.hash.startsWith('#/map') && document.getElementById('sheet').hidden) render(view, Object.assign([...args], { fresh: 1 })); });
     const k = args[0] === 'J' || args[0] === 'T' ? args[0] : 'W', D = await load(), all = F.collect(D), r = F.collect(D, S)[k], role = await TH.settings.all(), edit = role.role !== 'viewer' && !role.scopeTrip;
     TH.setTitle('我去過哪裡', '#/trips');
-    const years = [...new Set(D.trips.map((t) => (t.data.start || '').slice(0, 4)).concat(D.visits.map((v) => v.data.year)).filter(Boolean))].sort().reverse(), who = [...new Set(D.members.filter((m) => D.trips.some((t) => t.id === m.trip)).map((m) => m.data.name))];
+    const years = [...new Set(D.trips.map((t) => (t.data.start || '').slice(0, 4)).concat(D.visits.map((v) => v.data.year)).concat(D.albums.map((x) => String(x.start || '').slice(0, 4))).filter(Boolean))].sort().reverse(), who = [...new Set(D.members.filter((m) => D.trips.some((t) => t.id === m.trip)).map((m) => m.data.name))];
     const been = n(r, 'been'), unit = { W: '個國家', J: '個都道府縣', T: '個縣市' }[k], total = { J: '47 個都道府縣，', T: '22 個縣市，' }[k] || '';
     const order = { been: 0, plan: 1, want: 2 }, rows = Object.keys(r).map((id) => Object.assign({ id }, r[id])).sort((a, b) => order[a.st] - order[b.st] || (b.years.sort().slice(-1)[0] || '').localeCompare(a.years.sort().slice(-1)[0] || '') || b.trips.length - a.trips.length);
-    const note = (x) => x.st === 'want' ? '收藏了 ' + x.names.length + ' 個地方' : (x.trips.length ? D.trips.filter((t) => x.trips.includes(t.id) && (x.st !== 'been' || past(t, D.today))).map((t) => t.data.name).join('、') : '自己補上的紀錄');
+    const note = (x) => x.st === 'want' ? '收藏了 ' + x.names.length + ' 個地方' : (x.trips.length ? D.trips.filter((t) => x.trips.includes(t.id) && (x.st !== 'been' || past(t, D.today))).map((t) => t.data.name).concat(D.albums.filter((a) => x.albums.includes(a.folder) && !D.trips.some((t) => x.trips.includes(t.id) && a.start <= t.data.end && a.end >= t.data.start)).map((a) => a.name)).join('、') : x.albums.length ? D.albums.filter((a) => x.albums.includes(a.folder)).map((a) => a.name).join('、') : '自己補上的紀錄');
     const group = (st) => { const l = rows.filter((x) => x.st === st); return l.length ? '<section><h2 class="sec">' + ST[st] + '</h2><div class="vcard rows">' + l.map((x) => '<button class="tk" data-r="' + x.id + '"><i class="dot ' + st + '"></i><span class="grow"><b>' + esc(F.name(k, x.id)) + '</b><small>' + esc(note(x)) + '</small></span><small class="yr">' + (st === 'been' ? esc(x.years.sort().join('、')) : '') + '</small>' + icon('chevron-right', 18) + '</button>').join('') + '</div></section>' : ''; };
     view.innerHTML = '<div class="v2 fpr"><div class="vseg" style="grid-template-columns:repeat(3,1fr)">' + TABS.map((t) => '<button aria-pressed="' + (t[0] === k) + '" data-tab="' + t[0] + '"><b>' + t[1] + '</b></button>').join('') + '</div>' +
       '<p class="fsum">' + total + '去過 <b>' + been + '</b> ' + (total ? '個' : unit) + '</p>' +
@@ -40,7 +50,7 @@
       (k === 'W' ? '<div class="vchips" id="fv">' + VIEW.map((v, i) => '<button data-v="' + i + '" aria-pressed="' + (i === S.view) + '">' + v[0] + '</button>').join('') + '</div>' : '') +
       '<div class="fsel"><label><span>年份</span><select id="fy"><option value="">全部</option>' + years.map((y) => '<option' + (y === S.year ? ' selected' : '') + '>' + esc(y) + '</option>').join('') + '</select></label>' + (who.length > 1 ? '<label><span>誰去的</span><select id="fw"><option value="">全部</option>' + who.map((w) => '<option' + (w === S.who ? ' selected' : '') + '>' + esc(w) + '</option>').join('') + '</select></label>' : '') + '</div>' +
       (['been', 'plan', 'want'].map(group).join('') || '<div class="vcard pad mid"><p>' + (S.year || S.who ? '這個條件沒有紀錄' : { W: '還沒有紀錄，旅程結束後會自動上色', J: '還沒去過日本', T: '台灣還沒有紀錄，可以先自己補上' }[k]) + '</p></div>') +
-      (edit ? '<button class="vbtn soft" id="fadd">' + icon('plus', 20) + '補上以前去過的地方</button>' : '') + '<p class="cap">飛機過境的國家不算。地圖輪廓：Natural Earth。</p></div>';
+      (edit ? '<button class="vbtn soft" id="fadd">' + icon('plus', 20) + '補上以前去過的地方</button>' : '') + '<p class="cap">飛機過境的國家不算。有照片的地方會自動算進來，只有一兩張的（搭車經過）和機場不算。地圖輪廓：Natural Earth；北海道分區：國土數值情報（國土交通省）加工。</p></div>';
     view.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => TH.go('#/map' + (b.dataset.tab === 'W' ? '' : '/' + b.dataset.tab))));
     view.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { S.view = +b.dataset.v; render(view, args); }));
     TH.$('#fy', view).onchange = (e) => { S.year = e.target.value; render(view, args); };
@@ -49,14 +59,16 @@
     const ad = TH.$('#fadd', view); if (ad) ad.onclick = () => add(k, '', () => render(view, args));
   }
   async function detail(k, id, x, D, edit, done) {
-    const nm = F.name(k, id), al = await albums(), ts = x ? D.trips.filter((t) => x.trips.includes(t.id)).sort((a, b) => (b.data.start || '').localeCompare(a.data.start || '')) : [], vs = x ? D.visits.filter((v) => x.visits.includes(v.id)) : [], sub = { JPN: ['J', '看日本各縣'], TWN: ['T', '看台灣各縣市'] }[id];
-    TH.sheet.open('<div class="v2 fpr"><div><h3 class="serif">' + esc(nm) + '</h3><p class="cap">' + (x ? ST[x.st] + (x.st === 'been' ? ' ' + (ts.filter((t) => past(t, D.today)).length + vs.length) + ' 次' : '') : '還沒去過') + '</p></div>' +
-      ts.map((t) => { const d = t.data, a = al.find((q) => q.hubTrip === t.id || (q.start && d.start && d.end && q.start <= d.end && q.end >= d.start)), c = a && (a.covers || [])[0]; return '<div class="vcard ftrip">' + (c ? '<img src="https://lh3.googleusercontent.com/d/' + encodeURIComponent(c) + '=w800" alt="" loading="lazy">' : '<img src="' + TH.look.cover(d, D.stops.filter((s) => s.trip === t.id)) + '" alt="">') + '<div class="pad"><b>' + esc(d.name) + '</b><small>' + (past(t, D.today) ? '' : '計畫中，') + (d.start ? esc(d.start.slice(0, 4) + ' 年 ' + md(d.start) + (d.end ? '–' + md(d.end) : '')) : '日期未定') + '</small><div class="tb"><button class="vbtn soft" data-go="#/trips/' + t.id + '">看行程</button>' + (a ? '<button class="vbtn soft" data-go="#/album/' + encodeURIComponent(a.folder) + '">看相簿</button>' : '') + '</div></div></div>'; }).join('') +
+    const nm = F.name(k, id), al = await albums(), ts = x ? D.trips.filter((t) => x.trips.includes(t.id)).sort((a, b) => (b.data.start || '').localeCompare(a.data.start || '')) : [], as = x ? D.albums.filter((a) => x.albums.includes(a.folder) && !ts.some((t) => a.hubTrip === t.id || (a.start <= t.data.end && a.end >= t.data.start))) : [], vs = x ? D.visits.filter((v) => x.visits.includes(v.id)) : [], sub = { JPN: ['J', '看日本各縣'], TWN: ['T', '看台灣各縣市'] }[id];
+    const pic = (c) => (TH.photoIsNas(c) ? '<img data-ref="' + esc(c) + '" data-rw="800" alt="">' : '<img src="https://lh3.googleusercontent.com/d/' + encodeURIComponent(c) + '=w800" alt="" loading="lazy">');
+    TH.sheet.open('<div class="v2 fpr"><div><h3 class="serif">' + esc(nm) + '</h3><p class="cap">' + (x ? ST[x.st] + (x.st === 'been' ? ' ' + (ts.filter((t) => past(t, D.today)).length + as.length + vs.length) + ' 次' + (x.photos ? '，照片 ' + x.photos.toLocaleString() + ' 張' : '') : '') : '還沒去過') + '</p></div>' +
+      ts.map((t) => { const d = t.data, a = al.find((q) => q.hubTrip === t.id || (q.start && d.start && d.end && q.start <= d.end && q.end >= d.start)), c = a && (a.covers || [])[0]; return '<div class="vcard ftrip">' + (c ? pic(c) : '<img src="' + TH.look.cover(d, D.stops.filter((s) => s.trip === t.id)) + '" alt="">') + '<div class="pad"><b>' + esc(d.name) + '</b><small>' + (past(t, D.today) ? '' : '計畫中，') + (d.start ? esc(d.start.slice(0, 4) + ' 年 ' + md(d.start) + (d.end ? '–' + md(d.end) : '')) : '日期未定') + '</small><div class="tb"><button class="vbtn soft" data-go="#/trips/' + t.id + '">看行程</button>' + (a ? '<button class="vbtn soft" data-go="#/album/' + encodeURIComponent(a.folder) + '">看相簿</button>' : '') + '</div></div></div>'; }).join('') +
+      as.map((q) => { const a = al.find((z) => z.folder === q.folder), c = a && (a.covers || [])[0]; return '<div class="vcard ftrip">' + (c ? pic(c) : '') + '<div class="pad"><b>' + esc(q.name) + '</b><small>' + (q.start ? esc(q.start.slice(0, 4) + ' 年 ' + md(q.start) + '–' + md(q.end)) : '') + '，只有相簿</small><div class="tb"><button class="vbtn soft" data-go="#/album/' + encodeURIComponent(q.folder) + '">看相簿</button></div></div></div>'; }).join('') +
       vs.map((v) => '<div class="vcard pad btw"><span><b>' + esc(v.data.year || '年份不記得') + '</b><small class="cap">' + esc(v.data.note || '自己補上的紀錄') + '</small></span>' + (edit ? '<button class="vbtn ghost bad" style="width:auto" data-del="' + v.id + '">刪除</button>' : '') + '</div>').join('') +
       (x && k !== 'W' && x.names.length ? '<div><h2>' + (x.st === 'been' ? '去過的地方' : '地點') + '</h2><p class="cap">' + esc(x.names.slice(0, 30).join('、')) + (x.names.length > 30 ? '…等 ' + x.names.length + ' 個' : '') + '</p></div>' : '') +
       (x && k === 'W' && x.st === 'want' ? '<p class="cap">收藏：' + esc(x.names.slice(0, 12).join('、')) + '</p>' : '') +
       (sub && k === 'W' ? '<button class="vbtn main" data-go="#/map/' + sub[0] + '">' + sub[1] + '</button>' : '') + (edit ? '<button class="vbtn soft" id="fa2">' + icon('plus', 20) + '補一筆去過的紀錄</button>' : '') + '</div>', (card) => {
-      card.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { TH.sheet.close(); TH.go(b.dataset.go); }));
+      TH.pic.lazy(card); card.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { TH.sheet.close(); TH.go(b.dataset.go); }));
       card.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => { if (!confirm('刪除這筆紀錄？')) return; await TH.docs.remove(b.dataset.del); TH.sheet.close(); done(); }));
       const a = TH.$('#fa2', card); if (a) a.onclick = () => add(k, id, done);
     });
