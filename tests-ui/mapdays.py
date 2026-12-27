@@ -22,7 +22,7 @@ with sync_playwright() as p:
     g.evaluate("A.length=0");g.wait_for_timeout(2500);home=lambda:(g.evaluate("h=>TH.go(h)",'#/trips/'+T),g.wait_for_selector('.trip h1'),g.wait_for_timeout(500),g.locator('#tmap').count())[-1]
     assert home()==0
     g.evaluate("async T=>{const f=n=>{const d=new Date(Date.now()+n*864e5);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};await TH.docs.patch(T,{start:f(5),end:f(7),noBook:['機票','住宿']})}",T)
-    assert home()==1;shot('trip');g.evaluate("h=>TH.go(h)",'#/before/'+T);g.wait_for_timeout(800);t=g.inner_text('.nx');assert '下載詳細地圖' in t and '還有 4 個' in t,t;shot('remind')
+    assert home()==1;shot('trip');g.evaluate("h=>TH.go(h)",'#/before/'+T);g.wait_for_timeout(800);g.evaluate("scrollTo(0,0)");g.wait_for_timeout(300);t=g.inner_text('.nx');assert '下載詳細地圖' in t and '還有 4 個' in t,t;shot('remind')
     g.click('.nx [data-do=map]');g.wait_for_selector('#of_ok');g.wait_for_timeout(400);g.click('#of_ok');g.wait_for_timeout(500);g.click('.sheet-x');g.wait_for_timeout(700);assert '下載詳細地圖' not in g.inner_text('.nx') and home()==0
     g.evaluate("h=>TH.go(h)",'#/before/'+T);g.wait_for_timeout(700)
     # 出發前又加一站：會提醒少一個
