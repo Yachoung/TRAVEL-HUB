@@ -23,7 +23,7 @@
     if (args[1]) st.day = Math.min(o.n, Math.max(1, +args[1] || 1)); else if (!st.day || st.live !== now) st.day = live ? now : 1;
     st.live = now;
     const day = st.day, dy = DD.day(o, day), rt = DD.myRoute(o, dy, st.route), date = DD.dateIso(o.d, day), isToday = live && day === now, go = (x) => { st.day = x; st.open = ''; st.route = ''; if (args[1]) history.replaceState(null, '', '#/today/' + o.id); render(view, [o.id]); };
-    TH.setTitle(o.d.name, '#/trips/' + o.id);
+    TH.setTitle('今天', '#/trips/' + o.id);
     const c = new Date(), mins = c.getHours() * 60 + c.getMinutes(), idx = isToday ? rt.rows.findIndex((r) => r.leave > mins) : 0, next = rt.rows[idx], tks = DD.ticketsOf(o, day, rt);
     const city = [...new Set(rt.rows.map((r) => r.s.data.area).filter(Boolean).map((a) => a.split('・')[0]))].slice(0, 2).join('、') || String(o.d.city || '').split(/[、,]/)[0];
     const dt = date ? new Date(date + 'T00:00:00') : null;

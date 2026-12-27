@@ -9,7 +9,7 @@
     const st = (S[tripId] = S[tripId] || { day: 1, open: '', route: '' }), again = () => board(view, tripId);
     if (want !== undefined && /^\d+$/.test(want)) { st.day = +want; st.open = ''; history.replaceState(null, '', '#/plan/' + tripId); }
     st.day = Math.min(st.day, o.n);
-    TH.setTitle(o.d.name, '#/trips/' + tripId);
+    TH.setTitle('排行程', '#/trips/' + tripId);
     if (!o.stops.length) { view.innerHTML = '<div class="empty"><p>還沒有行程</p>' + (o.edit ? '<button class="btn" id="go">開始引導規劃</button>' : '') + '</div>'; const g = TH.$('#go', view); if (g) g.onclick = () => TH.go('#/plan/' + tripId + '/wizard'); return; }
     const day = st.day, date = DD.dateIso(o.d, day), wait = o.stops.filter((s) => !s.data.day || s.data.day > o.n), dy = DD.day(o, day), rt = DD.myRoute(o, dy, st.route), tracks = o.tracks.filter((x) => x.data.day === day);
     const save = (s, p) => TH.docs.save('stop', Object.assign({}, s.data, p), { id: s.id, trip: tripId }), stop = (id) => o.stops.find((s) => s.id === id);
@@ -17,7 +17,7 @@
     const dayOpts = (cur) => Array.from({ length: o.n }, (_, i) => i + 1).filter((k) => k !== cur).map((k) => '<option value="' + k + '">Day ' + k + '　' + TH.plan.dateOf(o.d, k) + '</option>').join('');
 
     let h = '<div class="v2 plan"><div class="dtabs"><button data-day="0" aria-pressed="' + (day === 0) + '">待排 ' + wait.length + '</button>' + Array.from({ length: o.n }, (_, i) => '<button data-day="' + (i + 1) + '" aria-pressed="' + (day === i + 1) + '">Day ' + (i + 1) + '</button>').join('') + '</div>';
-    if (o.edit && o.d.stage !== 'review') h += '<button class="vcard pad autob" id="auto_go">' + icon('sparkles', 22) + '<span class="grow"><b>由程式補滿整趟</b><small>排順序、分天數、補三餐和休息</small></span>' + icon('chevron-right', 20) + '</button>' + ((await TH.auto.canUndo(tripId)) ? '<button class="vbtn ghost" id="auto_undo">回到補滿之前</button>' : '');
+    if (o.edit && o.d.stage !== 'review') h += '<button class="vcard pad autob" id="auto_go">' + icon('sparkles', 22) + '<span class="grow"><b>由程式補滿整趟</b><small>排順序、分天數、補三餐和休息</small></span>' + icon('chevron-right', 20) + '</button>' + ((await TH.auto.canUndo(tripId)) ? '<button class="vbtn ghost" id="auto_undo">' + (await TH.auto.undoName(tripId)) + '</button>' : '');
     let rows = [];
     if (day === 0) {
       if (wait.some((s) => D.located(s.data))) h += '<button class="vbtn soft" id="wmap">' + icon('map', 20) + '在地圖上看</button>';
@@ -104,7 +104,7 @@
     on('[data-more]', async (b) => { const s = stop(b.dataset.more), q = s.data.more[+b.dataset.q]; b.disabled = true; await TH.fill.put(o, day, s.id, q); TH.toast('已加入 ' + q.name); again(); });
     on('[data-nomeal]', async (b) => { await TH.auto.skipMeal(o, day, b.dataset.nomeal); again(); });
     click('wmap', () => TH.tmap.trip(o, -1)); click('auto_go', () => TH.go('#/plan/' + tripId + '/auto')); click('edit', () => edit()); click('tms', () => TH.auto.times(o, day, rt, again));
-    click('auto_undo', async () => { if (!confirm('行程會回到按「補滿整趟」之前的樣子。之後你自己新加的站會留著。確定？')) return; await TH.auto.undo(tripId); again(); TH.toast('已經回到之前'); });
+    click('auto_undo', async () => { if (!confirm('行程會回到這次重排之前的樣子。之後你自己新加的站會留著。確定？')) return; await TH.auto.undo(tripId); again(); TH.toast('已經回到之前'); });
     click('add', () => addStop(o, day, tracks.length ? rt.id : '', again)); click('tod', () => TH.go('#/today/' + tripId)); click('split', () => splitSheet(o, day, tracks, again));
     click('redo', () => confirm('重新引導會重排整趟。必去、約好時間、分開走和有票券的站會留著，其他會清掉重排。要繼續嗎？') && TH.go('#/plan/' + tripId + '/wizard/1')); click('hotel', () => TH.go('#/plan/' + tripId + (o.base || (o.d.plan && (o.d.plan.bases || []).length) ? '/stays' : '/wizard/3')));
     click('rt', async (b) => {

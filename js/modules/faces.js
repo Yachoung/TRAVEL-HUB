@@ -42,22 +42,24 @@
   /* ---------- 勾選要看誰 ---------- */
   F.pick = async function (o) { // o：{ folder, items, st, onApply(st), onChanged() }
     let r = { groups: [], canEdit: false }, sel = { names: [...o.st.names], all: o.st.all, kind: o.st.kind || '' };
-    TH.sheet.open('<div class="title">篩選照片</div><div id="fp" class="muted small" style="margin-top:10px">讀取中…</div>');
-    const box = document.getElementById('fp');
-    try { r = await TH.api('album.people', { folder: o.folder, nas: 1 }); } catch (e) { if (box.isConnected) box.textContent = e.message; return; }
+    /* 先用手機裡的資料馬上打開，人物名單（大頭照、命名）在背景更新；以前每次都等後端 4～5 秒（使用者 12/27） */
+    TH.sheet.open('<div class="title">篩選照片</div><div id="fp"></div>');
+    const box = document.getElementById('fp'); let ready = false;
     /* 手機存的照片清單可能還是改名前的（人物名單是新的）：名字對不起來就先更新，不然改過的人會不見 */
-    const now = new Set(o.items.flatMap((x) => x.who || [])), want = new Set(r.groups.map((g) => g.name).filter((n) => n && n !== '×'));
-    if (o.refresh && ([...want].some((n) => !now.has(n)) || [...sel.names].some((n) => !want.has(n)))) { if (box.isConnected) box.textContent = '名字剛改過，正在更新…'; await o.refresh(); const all = new Set(o.items.flatMap((x) => x.who || [])); sel.names = sel.names.filter((n) => all.has(n)); }
-    if (!box.isConnected) return; box.className = '';
+    const fresh = async () => {
+      const now = new Set(o.items.flatMap((x) => x.who || [])), want = new Set(r.groups.map((g) => g.name).filter((n) => n && n !== '×'));
+      if (!o.refresh || !([...want].some((n) => !now.has(n)) || sel.names.some((n) => !want.has(n)))) return;
+      await o.refresh(); const all = new Set(o.items.flatMap((x) => x.who || [])); sel.names = sel.names.filter((n) => all.has(n));
+    };
     const draw = () => {
       const list = roster(o.items, r.groups), ask = r.groups.filter((g) => !g.name).length, vis = o.items.filter((x) => !x.hide);
       const n = vis.filter((x) => F.match(sel, x)).length, named = list.length > 0;
       const row = (k, name, pic, c) => '<button class="fp-r" role="checkbox" aria-checked="' + sel.names.includes(k) + '" data-k="' + esc(k) + '">' + pic + '<span class="grow">' + esc(name) + '</span><span class="muted small">' + c + ' 張</span><i></i></button>';
       const kinds = '<div class="muted small" style="margin:12px 0 8px">哪一種照片</div><div class="vchips">' + ['', 'group', 'solo', 'view'].map((k) => '<button data-kind="' + k + '" aria-pressed="' + (sel.kind === k) + '">' + (k ? KIND[k] + ' ' + vis.filter((x) => kindOf(x) === k).length : '全部') + '</button>').join('') + '</div>';
-      box.innerHTML = kinds + (sel.kind === 'view' ? '' : '<div class="muted small" style="margin:18px 0 0">照片裡有誰</div>' + (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>')) +
+      box.innerHTML = kinds + (sel.kind === 'view' ? '' : '<div class="muted small" style="margin:18px 0 0">照片裡有誰</div>' + (named ? list.map((p) => row(p.name, p.name, face(p.face, 48), p.n)).join('') : '<div class="muted small" style="margin:12px 0">' + (!ready ? '讀取中…' : r.canEdit ? '還沒有人命名。先幫下面的臉取名字，之後大家就能勾選。' : '還沒有人幫照片裡的臉命名。') + '</div>')) +
         (sel.names.length > 1 ? '<div class="pick2 fp-m"><button data-all="0" aria-pressed="' + !sel.all + '">有任何一位就顯示</button><button data-all="1" aria-pressed="' + sel.all + '">要一起入鏡</button></div>' : '') +
         ('<div class="fp-b"><button class="btn sec" data-a="clear">看全部</button><button class="btn" data-a="ok"' + (F.on(sel) && !n ? ' disabled' : '') + '>' + (F.on(sel) ? '顯示 ' + n + ' 張' : '顯示全部') + '</button></div>') +
-        ((r.canEdit && r.groups.length) || named ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (!r.canEdit ? '改我的叫法' : ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
+        ((ready || r.groups.length) && ((r.canEdit && r.groups.length) || named) ? '<button class="btn ' + (named ? 'sec ' : '') + 'block" data-a="name" style="margin-top:12px">' + (!r.canEdit ? '改我的叫法' : ask ? '還有 ' + ask + ' 組臉沒命名' : '修改命名') + '</button>' : '') +
         '<div class="muted small" style="margin-top:12px">背景的路人不算。側臉、背影可能認不出來，會被當成風景。影片還不會認人，篩選時先不顯示。</div>';
     };
     box.onclick = (e) => {
@@ -68,7 +70,10 @@
       else if (a && a.dataset.a === 'name') F.name({ ...o, r });
       else if (a) { TH.sheet.close(); o.onApply(a.dataset.a === 'clear' ? { names: [], all: false, kind: '' } : sel); }
     };
+    const kept = o.people && (await o.people.get()); if (kept && !kept.groups.some((g) => g.faces[0] && TH.photoStale(g.faces[0].fid))) r = kept;
     draw();
+    try { const n = await TH.api('album.people', { folder: o.folder, nas: 1 }); if (JSON.stringify(n) !== JSON.stringify(r)) { r = n; if (o.people) o.people.set(n); } ready = true; } catch (e) { if (kept || roster(o.items, []).length) return; if (box.isConnected) box.innerHTML = '<div class="muted small" style="margin-top:10px">' + esc(e.message) + '</div>'; return; }
+    await fresh(); if (box.isConnected) draw();
   };
 
   /* 可以選的名字：自己取過的叫法＋親友名單 */

@@ -16,41 +16,50 @@
   const dist = (e) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
   const mid = (e) => [(e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2];
 
-  /* ---------- 下載：先準備（可取消），再交給手機的分享面板「儲存影像」，一次最多 10 張 ---------- */
+  /* ---------- 下載：分批準備（可取消），再交給手機的分享面板「儲存影像」。
+   * 存第 1 批時就在背景準備第 2 批；存完的馬上放掉，幾百張也不會把手機記憶體用完。手機一次收不了那麼多張就自動改小批 ---------- */
+  P.batch = 30;
   P.download = function (list) {
     const nv = list.filter(isV).length; list = list.filter((x) => !isV(x));
     if (nv) TH.toast(list.length ? '影片不在這次下載裡，請打開影片單獨下載' : '影片請打開後，按右下角下載');
     if (!list.length) return;
-    const ac = new AbortController(); let files = [], miss = 0, at = 0;
+    const ac = new AbortController(), jobs = []; let size = P.batch, miss = 0, saved = 0, left = list.slice();
     const card = TH.sheet.open('<div class="title">下載 ' + list.length + ' 張照片</div><div class="muted small" id="dl_t" style="margin:6px 0 12px" role="status">準備中…</div><div class="dl-bar"><i></i></div>' +
       '<button class="btn block" id="dl_ok" hidden></button><button class="btn sec block" id="dl_no" style="margin-top:10px">取消下載</button>', null, { onClose() { ac.abort(); } });
-    const q = (s) => card.querySelector(s), end = () => { ac.abort(); TH.sheet.close(); };
+    const q = (s) => card.querySelector(s), end = () => { ac.abort(); TH.sheet.close(); }, bar = (n) => { q('.dl-bar i').style.width = n * 100 + '%'; };
     q('#dl_no').onclick = end;
-    const step = () => {
-      const part = files.slice(at, at + 10), n = Math.ceil(files.length / 10);
-      q('#dl_t').textContent = (miss ? miss + ' 張下載失敗。' : '') + (n > 1 ? '一次最多存 10 張，還有 ' + (files.length - at) + ' 張。' : '準備好了。');
-      q('#dl_ok').hidden = false; q('#dl_ok').textContent = n > 1 ? '儲存第 ' + (at / 10 + 1) + '／' + n + ' 批' : '儲存';
-      q('#dl_no').textContent = at ? '先不存了' : '取消下載';
+    const one = async (x) => {
+      try { const r = await fetch(url(x.fid), { signal: ac.signal }); if (!r.ok) throw new Error(r.status);
+        return new File([await r.blob()], (x.t ? x.t.slice(5, 19).replace(/[-T:]/g, '') : x.id) + '_' + x.src + '.jpg', { type: 'image/jpeg' });
+      } catch (e) { return null; }
+    };
+    /* 準備一批：同時抓 3 張 */
+    const make = () => { const part = left.splice(0, size), job = { n: part.length, k: 0, files: [], on: null }; if (!part.length) return null; const out = []; let i = 0;
+      job.done = Promise.all([0, 1, 2].map(async () => { while (i < part.length && !ac.signal.aborted) { const a = i++; out[a] = await one(part[a]); job.k++; if (job.on) job.on(); } })).then(() => { job.files = out.filter(Boolean); job.miss = part.length - job.files.length; });
+      jobs.push(job); return job; };
+    const step = async () => {
+      const job = jobs[0] || make(); if (!job) { end(); return TH.toast(miss ? '存好了，有 ' + miss + ' 張下載失敗' : '都存好了', 3500); }
+      const from = saved + 1, more = list.length > size;
+      job.on = () => { if (job !== jobs[0]) return; q('#dl_t').textContent = '準備中 ' + Math.min(list.length, saved + job.k + 1) + '／' + list.length; bar((saved + job.k) / list.length); };
+      q('#dl_ok').hidden = true; job.on(); await job.done; if (ac.signal.aborted) return; job.on = null; miss += job.miss; job.miss = 0;
+      if (!job.files.length) { jobs.shift(); saved += job.n; if (left.length || jobs.length) return step(); if (saved === miss) { q('#dl_t').textContent = '下載失敗，請確認網路後再試一次。'; q('#dl_no').textContent = '關閉'; return; } return step(); }
+      if (!jobs[1]) make();
+      q('#dl_t').textContent = (miss ? miss + ' 張下載失敗。' : '') + (jobs[1] ? '分批存比較穩，下一批已經在準備。' : more ? '最後一批了。' : '準備好了。') + '按儲存後，選「儲存影像」就會進手機相簿。';
+      q('#dl_ok').hidden = false; q('#dl_ok').disabled = false; q('#dl_ok').textContent = more ? '儲存第 ' + from + '～' + (saved + job.n) + ' 張' : '儲存';
+      q('#dl_no').textContent = saved ? '先存到這裡' : '取消下載';
       q('#dl_ok').onclick = async () => {
-        if (navigator.canShare && navigator.canShare({ files: part })) { try { await navigator.share({ files: part }); } catch (e) { return; } }   // 在分享面板按取消：留在這裡，可以再按或關掉
-        else part.forEach((f) => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); });
-        at += 10; if (at >= files.length) { end(); TH.toast('完成'); } else step();
+        const f = job.files, can = navigator.canShare && navigator.canShare({ files: f.slice(0, 1) });
+        if (can) { q('#dl_ok').disabled = true;
+          try { await navigator.share({ files: f }); } catch (e) {
+            q('#dl_ok').disabled = false; if (e.name === 'AbortError' || f.length <= 10) return;   // 在分享面板按取消：留在這裡，可以再按或關掉
+            size = 10; const parts = []; for (let i = 0; i < f.length; i += 10) { const g = f.slice(i, i + 10); parts.push({ n: g.length, k: g.length, files: g, miss: 0, done: Promise.resolve() }); }
+            parts[parts.length - 1].n += job.n - f.length; jobs.splice(0, 1, ...parts); return step();   // 手機一次收不了這麼多：改成一次 10 張
+          } }
+        else f.forEach((x) => { const a = document.createElement('a'); a.href = URL.createObjectURL(x); a.download = x.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); });
+        saved += job.n; jobs.shift(); job.files = []; step();
       };
     };
-    (async () => {
-      for (let i = 0; i < list.length; i++) {
-        if (ac.signal.aborted) return;
-        q('#dl_t').textContent = '準備中 ' + (i + 1) + '／' + list.length; q('.dl-bar i').style.width = ((i + 1) / list.length) * 100 + '%';
-        const x = list[i];
-        try {
-          const r = await fetch(url(x.fid), { signal: ac.signal }); if (!r.ok) throw new Error(r.status);
-          files.push(new File([await r.blob()], (x.t ? x.t.slice(5, 19).replace(/[-T:]/g, '') : x.id) + '_' + x.src + '.jpg', { type: 'image/jpeg' }));
-        } catch (e) { if (ac.signal.aborted) return; miss++; }
-      }
-      if (ac.signal.aborted) return;
-      if (!files.length) { q('#dl_t').textContent = '下載失敗，請確認網路後再試一次。'; q('#dl_no').textContent = '關閉'; return; }
-      step();
-    })();
+    step();
   };
 
   /* ---------- 照片牆 ---------- */

@@ -29,6 +29,15 @@
     return out.sort((a, b) => (a.done - b.done) || (a.date || '9').localeCompare(b.date || '9'));
   }
 
+  const home = (d) => /台灣|臺灣/.test(d.country || '');
+  /** 出國一定要訂的兩樣：還沒記進來就提醒。出發後不提醒；說過不用訂的（trip.noBook）不提醒 */
+  function basics(d, bookings, today) {
+    if (!d.start || d.start <= today || d.end === d.start) return [];
+    const p = d.plan || {}, set = [p.base].concat(p.bases || []).some((b) => b && b.lat != null && !b.guess);   // 已經選了飯店就算有
+    const has = (t) => (t === '住宿' && set) || bookings.some((b) => b.data.type === t) || (d.noBook || []).includes(t);
+    return [home(d) ? null : { type: '機票', name: '來回機票' }, { type: '住宿', name: '住宿' }].filter((x) => x && !has(x.type)).map((x) => ({ done: false, basic: true, type: x.type, name: x.name, date: d.start }));
+  }
+
   /** 自動待辦。days: [{day, date, rows:[{s, leg}], backs:[{s, min}]（每條路線的回程）, start（早上的住宿）, night（晚上的住宿，最後一天 null）}] */
   function autos(days, stops, start, split) {
     const out = [], due = add(start, -CHECK_DAYS);
@@ -85,6 +94,6 @@
     return { t: 'ok' };
   }
   const wear = (lo, hi, wet) => (hi <= 5 ? '羽絨外套、毛帽、手套' : hi <= 12 ? '厚外套、毛衣' : hi <= 18 ? '薄外套，裡面多一層' : hi <= 24 ? '長袖或薄外套' : '短袖') + (hi - lo >= 10 ? '，早晚溫差大' : '') + (wet ? '，帶傘' : '');
-  const api = { cancels, leftTxt, books, autos, merge, finals, next, wear, diff, add, md, FAR, CHECK_DAYS };
+  const api = { cancels, leftTxt, books, basics, home, autos, merge, finals, next, wear, diff, add, md, FAR, CHECK_DAYS };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_PREP = api;
 })(this);

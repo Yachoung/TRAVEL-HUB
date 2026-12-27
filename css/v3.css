@@ -93,3 +93,7 @@ button.edf{border:0;text-align:left;color:var(--ink);cursor:pointer;width:100%;p
 .cf1{padding-top:14px}.cf1 .two{margin-top:6px}.cf1 .two button{border:0;border-radius:14px;background:#f3f1ec;color:var(--ink);text-align:left;padding:12px;min-height:64px;cursor:pointer}.cf1 small{display:block;font-size:13px;color:var(--sub)}.cf1 b{font-size:16px;overflow-wrap:anywhere}#miss .ckr button,.v2.trip .ckr button{align-self:center}
 .stay .lk{border:0;background:#f3f1ec;border-radius:12px;padding:0 12px;margin-top:8px;cursor:pointer}
 #miss .vbtn{margin-top:14px}.stay+.cap,.stay~.vchips,#stays .vcard .f{margin-top:12px}
+
+/* 規劃到哪了 */
+.nxs .stp{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:10px 0;border:0;background:none;text-align:left;color:var(--ink)}.nxs .stp>i{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:99px;background:#eeebe4;color:var(--sub);font-style:normal;font-weight:700;font-size:14px}.nxs .stp b{display:block;font-size:16px}.nxs .stp small{display:block;font-size:14px;color:var(--sub);line-height:1.45}.nxs .ok>i{background:#dcfce7;color:#15803d}.nxs .ok b{color:var(--sub);font-weight:600}.nxs .cur>i{background:var(--accent);color:#fff}.nxs em{display:inline-block;margin-left:8px;padding:1px 9px;border-radius:99px;background:#fdece3;color:#9a3412;font-style:normal;font-size:13px;vertical-align:1px}
+.ti button.lk{min-height:44px;padding:0;border:0;background:none;color:var(--sub);font-size:14px;text-decoration:underline;text-underline-offset:3px}

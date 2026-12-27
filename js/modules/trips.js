@@ -22,7 +22,7 @@
     const trips = await TH.docs.list('trip');
     const jc = await TH.joinCard();
     if (!trips.length) {
-      view.innerHTML = jc + '<div class="empty"><div class="big">🧳</div><p>還沒有旅程</p><p class="muted">先建立一趟，之後機票、住宿、行程、照片都會放在這裡。</p></div>';
+      view.innerHTML = jc + '<div class="v2 trip"><section class="vcard pad"><h2>第一次用？先建立一趟旅程</h2><p class="cap">填名稱、城市和日期就好，不知道去哪玩也沒關係，後面會一步一步帶你：</p><div class="rows nxs">' + [['挑景點', '列出熱門的，用勾的就好'], ['排成每天的行程', '自動分天、排順序，算好交通時間'], ['提醒要訂什麼', '機票、住宿、門票，不漏掉'], ['旅行中', '今天去哪、票券、記帳分帳'], ['回來以後', '照片依日期和地點整理好']].map((q, i) => '<div class="stp"><i>' + (i + 1) + '</i><span class="grow"><b>' + q[0] + '</b><small>' + q[1] + '</small></span></div>').join('') + '</div></section></div>';
     } else {
       trips.sort((a, b) => (a.data.start || '9').localeCompare(b.data.start || '9'));
       const today = TH.dd.today();
@@ -32,7 +32,7 @@
       const up = trips.filter((t) => !past(t)), old = trips.filter(past).reverse(), n = up[0];
       let h = jc + (await TH.extras.confCard());
       if (n) {
-        const o = await TH.dd.load(n.id), d = n.data, todo = TH.look.unbooked(o), sights = o.stops.filter((s) => s.data.day && TH.look.kind(s.data) === 'sight').length;
+        const o = await TH.dd.load(n.id), d = n.data, todo = TH.look.unbooked(o).concat(window.TH_PREP.basics(n.data, o.bookings, today)), sights = o.stops.filter((s) => s.data.day && TH.look.kind(s.data) === 'sight').length;
         h += '<section class="next"><button class="hero big" data-id="' + esc(n.id) + '"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><span class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span></span><span class="hb"><span class="l">' + esc([countdown(d) || '日期未定', TH.look.name(d.name)[1]].filter(Boolean).join('，')) + '<strong class="serif">' + esc(TH.look.name(d.name)[0]) + '</strong>' + esc([d.city, when(d)].filter(Boolean).join('，')) + '</span></span></button>' +
           (o.stops.length ? '<div class="st3"><div><small>天數</small><b>' + o.n + ' 天</b></div><div><small>景點</small><b>' + sights + ' 個</b></div><div><small>要訂還沒訂</small><b class="' + (todo.length ? 'hot' : '') + '">' + todo.length + ' 個</b></div></div>' : '') + '</section>';
       }
@@ -47,6 +47,9 @@
     }
     TH.joinBind(view);
     if ((await TH.settings.get('role')) === 'viewer') return;
+    const gone = (await TH.docs.all()).filter((x) => x.kind === 'trip' && x.deleted && x.data && x.data.name && TH.now() - x.updated < 30 * 864e5);
+    if (gone.length) { view.insertAdjacentHTML('beforeend', '<div class="v2"><button class="vbtn ghost" id="binT">' + icon('undo-2', 18) + '找回最近刪除的旅程（' + gone.length + '）</button></div>');
+      TH.$('#binT', view).onclick = () => { const c = TH.sheet.open('<div class="v2"><h1 class="serif">最近刪除的旅程</h1><p class="cap">30 天內可以找回來，行程、票券和帳都還在。</p><div class="vcard rows">' + gone.map((t) => '<div class="ti"><span class="grow"><b>' + esc(t.data.name) + '</b><small>' + esc((t.data.start || '日期未定').replace(/-/g, '/')) + '</small></span><button class="mini" data-x="' + esc(t.id) + '">找回</button></div>').join('') + '</div></div>'); c.querySelectorAll('[data-x]').forEach((b) => (b.onclick = async () => { await TH.docs.restore(b.dataset.x); TH.sheet.close(); TH.go('#/trips/' + b.dataset.x); })); }; }
     view.insertAdjacentHTML('beforeend', '<button class="btn fab" id="newTrip">＋ 新旅程</button>');
     TH.$('#newTrip', view).onclick = () => editTrip();
   }
@@ -60,21 +63,24 @@
       '<label class="f"><span>城市（可多個，用頓號）</span><input type="text" id="f_city" value="' + esc(d.city || '') + '" placeholder="札幌、小樽"></label></div>' +
       '<div class="grid2"><label class="f"><span>出發</span><input type="date" id="f_start" value="' + esc(d.start || '') + '"></label>' +
       '<label class="f"><span>回國</span><input type="date" id="f_end" value="' + esc(d.end || '') + '"></label></div>' +
-      '<label class="f"><span>這趟的旅行 App 網址（行程、相簿，可空白）</span><input type="url" id="f_app" value="' + esc(d.appUrl || '') + '" placeholder="https://script.google.com/macros/s/…/exec"></label>' +
-      '<label class="f"><span>階段</span><select id="f_stage">' +
+      (d.appUrl ? '<label class="f"><span>這趟另外做的旅行 App 網址</span><input type="url" id="f_app" value="' + esc(d.appUrl) + '"></label>' : '') +
+      '<label class="f"' + (doc ? '' : ' style="display:none"') + '><span>現在進行到</span><select id="f_stage">' +
       STAGES.map((s) => '<option value="' + s[0] + '"' + (s[0] === d.stage ? ' selected' : '') + '>' + s[1] + '</option>').join('') +
       '</select></label>' +
-      (doc ? '<button class="btn sec block" id="f_cover" style="margin-bottom:8px">換封面</button>' : '') + '<button class="btn block" id="f_save">儲存</button>',
+      (doc ? '<button class="btn sec block" id="f_cover" style="margin-bottom:8px">換封面</button>' : '') + '<button class="btn block" id="f_save">' + (doc ? '儲存' : '建立，開始規劃') + '</button>',
       (card) => {
+        const f1 = TH.$('#f_start', card), f2 = TH.$('#f_end', card), lim = () => { f2.min = f1.value; }; f1.onchange = lim; lim();
         const cv = TH.$('#f_cover', card); if (cv) cv.onclick = () => { TH.sheet.close(); TH.extras.cover(doc, () => TH.render()); };
         TH.$('#f_save', card).onclick = async () => {
           const name = TH.$('#f_name', card).value.trim();
-          if (!name) return TH.toast('請輸入名稱');
+          if (!name) return TH.toast('先幫這趟取個名稱');
+          if (f1.value && f2.value && f2.value < f1.value) return TH.toast('回國日比出發日早，請再看一下日期', 3500);
           const data = Object.assign({}, d, {
             name, country: TH.$('#f_country', card).value.trim(), city: TH.$('#f_city', card).value.trim(),
             start: TH.$('#f_start', card).value, end: TH.$('#f_end', card).value, stage: TH.$('#f_stage', card).value,
-            appUrl: TH.$('#f_app', card).value.trim(),
+            appUrl: TH.$('#f_app', card) ? TH.$('#f_app', card).value.trim() : d.appUrl || '',
           });
+          document.getElementById('toast').classList.remove('show');
           const saved = await TH.docs.save('trip', data, { id: doc && doc.id });
           if (!doc) {
             const me = (await TH.settings.get('myName')) || '我';
@@ -93,6 +99,20 @@
     const FL = { today: 'calendar', before: 'suitcase', plan: 'map', money: 'wallet', gift: 'gift', guide: 'compass', watch: 'plane', find: 'pin', album: 'camera', book: 'notebook' };
     const [main, rest] = { idea: ['guide', ['watch', 'find', 'money']], plan: ['plan', ['before', 'today', 'book', 'money', 'gift', 'guide']], book: ['before', ['plan', 'today', 'book', 'money', 'gift', 'find']], travel: ['today', t.data.start && t.data.start > TH.dd.today() ? ['before', 'plan', 'book', 'money', 'gift', 'album'] : ['plan', 'book', 'money', 'gift', 'album', 'before']], review: ['album', ['book', 'plan', 'money', 'gift']] }[s] || ['plan', ['money']];
     return '<button class="vbtn main" data-go="' + T[main][2] + '">' + icon(T[main][0], 20) + { guide: '開始引導規劃', plan: '繼續排行程', before: '看行前準備', today: '打開今天', album: '看相簿' }[main] + '</button><div class="tiles">' + rest.map((k) => '<button data-go="' + T[k][2] + '">' + window.TH_FLAT.svg(FL[k], 34) + T[k][1] + '</button>').join('') + '</div>';
+  }
+
+  /* 規劃到哪了、下一步做什麼。出發後就不顯示 */
+  function steps(o) {
+    const d = o.d, id = o.id, today = TH.dd.today(); if (['travel', 'review'].includes(d.stage) || (d.start && d.start <= today)) return '';
+    const n = o.stops.filter((s) => s.data.day).length, need = o.stops.filter((s) => s.data.day && s.data.needBook), left = TH.look.unbooked(o), lack = window.TH_PREP.basics(d, o.bookings, today).map((b) => b.type);
+    const L = [
+      { t: '挑景點，排成每天的行程', ok: n > 0, s: n ? '排了 ' + n + ' 個地方，還可以再調整' : '用勾的選景點，程式幫你分天排好', go: n ? '#/plan/' + id : '#/plan/' + id + '/wizard' },
+      { t: '訂機票', ok: !lack.includes('機票'), s: lack.includes('機票') ? '訂好後記進來，到時候不用翻信找' : '有了', go: '#/before/' + id + '/book', no: TH_PREP.home(d) },
+      { t: '訂住宿', ok: !lack.includes('住宿'), s: lack.includes('住宿') ? '可以從離景點近的開始找' : '有了', go: '#/before/' + id + '/book' },
+      { t: '訂門票、餐廳', ok: need.length > 0 && !left.length, s: left.length ? '還有 ' + left.length + ' 個沒訂' : need.length ? '都訂好了' : '在行程卡按「要預約或買票」，就會提醒你', go: need.length ? '#/before/' + id + '/book' : '#/plan/' + id, soft: !need.length },
+      { t: '出發前準備', ok: false, s: '待辦、行李清單、天氣、存到手機', go: '#/before/' + id, soft: true },
+    ].filter((q) => !q.no), i = L.findIndex((q) => !q.ok && !q.soft), cur = i < 0 ? L.findIndex((q) => !q.ok) : i;
+    return '<section><h2 class="sec">規劃到哪了</h2><div class="vcard rows nxs">' + L.map((q, k) => '<button class="stp' + (q.ok ? ' ok' : k === cur ? ' cur' : '') + '" data-go="' + q.go + '"><i>' + (q.ok ? icon('check', 16) : k + 1) + '</i><span class="grow"><b>' + q.t + (k === cur ? '<em>下一步</em>' : '') + '</b><small>' + q.s + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') + '</div></section>';
   }
 
   async function detail(view, id) {
@@ -114,7 +134,7 @@
     }).join('') + '</div></section>';
     view.innerHTML = '<div class="v2 trip"><div class="hero"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><div class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span><button class="hp" id="edit">' + icon('pencil', 16) + '修改</button></div><div class="hb"><div class="l">' + esc([d.country, d.city].filter(Boolean).join('，')) + '<h1 class="serif">' + esc(TH.look.name(d.name)[0]) + '</h1>' + (TH.look.name(d.name)[1] ? esc(TH.look.name(d.name)[1]) + '，' : '') + esc(d.start ? d.start.replace(/-/g, '/') + (d.end ? ' – ' + d.end.slice(5).replace('-', '/') : '') : '日期未定') + (countdown(d) ? '，' + esc(countdown(d)) : '') + '</div></div></div>' +
       (todo.length && d.stage !== 'review' ? '<button class="note amber" data-go="#/before/' + id + '/book">' + icon('ticket', 22) + '<span><b>' + todo.length + ' 個要先訂</b><br>' + esc(todo.map((x) => x.data.name).join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : '') +
-      TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + '</div>' + days + TH.extras.missedCard(miss) +
+      TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + '</div>' + (st.role === 'viewer' ? '' : steps(o)) + days + TH.extras.missedCard(miss) +
       (d.appUrl ? '<a class="vcard pad lnb" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">' + icon('external-link', 20) + '打開這趟的旅行 App' + icon('chevron-right', 20) + '</a>' : '') +
       (/^https:\/\//.test(d.docUrl || '') ? '<a class="vcard pad lnb" href="' + esc(d.docUrl) + '" target="_blank" rel="noopener">' + icon('file-text', 20) + '<span class="grow">原始行程檔<br><small class="muted">' + esc(d.docName || '') + '</small></span>' + icon('chevron-right', 20) + '</a>' : '') +
       '<section><h2 class="sec">成員</h2><div class="vcard pad">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
@@ -132,8 +152,10 @@
     view.querySelectorAll('[data-m]').forEach((b) => (b.onclick = async () => editMember(id, await TH.docs.get(b.dataset.m))));
     view.querySelectorAll('[data-inv]').forEach((b) => (b.onclick = async () => TH.invite(t, await TH.docs.get(b.dataset.inv))));
     TH.$('#del', view).onclick = async () => {
-      if (!confirm('確定刪除「' + d.name + '」？')) return;
+      const spent = await TH.docs.list('expense', { trip: id }), n = o.stops.filter((s) => s.data.day).length, has = [n && n + ' 個行程', o.bookings.length && o.bookings.length + ' 張票券', spent.length && spent.length + ' 筆帳'].filter(Boolean).join('、');
+      if (!confirm('刪除「' + d.name + '」？' + (has ? '\n裡面的' + has + '會一起看不到' : '') + (members.length > 1 ? '，同行的人也會看不到' : '') + '。\n相簿的照片不會刪。')) return;
       await TH.docs.remove(id); TH.go('#/trips');
+      setTimeout(() => TH.undo('已刪除「' + d.name + '」', '之後也可以在這頁最下面找回來', async () => { await TH.docs.restore(id); TH.go('#/trips/' + id); }), 300);
     };
   }
 
@@ -159,7 +181,12 @@
           TH.sheet.close(); TH.render();
         };
         const del = TH.$('#m_del', card);
-        if (del) del.onclick = async () => { await TH.docs.remove(doc.id); TH.sheet.close(); TH.render(); };
+        if (del) del.onclick = async () => {
+          const ex = (await TH.docs.list('expense', { trip: tripId })).filter((e) => e.data.payer === doc.id || (e.data.parts || []).includes(doc.id));
+          if (ex.length) return alert(d.name + ' 有 ' + ex.length + ' 筆帳（' + ex.slice(0, 3).map((e) => e.data.title).join('、') + (ex.length > 3 ? '…' : '') + '），移除後分帳會算錯。\n請先到「預算記帳」把這些帳改給別人，再移除。');
+          if (!confirm('把「' + d.name + '」從這趟移除？')) return;
+          await TH.docs.remove(doc.id); TH.sheet.close(); await TH.render(); TH.undo('已移除 ' + d.name, '', async () => { await TH.docs.restore(doc.id); TH.render(); });
+        };
       });
   }
 
