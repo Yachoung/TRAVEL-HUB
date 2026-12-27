@@ -952,7 +952,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 58 }; },
+    'ping': function () { return { pong: true, version: 59 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -996,6 +996,18 @@ var HUB_EXPORT = (function () {
 
     /* ---------- 離線地圖：圖磚檔在家裡 NAS（nas/photo-sorter/maps.sh），給簽過章的網址，手機自己分段下載 ----------
      * 只是公開的 OpenStreetMap 資料，但一樣要簽章，免得家裡網路被陌生人用光 */
+    /** 離線地圖檔在 NAS 上有沒有、多大（擁有者，只讀）：每個只要 128 個位元組 */
+    'maps.check': function (a, who) {
+      need_(who, 'owner');
+      var n = nasImg_(who, { nas: 1 }), f = API['maps.files']({}, who).files, out = {};
+      Object.keys(f).forEach(function (k) {
+        try {
+          var r = UrlFetchApp.fetch(n.base + '/' + f[k], { headers: { Range: 'bytes=0-127' }, muteHttpExceptions: true, followRedirects: false }), h = r.getHeaders(), m = /\/(\d+)$/.exec(h['Content-Range'] || h['content-range'] || '');
+          out[k] = { code: r.getResponseCode(), gb: m ? Math.round(+m[1] / 1e7) / 100 : 0, ok: /^PMTiles/.test(r.getContentText('ISO-8859-1')), changed: h['Last-Modified'] || h['last-modified'] || '' };
+        } catch (e) { out[k] = { error: '連不到' }; }
+      });
+      return out;
+    },
     'maps.files': function (a, who) {
       need_(who, 'viewer');
       var n = nasImg_(who, { nas: 1 }); if (!n) return {};
