@@ -34,6 +34,7 @@
       '</div>' +
       (s.backendUrl && s.token ? '<h2>我的裝置</h2><div class="card tap row" id="s_dev"><div class="grow"><b>加我的另一台裝置</b><div class="small muted">平板、電腦或另一支手機，不用再請人邀請</div></div><span>›</span></div>' : '') +
       (fam ? '' : '<h2>家人與親友</h2><div class="card tap row" id="s_people"><div class="grow"><b>👨‍👩‍👧 邀請家人、朋友一起用</b><div class="small muted">邀請一次就好，之後每趟旅程勾選誰有參加</div></div><span>›</span></div>') +
+      '<h2>照片暫存</h2><div class="card row"><div class="grow"><b id="s_pics">計算中…</b><div class="small muted">看過的相簿存在這支裝置，再打開不用等。清掉不會刪除照片，下次看會重新下載。</div></div><button class="btn sec small" id="s_picx" style="flex:none" disabled>清除</button></div>' +
       '<h2>分享</h2><div class="card"><div class="row" style="flex-wrap:wrap">' +
       '<button class="btn sec" id="s_shareapp">分享旅遊整合 App</button>' +
       (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') + '</div>' +
@@ -45,6 +46,10 @@
       await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, stepMin: Math.max(0, Number(TH.$('#s_min', view).value) || 0), hotelYears: Number(TH.$('#s_years', view).value) || 5 });
       TH.toast('已儲存');
     };
+    const pn = TH.$('#s_pics', view), px = TH.$('#s_picx', view);
+    const pics = () => TH.pic.stored().then((x) => { px.disabled = !x.n; pn.textContent = x.n ? '約 ' + Math.max(1, Math.round(x.bytes / 1e6)) + ' MB・' + x.n.toLocaleString() + ' 張' : '沒有暫存'; }).catch(() => { pn.textContent = '算不出來'; });
+    pics();
+    px.onclick = async () => { if (!confirm('清除這支裝置的照片暫存？\n\n照片不會被刪除，下次看相簿會重新下載。')) return; px.disabled = true; try { await TH.pic.forget(); TH.toast('已清除照片暫存'); } catch (e) { TH.toast('清除失敗：' + e.message, 4000); } pics(); };
     const sy = TH.$('#s_sync', view);
     if (sy) sy.onclick = async () => { try { const r = await TH.sync.run(); TH.toast('同步完成：上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); TH.render(); } catch (e) { TH.toast('同步失敗：' + e.message, 4000); } };
     const jg = TH.$('#j_go2', view);

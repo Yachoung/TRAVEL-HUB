@@ -120,11 +120,12 @@
     }
     function paint() { g.dataset.c = cols; box.querySelector('[data-z="1"]').disabled = cols === 9; box.querySelector('[data-z="-1"]').disabled = cols === 1; }
     const step = (d, x, y) => { const n = COLS[COLS.indexOf(cols) + d]; if (n) setCols(n, x, y); };
+    let cur = 0;   // 畫面最上面那張
     function tick() { // 上面的日期時間、天數按鈕跟著捲動
       raf = 0; if (!box.isConnected) return removeEventListener('scroll', onScroll);
       const y = topY() + 24; let lo = 0, hi = tiles.length - 1;
       while (lo < hi) { const m = (lo + hi) >> 1; if (tiles[m].getBoundingClientRect().bottom < y) lo = m + 1; else hi = m; }
-      const x = tiles[lo] && o.items[tiles[lo].dataset.i]; if (!x) return;
+      const x = tiles[lo] && o.items[tiles[lo].dataset.i]; if (!x) return; cur = +tiles[lo].dataset.i;
       const ty = topY(), inside = g.getBoundingClientRect().top < ty - 30 && !heads.some((h) => { const r = h.getBoundingClientRect(); return r.top < ty + 46 && r.bottom > ty; });
       lab.classList.toggle('on', inside); lab.firstChild.textContent = when(x) + (x._place ? '　' + x._place : '');
       if (x.day !== curDay) { curDay = x.day; if (o.onDay) o.onDay(curDay); }
@@ -158,7 +159,7 @@
       if (sel) { if (sel.has(i)) sel.delete(i); else sel.add(i); return showSel(); }
       P.view(o.items, i, { canDownload: o.canDownload, folder: o.folder, canEdit: o.canEdit, album: o.album, from: t, onClose(n, ch) { if (ch && o.onHide) return o.onHide(); const q = box.querySelector('.pw-t[data-i="' + n + '"]'), r = q.getBoundingClientRect(); if (r.top < topY() || r.bottom > innerHeight - 90) q.scrollIntoView({ block: 'center' }); q.focus({ preventScroll: true }); } });
     };
-    const ac = new AbortController(), pre = setTimeout(() => TH.pic.ahead(o.items.slice(0, 200).map((x) => x.fid).filter(TH.photoIsNas), 400, ac.signal).catch(() => {}), 4000);
+    const ac = new AbortController(), pre = setTimeout(() => TH.pic.ahead(o.items.map((x) => x.fid), 400, ac.signal, () => cur).catch(() => {}), 1500);
     const here = location.hash, left = () => { if (location.hash !== here) stop(); };
     function stop() { clearTimeout(pre); ac.abort(); io.disconnect(); tiles.forEach((t) => drop(t.firstChild)); removeEventListener('scroll', onScroll); removeEventListener('hashchange', left); document.body.classList.remove('pw-selecting'); }
     addEventListener('hashchange', left);

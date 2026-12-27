@@ -35,7 +35,7 @@ with sync_playwright() as p:
     HID = "h=>{Object.defineProperty(document,'hidden',{value:h,configurable:true});document.dispatchEvent(new Event('visibilitychange'))}"
     g.evaluate(HID, True); g.wait_for_timeout(1500); assert not g.evaluate("[...document.querySelectorAll('.pw-t img')].some(i=>i.hasAttribute('src')&&!i.naturalWidth)"), '出現破圖'
     cut.clear(); g.evaluate(HID, False); g.wait_for_function(OK, arg='.pw-t img', timeout=9000); g.wait_for_timeout(500); print('切出去斷線，回來自己補好')
-    req.clear(); g.reload(); g.evaluate(SET, data(1999999999)); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(OK, arg='.pw-t img'); assert not req, req[:2]; print('斷線後補的照片也有存')
+    req.clear(); g.reload(); g.evaluate(SET, data(1999999999)); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(OK, arg='.pw-t img'); early = [u for u in req if int(re.search(r'(\d+)\.jpg', u).group(1)) < 60]; assert not early, early[:2]; print('斷線後補的照片也有存')   # 後面的會在背景繼續存，不算
     # 斷很久（重試用完）也會在回來時補
     g.evaluate("TH.go('#/me')"); g.wait_for_timeout(300); g.evaluate("caches.delete('th-photos')"); g.reload(); g.evaluate(SET, data(1999999999)); cut.append(1); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_timeout(9500); cut.clear()
     g.evaluate(HID, True); g.evaluate(HID, False); g.wait_for_function(OK, arg='.pw-t img', timeout=5000); print('斷很久，回來也會補')

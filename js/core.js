@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.35.0';
+  TH.VERSION = '0.35.1';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -355,7 +355,7 @@
   TH.photoIsNas = isNas;
   TH.photoStale = (ref) => isNas(ref) && +ref.split('/')[1] * 1000 < Date.now() + 600000;   // 簽章過期（手機裡存的舊清單）
   /* 看過的 NAS 照片存在這台裝置：網址每兩天換一次，瀏覽器自己的暫存留不住，每次打開都要重抓（使用者 2026-12-26）。
-   * 用旅程／檔名當鑰匙；存超過 7 天先顯示舊的、背景換新（照片可能重修過）。小圖最多約 4,000 張、大圖 400 張，舊的先丟。 */
+   * 用旅程／檔名當鑰匙；存超過 7 天先顯示舊的、背景換新（照片可能重修過）。小圖最多約 12,000 張（5 趟全部約 11,000 張，存一次就不用再等）、大圖 400 張，舊的先丟。 */
   const PICS = 'th-photos', jobs = new WeakMap(), mem = new Map(), wait = [], lost = new Set(); let puts = 0, run = 0, plain = false, boxP = null;   // plain：確定不能用程式讀，才讓瀏覽器直接載
   const picKey = (u) => { const m = /\/([sml])\/\d+\/[^/]+\/(.+)$/.exec(u); return m && m[1] !== 'l' ? 'https://photo.local/' + m[1] + '/' + m[2] : ''; };
   const box = () => (boxP = boxP || (window.caches ? caches.open(PICS).catch(() => null) : Promise.resolve(null)));
@@ -364,17 +364,19 @@
   function keep(key, b) { if (!key || key.indexOf('/s/') < 0) return; mem.delete(key); mem.set(key, b); if (mem.size > 500) mem.delete(mem.keys().next().value); }   // 剛看過的小圖留在記憶體，重畫、切回來馬上有
   async function trim(c) {
     const ks = await c.keys();
-    for (const [t, max, cut] of [['/s/', 4000, 500], ['/m/', 400, 100]]) { const l = ks.filter((k) => k.url.startsWith('https://photo.local' + t)); if (l.length > max) for (const k of l.slice(0, l.length - max + cut)) await c.delete(k); }
+    for (const [t, max, cut] of [['/s/', 12000, 1000], ['/m/', 400, 100]]) { const l = ks.filter((k) => k.url.startsWith('https://photo.local' + t)); if (l.length > max) for (const k of l.slice(0, l.length - max + cut)) await c.delete(k); }
   }
-  /* 一次最多 6 張，排隊來：全部一起要，慢的時候會每一張都卡住。15 秒沒回應就放掉重來（切出去再回來，舊連線常常已經死了） */
+  /* 一次最多 6 張，排隊來：全部一起要，慢的時候會每一張都卡住。15 秒完全沒有新資料才放掉重來；慢但還在收的就讓它收完（切出去再回來，舊連線常常已經死了） */
   const next = () => { while (run < 6 && wait.length) { const w = wait.shift(); if (w.signal && w.signal.aborted) continue; run++; w.go(); } };
   async function grab(u, key, c, signal, low) {
     await new Promise((go, no) => { const w = { go, signal }; if (signal) signal.addEventListener('abort', () => { const k = wait.indexOf(w); if (k >= 0) { wait.splice(k, 1); no(new DOMException('', 'AbortError')); } }, { once: true }); if (low) wait.push(w); else { let k = wait.findIndex((q) => q.low); if (k < 0) k = wait.length; wait.splice(k, 0, w); } w.low = !!low; next(); });
-    const ac = new AbortController(), off = () => ac.abort(), t = setTimeout(off, 15000); if (signal) { if (signal.aborted) off(); signal.addEventListener('abort', off, { once: true }); }
+    const ac = new AbortController(), off = () => ac.abort(); let t = setTimeout(off, 15000); if (signal) { if (signal.aborted) off(); signal.addEventListener('abort', off, { once: true }); }
     try {
       const r = await fetch(u, { signal: ac.signal }); if (!r.ok) { const e = new Error('照片 ' + r.status); e.status = r.status; throw e; }
-      const b = await r.blob(); keep(key, b);
-      if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 100 ? 0 : trim(c))).catch(() => {});   // 空間不夠：不存也能看
+      if (low && key.indexOf('/s/') > 0 && !/webp/.test(r.headers.get('Content-Type') || '')) { ac.abort(); return null; }   // NAS 還沒做小圖，給的是大圖：預先存的時候不抓
+      let b; if (r.body && r.body.getReader) { const rd = r.body.getReader(), l = []; for (;;) { const x = await rd.read(); if (x.done) break; l.push(x.value); clearTimeout(t); t = setTimeout(off, 15000); } b = new Blob(l, { type: r.headers.get('Content-Type') || '' }); } else b = await r.blob();
+      if (!low) keep(key, b);
+      if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 300 ? 0 : trim(c))).catch(() => {});   // 空間不夠：不存也能看
       return b;
     } finally { clearTimeout(t); run--; next(); }
   }
@@ -399,12 +401,27 @@
       })();
     },
     stop(im) { const j = jobs.get(im); if (!j) return false; jobs.delete(im); j.ac.abort(); if (j.im) { j.im.onload = j.im.onerror = null; j.im.src = ''; } if (j.raw) { im.onload = im.onerror = null; if (!im.complete) im.removeAttribute('src'); } return true; },
-    /* 有空時先存好接下來的小圖，往下滑、下次打開就不用等 */
-    async ahead(refs, w, signal) {
-      const c = await box(); if (!c || plain) return; let k = 0, bad = 0;
-      const one = async () => { while (k < refs.length && bad < 4 && !signal.aborted) { const u = TH.photoUrl(refs[k++], w), key = picKey(u); if (!key || mem.has(key)) continue; await seen(); try { if (!(await c.match(key))) await grab(u, key, c, signal, true); } catch (e) { bad++; } } };
-      await Promise.all([one(), one()]);
+    /* 有空時把整本的小圖先存好，從 at()（正在看的那張）往後、往前找最近的；滑到哪就先存哪附近（使用者 2026-12-27：放著五分鐘，後面幾天還是空白） */
+    async ahead(refs, w, signal, at) {
+      const c = await box(); if (!c || plain) return; let bad = 0; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // 請手機不要自己清掉
+      const have = new Set((await c.keys()).map((k) => k.url)), left = new Map();
+      refs.forEach((r, i) => { if (!isNas(r)) return; const u = TH.photoUrl(r, w), key = picKey(u); if (key && !have.has(new URL(key).href)) left.set(i, [u, key]); });
+      const pick = () => { const n = refs.length, a = at ? at() : 0; for (let d = 0; d < n; d++) for (const i of [a + d, a - d]) if (left.has(i)) { const x = left.get(i); left.delete(i); return x; } return null; };
+      const one = async () => {
+        while (left.size && bad < 8 && !signal.aborted) {
+          await seen(); if (signal.aborted) return; const x = pick(); if (!x) return;
+          try { if (!(await c.match(x[1]))) await grab(x[0], x[1], c, signal, true); bad = 0; } catch (e) { if (signal.aborted) return; bad++; await nap(3000); }
+        }
+      };
+      await Promise.all([one(), one(), one()]);
     },
+    /* 「我」頁的照片暫存：張數和大約大小（抽樣估，全部讀一次太慢） */
+    async stored() {
+      const c = await box(); if (!c) return { n: 0, bytes: 0 }; const ks = await c.keys(); let bytes = 0;
+      for (const z of ['/s/', '/m/']) { const l = ks.filter((k) => k.url.includes('photo.local' + z)), step = Math.max(1, Math.floor(l.length / 24)), pick = l.filter((_, i) => i % step === 0); let sum = 0; for (const k of pick) { const r = await c.match(k); if (r) sum += (await r.blob()).size; } if (pick.length) bytes += sum / pick.length * l.length; }
+      return { n: ks.length, bytes };
+    },
+    async forget() { mem.clear(); boxP = null; if (window.caches) await caches.delete(PICS); },
     /* 頁面上的 <img data-ref data-rw>：快看到才載入；換頁就取消 */
     lazy(root) {
       const l = [...root.querySelectorAll('img[data-ref]')], here = location.hash;
