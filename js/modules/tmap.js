@@ -126,27 +126,37 @@
   M.trip = (o, day) => M.open({ groups: M.groupsOf(o), day, trip: o });
 
   /* ---------- 離線範圍 ---------- */
-  M.pts = (o) => M.groupsOf(o).flatMap((g) => g.pts).filter((p) => TH.look.kind(p.x) !== 'move' || K.setOf(p) !== 'tw');
+  /* 只算排進行程的（待排的還不一定會去）；一站都還沒排才全部算。排行程時用線上的地圖，不用下載（使用者 2026-12-27） */
+  M.pts = (o, days) => { const G = M.groupsOf(o), L = G.filter((g) => g.day > 0); return (L.length ? L : G).filter((g) => !days || days.has(g.day)).flatMap((g) => g.pts.map((p) => Object.assign({}, p, { day: g.day }))).filter((p) => TH.look.kind(p.x) !== 'move' || K.setOf(p) !== 'tw'); };
+  /** 行程裡哪些地方這支手機還沒有詳細地圖 → { total, miss:[{day,name}], any（有沒有這個國家的檔案） } */
+  M.need = async (o) => {
+    const seen = {}, L = M.pts(o).filter((p) => { const k = p.lat.toFixed(4) + ',' + p.lng.toFixed(4); return seen[k] ? false : (seen[k] = 1); }), can = L.filter((p) => K.setOf(p)), parts = (await M.areas()).flatMap((a) => a.parts);
+    return { total: can.length, miss: can.filter((p) => !parts.length || !K.covers(parts, [p])).map((p) => ({ day: p.day, name: p.name })), any: can.length > 0 };
+  };
   M.tripArea = async (o) => (await M.areas()).filter((a) => a.trip === o.id);
-  M.sheet = async function (o, map) {
-    const all = M.pts(o), sets = [...new Set(all.map(K.setOf))].filter(Boolean), card = TH.sheet.open('<div class="v2" id="ofm"></div>', null, { onClose: () => { ctl.stop = true; } }), box = TH.$('#ofm', card), ctl = { stop: false }, st = { pick: 'm', msg: '', busy: false, size: {} };
-    const parts = (k, set) => (k === 'v' ? K.view(map.getBounds().toArray().flat()) : K.trip(all.filter((p) => K.setOf(p) === set), k)), setsOf = (k) => { if (k !== 'v') return sets; const c = map.getCenter(); return [K.setOf({ lat: c.lat, lng: c.lng })].filter(Boolean); };
+  M.sheet = async function (o, map, done) {
+    const full = M.pts(o), DAYS = [...new Set(full.map((p) => p.day))].filter((d) => d > 0), need0 = await M.need(o), left = new Set(need0.miss.map((x) => x.day)), pickD = new Set(need0.miss.length && need0.miss.length < need0.total ? DAYS.filter((d) => left.has(d)) : DAYS);
+    const all = () => (DAYS.length > 1 ? full.filter((p) => pickD.has(p.day)) : full), sets = () => [...new Set(all().map(K.setOf))].filter(Boolean), card = TH.sheet.open('<div class="v2" id="ofm"></div>', null, { onClose: () => { ctl.stop = true; if (done) setTimeout(done, 0); } }), box = TH.$('#ofm', card), ctl = { stop: false }, st = { pick: 'm', msg: '', busy: false, size: {} };
+    const parts = (k, set) => (k === 'v' ? K.view(map.getBounds().toArray().flat()) : K.trip(all().filter((p) => K.setOf(p) === set), k)), setsOf = (k) => { if (k !== 'v') return sets(); const c = map.getCenter(); return [K.setOf({ lat: c.lat, lng: c.lng })].filter(Boolean); };
     const OPT = Object.entries(K.SIZE).map(([k, v]) => [k, v[0], v[1]]).concat(map ? [['v', '現在畫面的範圍', '先把地圖移到想要的地方']] : []);
     const draw = async () => {
-      const A = await M.areas(), mine = A.filter((a) => a.trip === o.id), sum = A.reduce((m, a) => m + (a.bytes || 0), 0);
-      box.innerHTML = '<h1 class="serif">離線地圖</h1><p class="cap">存到這支手機，沒網路也看得到街道、車站和行程上的點。每支手機要各下載一次。</p>' +
+      const A = await M.areas(), mine = A.filter((a) => a.trip === o.id), sum = A.reduce((m, a) => m + (a.bytes || 0), 0), N = await M.need(o), md = {}; N.miss.forEach((x) => (md[x.day] = (md[x.day] || 0) + 1));
+      box.innerHTML = '<h1 class="serif">離線地圖</h1><p class="cap">排行程時有網路就能看，不用下載。出發前再把要去的地方存進手機，每支手機各存一次。</p>' +
+        (N.any ? '<p class="ln">' + icon(N.miss.length ? 'circle-help' : 'check', 18) + (N.miss.length ? '行程 ' + N.total + ' 個地方，還有 ' + N.miss.length + ' 個沒有詳細地圖' : '行程 ' + N.total + ' 個地方都有詳細地圖了') + '</p>' : '') +
+        (DAYS.length > 1 ? '<h2 class="sec">哪幾天要詳細地圖</h2><div class="vchips">' + DAYS.map((d) => '<button data-day="' + d + '" aria-pressed="' + pickD.has(d) + '"' + (st.pick === 'v' ? ' disabled' : '') + '>Day ' + d + (N.any && !md[d] ? ' ✓' : '') + '</button>').join('') + '</div>' : '') +
         (mine.length ? '<div class="vcard rows">' + mine.map((a) => { const d = new Date(a.at); return '<div class="btw ofr"><span class="grow"><b>' + esc(a.name) + '</b><small>' + K.mb(a.bytes || 0) + '，' + (d.getMonth() + 1) + '/' + d.getDate() + ' 下載</small></span><button class="icb s" data-rm="' + esc(a.id) + '" aria-label="刪除 ' + esc(a.name) + '">' + icon('trash-2', 20) + '</button></div>'; }).join('') + '</div>' : '') +
-        '<h2 class="sec">' + (mine.length ? '擴大範圍' : '要多大') + '</h2><div class="vcard rows">' + OPT.map((q) => '<button class="tk" data-k="' + q[0] + '" role="radio" aria-checked="' + (st.pick === q[0]) + '"><span class="rd"></span><span class="grow"><b>' + q[1] + '</b><small>' + q[2] + '</small></span><small class="sz">' + esc(st.size[q[0]] || '') + '</small></button>').join('') + '</div>' +
+        '<h2 class="sec">' + '要多詳細' + '</h2><div class="vcard rows">' + OPT.map((q) => '<button class="tk" data-k="' + q[0] + '" role="radio" aria-checked="' + (st.pick === q[0]) + '"><span class="rd"></span><span class="grow"><b>' + q[1] + '</b><small>' + q[2] + '</small></span><small class="sz">' + esc(st.size[q[0]] || '') + '</small></button>').join('') + '</div>' +
         '<div class="prg"' + (st.busy ? '' : ' hidden') + '><i></i></div>' + (st.msg ? '<div class="note amber sm"><span>' + esc(st.msg) + '</span></div>' : '') + '<button class="vbtn main" id="of_ok">' + (st.busy ? '取消下載' : '下載') + '</button>' + (sum > (mine.reduce((m, a) => m + (a.bytes || 0), 0)) ? '<p class="cap mid">所有旅程的離線地圖共 ' + K.mb(sum) + '</p>' : '') + '<p class="cap mid">地圖資料 © OpenStreetMap</p>';
+      box.querySelectorAll('[data-day]').forEach((b) => (b.onclick = () => { if (st.busy) return; const d = +b.dataset.day; if (pickD.has(d)) { if (pickD.size < 2) return TH.toast('至少留一天'); pickD.delete(d); } else pickD.add(d); st.size = {}; st.msg = ''; draw(); size(st.pick); }));
       box.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { if (st.busy) return; st.pick = b.dataset.k; st.msg = ''; draw(); size(st.pick); }));
       box.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = async () => { if (st.busy || !confirm('從這支手機刪除這個離線範圍？')) return; await M.remove(b.dataset.rm); st.size = {}; draw(); }));
       TH.$('#of_ok', box).onclick = () => (st.busy ? (ctl.stop = true) : get());
     };
-    const size = async (k) => { if (st.size[k]) return; st.size[k] = '計算中'; draw(); try { let n = 0; for (const s of setsOf(k)) n += (await M.plan(parts(k, s), s)).bytes; st.size[k] = n ? '約 ' + K.mb(n) : '已經有了'; } catch (e) { st.size[k] = ''; st.msg = say(e); } if (box.isConnected && !st.busy) draw(); };
+    const size = async (k) => { if (st.size[k]) return; const S = st.size; S[k] = '計算中'; draw(); try { let n = 0; for (const s of setsOf(k)) n += (await M.plan(parts(k, s), s)).bytes; S[k] = n ? '約 ' + K.mb(n) : '已經有了'; } catch (e) { S[k] = ''; st.msg = say(e); } if (box.isConnected && !st.busy) draw(); };
     const get = async () => {
       const k = st.pick, L = setsOf(k); if (!L.length) { st.msg = '這趟的國家還沒有離線地圖，目前有：' + Object.values(K.SETS).map((q) => q[0]).join('、'); return draw(); }
       st.busy = true; st.msg = ''; ctl.stop = false; await draw(); const bar = (v) => { const i = box.querySelector('.prg i'); if (i) i.style.width = Math.round(v * 100) + '%'; }; let ok = true;
-      try { for (const s of L) { const q = parts(k, s), pl = await M.plan(q, s), nm = (OPT.find((w) => w[0] === k) || [])[1] + (k === 'v' ? '' : '（' + K.SETS[s][0] + '）'); ok = ok && (await M.download({ id: o.id + ':' + (k === 'v' ? 'v' + Date.now() : k + s), trip: o.id, name: nm, set: s, parts: q }, pl, ctl, bar)); if (!ok) break; } st.msg = ok ? '' : '已取消。再按一次下載會接著抓'; if (ok) { TH.toast('離線地圖存好了'); st.size = {}; } } catch (e) { st.msg = say(e); }
+      try { for (const s of L) { const q = parts(k, s), pl = await M.plan(q, s), nm = (OPT.find((w) => w[0] === k) || [])[1] + (k === 'v' ? '' : '（' + K.SETS[s][0] + '）' + (pickD.size < DAYS.length ? 'Day ' + [...pickD].sort((a, b) => a - b).join('、') : '')); ok = ok && (await M.download({ id: o.id + ':' + (k === 'v' ? 'v' + Date.now() : k + s + (pickD.size < DAYS.length ? [...pickD].sort((a, b) => a - b).join('-') : '')), trip: o.id, name: nm, set: s, parts: q }, pl, ctl, bar)); if (!ok) break; } st.msg = ok ? '' : '已取消。再按一次下載會接著抓'; if (ok) { TH.toast('離線地圖存好了'); st.size = {}; const r = new Set((await M.need(o)).miss.map((x) => x.day)), nx = DAYS.filter((d) => r.has(d)); if (nx.length) { pickD.clear(); nx.forEach((d) => pickD.add(d)); } } } catch (e) { st.msg = say(e); }
       st.busy = false; if (box.isConnected) draw();
     };
     await draw(); size(st.pick);
