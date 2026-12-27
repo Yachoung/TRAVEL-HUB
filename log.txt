@@ -1,0 +1,1 @@
+還沒設定 GEMINI_API_KEY，環境正常
