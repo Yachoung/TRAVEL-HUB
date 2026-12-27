@@ -76,7 +76,7 @@ def fake(cmd):
     try: return RC(E._worker(Path(cmd[-1])))
     except Killed: return RC(-9)
 sys.modules["enhance"], E.subprocess = E, type("S", (), {"run": staticmethod(fake)})
-iso = lambda: E.run_isolated([day2], {}, st2, tmp, log, tmp / "trips.json", chunk=2)
+iso = lambda: E.run_isolated([day2], {"workers": 1}, st2, tmp, log, tmp / "trips.json", chunk=2)
 r = iso(); ok = [x for x in r if x["status"] == "已修圖"]
 assert len(ok) == 6 and bad["n"] == 2 and len(list(day2.glob("*_edit.jpg"))) == 6, (r, bad)
 assert sum("中斷" in x["actions"] for x in r) == 1 and len(json.loads((st2 / "retouch_state.json").read_text(encoding="utf-8"))["done"]) == 6
@@ -90,6 +90,37 @@ iso3 = lambda: E.run_isolated([day3], {}, st3, tmp, log, tmp / "trips.json")
 os.environ["SORTER_STOP"] = str(time.time() + E.LEAVE_SEC - 60); assert iso3() == [] and not list(day3.glob("*_edit.jpg"))
 os.environ["SORTER_STOP"] = str(time.time() + E.LEAVE_SEC + 600); assert len(iso3()) == 2
 del os.environ["SORTER_STOP"]
+# 同時修兩張：真的有同時、大檔一次一張、結果跟一次一張一模一樣；中斷時不會冤枉到旁邊那張
+import threading
+day4 = tmp / "photo" / "測試" / "Day4 12-14 大阪"; day4.mkdir()
+for i in range(1, 9): Image.fromarray(np.roll(warm, i * 40, 1)).save(day4 / f"12-14_12000{i}_粗勇_IMG_{i}.jpg", quality=95)
+gate, now_n, top = threading.Lock(), [0], [0]
+def slow(img, *a):
+    with gate: now_n[0] += 1; top[0] = max(top[0], now_n[0])
+    time.sleep(.1)
+    try: return real(img, *a)
+    finally:
+        with gate: now_n[0] -= 1
+def go(n, mp=None):
+    top[0] = 0; s = tmp / f"state4_{n}_{mp}"; s.mkdir()
+    for f in day4.glob("*_edit.jpg"): f.unlink()
+    keep = E._megapixels
+    if mp: E._megapixels = lambda p: mp
+    r = E.run_enhance([day4], {"workers": n}, s, tmp, True, log, ps, trips); E._megapixels = keep
+    d = json.loads((s / "retouch_state.json").read_text(encoding="utf-8"))["done"]
+    return len(r), len(d), top[0], {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in day4.glob("*_edit.jpg")}
+E.enhance = slow
+one, two, big = go(1), go(2), go(2, 40)
+assert one[:3] == (8, 8, 1) and two[:3] == (8, 8, 2) and big[:3] == (8, 8, 1) and one[3] == two[3] == big[3] and len(one[3]) == 8, (one[:3], two[:3], big[:3])
+st5 = tmp / "state5"; st5.mkdir(); target = np.asarray(Image.open(day4 / "12-14_120003_粗勇_IMG_3.jpg"))[:, :, ::-1]; hit = [0]
+def boom2(img, *a):
+    if np.array_equal(img, target): hit[0] += 1; raise Killed
+    return slow(img, *a)
+E.enhance = boom2
+for f in day4.glob("*_edit.jpg"): f.unlink()
+r = E.run_isolated([day4], {}, st5, tmp, log, tmp / "trips.json")
+assert hit[0] == 2 and len(list(day4.glob("*_edit.jpg"))) == 7 and sum("中斷" in x["actions"] for x in r) == 1, (hit, r)
+E.enhance = real
 # 大頭照：記憶體不跟著臉變大，亮度結果跟小圖一致
 import resource
 p = np.zeros((106, 2), np.float32)

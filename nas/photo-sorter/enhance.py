@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,8 @@ STANDARD_FILE = Path(__file__).with_name("retouch_standard.json")
 KEEP_OLD_DAYS = 30
 # 一天最多修多久、幾張（12/26 實測每張約 5.7 秒）；收工前留 3 小時給展示版（約 2 小時 20 分）和認臉，剩下的時間轉影片
 MAX_MINUTES, MAX_PER_RUN, LEAVE_SEC = 600, 8000, 3 * 3600
+# 同時修幾張（使用者 2026-12-27：記憶體用到約 80% 可以）；兩張加起來超過 BIG_MP 百萬畫素就一次一張（單眼 4,000 萬、手機 4,800 萬），記憶體才不會爆
+WORKERS, BIG_MP = 2, 30
 # 照片沒有 GPS 時，用旅程時區的大概位置算日落
 TZ_PLACE = {"Asia/Tokyo": (35.0, 135.7), "Asia/Taipei": (23.7, 121.0), "Europe/Vienna": (48.2, 16.4), "Asia/Seoul": (37.5, 127.0)}
 
@@ -483,9 +486,24 @@ def _purge(old_root: Path):
             pass
 
 
+def _megapixels(p: Path) -> float:
+    from PIL import Image
+    try:
+        with Image.open(p) as im:
+            return im.width * im.height / 1e6
+    except Exception:
+        return BIG_MP                                   # 看不出大小就單獨修
+
+
+def _fail(p: Path, e: Exception, tmp: Path, log) -> dict:
+    log.warning("修圖失敗 %s：%s", p, e)
+    tmp.unlink(missing_ok=True)
+    return dict(status="錯誤", folder=p.parent.name, file=p.name, actions=str(e), verdict="")
+
+
 def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps, trips=(), on_row=None) -> list[dict]:
     std = load_standard()
-    cfg = {"max_per_run": MAX_PER_RUN, "max_minutes": MAX_MINUTES, "quality": 92, **cfg_in}
+    cfg = {"max_per_run": MAX_PER_RUN, "max_minutes": MAX_MINUTES, "quality": 92, "workers": WORKERS, **cfg_in}
     by_folder = {t.folder: t for t in trips}
     state_file, old_root = state_dir / "retouch_state.json", state_dir / "old_edits"
     state = _json(state_file, {})
@@ -506,11 +524,11 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     hurt = state.setdefault("hurt", {})                 # 修到這張時整個被停掉（記憶體不夠）：[檔案大小, 次數]，兩次就跳過
     now = state_dir / "retouch_now.txt"
     if execute and now.exists():
-        r = now.read_text(encoding="utf-8")
-        size = next((p.stat().st_size for p in photos if rel(p) == r), None)
-        if size is not None and r not in done:
-            hurt[r] = [size, hurt[r][1] + 1 if hurt.get(r, [0])[0] == size else 1]
-            log.warning("修圖：上次修到 %s 時中斷（第 %d 次）", r, hurt[r][1])
+        was = set(now.read_text(encoding="utf-8").splitlines())   # 同時修兩張時不知道是哪一張害的：都記一次，之後單獨修
+        for r, size in [(rel(p), p.stat().st_size) for p in photos if rel(p) in was]:
+            if r not in done:
+                hurt[r] = [size, hurt[r][1] + 1 if hurt.get(r, [0])[0] == size else 1]
+                log.warning("修圖：上次修到 %s 時中斷（第 %d 次）", r, hurt[r][1])
         _save(state_file, state)
         now.unlink()
     todo = []
@@ -539,12 +557,16 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     end = time.time() + cfg["max_minutes"] * 60
     if os.environ.get("SORTER_STOP"):                   # 白天跑的：留時間做展示版和認臉，不拖過收工時間
         end = min(end, float(os.environ["SORTER_STOP"]) - LEAVE_SEC)
-    for i, (p, r, size, old) in enumerate(batch):
-        if time.time() > end:                           # 新旅程一次進來很多張：做到時間到，其餘下次接著修
-            batch = batch[:i]
-            break
+    lock, room, busy, load, queue, crash = threading.Lock(), threading.Condition(), set(), [0.0], [], []
+
+    def mark(r, on):                                    # 正在修的記在檔案裡（呼叫時要拿著 lock）
+        (busy.add if on else busy.discard)(r)
+        now.write_text("\n".join(sorted(busy)), encoding="utf-8")
+
+    def one(p, r, size, old):
         tmp = p.with_name("." + p.stem + "_edit.jpg.part")
-        now.write_text(r, encoding="utf-8")
+        with lock:
+            mark(r, True)
         try:
             trip = by_folder.get(p.parent.parent.name)
             im, rgb, icc = _load(p)
@@ -556,31 +578,67 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
                 Image.fromarray(out[:, :, ::-1]).save(tmp, "JPEG", quality=cfg["quality"], exif=ps.exif_for_reencode(im).tobytes(),
                                                       icc_profile=icc, subsampling=0)
             im.close()
-            if old:                                     # 新的先做好，才換掉舊的
-                _retire(old, old_root)
-            if out is not None:
-                dst = p.with_name(f"{p.stem}_edit.jpg")
-                os.replace(tmp, dst)
-                new_size = dst.stat().st_size
-            redo.discard(r)
-            done[r] = [size, new_size, rep.verdict, rep.scene]
-            rows.append(dict(status="已修圖" if out is not None else rep.verdict, folder=p.parent.name, file=p.name,
-                             actions=info, verdict=rep.verdict))
+            row = dict(status="已修圖" if out is not None else rep.verdict, folder=p.parent.name, file=p.name,
+                       actions=info, verdict=rep.verdict)
         except Exception as e:
-            log.warning("修圖失敗 %s：%s", p, e)
-            tmp.unlink(missing_ok=True)
-            rows.append(dict(status="錯誤", folder=p.parent.name, file=p.name, actions=str(e), verdict=""))
-        if on_row:
-            on_row(rows[-1])
-        state["redo"] = sorted(redo)                    # 每張都記：中斷時才不會把剛修好的誤認成「家人手動修的」
-        _save(state_file, state)
-        if i % 50 == 49:
-            log.info("修圖：%d/%d", i + 1, len(batch))
+            row, rep = _fail(p, e, tmp, log), None
+        with lock:
+            if rep:
+                try:
+                    if old:                             # 新的先做好，才換掉舊的
+                        _retire(old, old_root)
+                    if out is not None:
+                        dst = p.with_name(f"{p.stem}_edit.jpg")
+                        os.replace(tmp, dst)
+                        new_size = dst.stat().st_size
+                    redo.discard(r)
+                    done[r] = [size, new_size, rep.verdict, rep.scene]
+                except Exception as e:
+                    row = _fail(p, e, tmp, log)
+            rows.append(row)
+            if on_row:
+                on_row(row)
+            state["redo"] = sorted(redo)                # 每張都記：中斷時才不會把剛修好的誤認成「家人手動修的」
+            _save(state_file, state)
+            mark(r, False)
+            if len(rows) % 50 == 0:
+                log.info("修圖：%d/%d", len(rows), len(batch))
+
+    def work():
+        while True:
+            with lock:
+                if not queue or crash or time.time() > end:   # 新旅程一次進來很多張：做到時間到，其餘下次接著修
+                    return
+                job = queue.pop(0)
+            mp = min(BIG_MP, _megapixels(job[0]))
+            with room:
+                room.wait_for(lambda: load[0] + mp <= BIG_MP or crash)
+                load[0] += mp
+            try:
+                if not crash:
+                    one(*job)
+            except BaseException as e:
+                crash.append(e)
+            finally:
+                with room:
+                    load[0] -= mp
+                    room.notify_all()
+
+    # 曾經中斷的最後單獨修，才知道是不是它的問題
+    for jobs, n in (([t for t in batch if t[1] not in hurt], max(1, cfg["workers"])), ([t for t in batch if t[1] in hurt], 1)):
+        queue[:] = jobs
+        ts = [threading.Thread(target=work) for _ in range(min(n, len(jobs)))]
+        for t in ts:
+            t.start()
+        for t in ts:
+            t.join()
+        if crash:
+            raise crash[0]
     state["redo"] = sorted(redo)
     _save(state_file, state)
     now.unlink(missing_ok=True)
-    if len(todo) > len(batch):
-        log.info("修圖：還有 %d 張留到下次", len(todo) - len(batch))
+    if len(todo) > len(rows):
+        log.info("修圖：還有 %d 張留到下次", len(todo) - len(rows))
     return rows
 
 

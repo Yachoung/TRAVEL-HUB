@@ -131,6 +131,7 @@ class FaceModel:
         import onnxruntime as ort
         so = ort.SessionOptions()
         so.intra_op_num_threads = max(1, (os.cpu_count() or 2) - 1)  # 留一顆核心給 NAS
+        so.enable_cpu_mem_arena = False                 # 不預留大塊記憶體：修一張從約 850 MB 降到 550 MB，速度一樣（12/27 雲端量的）
         prov = ["CPUExecutionProvider"]
         self.det = ort.InferenceSession(str(model_dir / "det_10g.onnx"), so, providers=prov)
         self.lmk = ort.InferenceSession(str(model_dir / "2d106det.onnx"), so, providers=prov)
