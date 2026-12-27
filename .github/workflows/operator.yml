@@ -1,0 +1,38 @@
+# AI 模擬操作者：假資料、假後端。金鑰放在 Settings › Secrets › GEMINI_API_KEY，不會寫進程式或報告。
+# 推上 operator-test 分支就跑一次；報告放在 operator-report 分支。
+name: AI 模擬操作者
+on:
+  push:
+    branches: [operator-test]
+permissions:
+  contents: write
+concurrency:
+  group: operator
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: 安裝瀏覽器和中文字型
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq fonts-noto-cjk fonts-noto-color-emoji
+          pip install playwright && python3 -m playwright install --with-deps chromium
+      - name: 先用固定劇本確認測試程式正常（不連 Gemini）
+        run: OP_OUT=/tmp/mock python3 tests-ui/operator/run.py --mock tests-ui/operator/script-ok.json --strict
+      - name: Gemini 操作
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          mkdir -p /tmp/operator
+          if [ -z "$GEMINI_API_KEY" ]; then echo '還沒設定 GEMINI_API_KEY，環境正常' | tee /tmp/operator/log.txt; exit 0; fi
+          set -o pipefail
+          python3 -u tests-ui/operator/run.py 2>&1 | tee /tmp/operator/log.txt
+      - name: 存報告
+        if: always()
+        run: |
+          mkdir -p /tmp/operator && cd /tmp/operator
+          [ -f log.txt ] || echo '前面的步驟失敗，沒有跑到 Gemini' > log.txt
+          git init -q -b operator-report && git add -A
+          git -c user.name=operator -c user.email=operator@users.noreply.github.com commit -qm "模擬操作報告 ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" operator-report

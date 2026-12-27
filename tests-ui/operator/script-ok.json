@@ -1,0 +1,23 @@
+[
+ {"action":"tap","find":"text=大阪冬天小旅行"},
+ {"action":"tap","find":"text=日本環球影城"},
+ {"action":"done","answer":"早上 7 點 54 分出門，第一站日本環球影城"},
+
+ {"action":"tap","find":"text=大阪冬天小旅行"},
+ {"action":"tap","find":"text=打開今天"},
+ {"action":"tap","find":"text=環球影城門票"},
+ {"action":"done","answer":"條碼打開了"},
+
+ {"action":"tap","find":"text=大阪冬天小旅行"},
+ {"action":"tap","find":"text=預算記帳"},
+ {"action":"tap","find":"#b_new"},
+ {"action":"type","find":"#e_t","text":"串炸晚餐"},
+ {"action":"type","find":"#e_a","text":"6000"},
+ {"action":"tap","find":"#e_c"},
+ {"action":"choose","text":"日圓"},
+ {"action":"tap","find":"#e_p"},
+ {"action":"choose","text":"太太"},
+ {"action":"tap","find":".sheet-card .chip:has-text(\"小明\")"},
+ {"action":"tap","find":"#e_s"},
+ {"action":"done","answer":"記好了"}
+]
