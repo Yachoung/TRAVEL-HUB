@@ -18,9 +18,12 @@ with sync_playwright() as p:
     # 再打開：自動只選還沒有的那天；不會把前面存的蓋掉
     g.locator('.tk:has-text("詳細地圖")').click();g.wait_for_timeout(500);assert [g.get_attribute(f'[data-day="{d}"]','aria-pressed') for d in (1,2,3)]==['false','false','true'];g.click('#of_ok');g.wait_for_timeout(500);assert '都有詳細地圖了' in g.inner_text('#ofm') and g.evaluate('A.length')==2
     g.click('.sheet-x');g.wait_for_timeout(500);assert '4 / 4' in g.locator('.tk:has-text("詳細地圖")').inner_text()
-    # 旅程首頁也要有入口；結束的旅程沒有
-    g.evaluate("A.length=0");g.wait_for_timeout(3000);g.evaluate("h=>TH.go(h)",'#/trips/'+T);g.wait_for_selector('#tmap');assert '0 / 4' in g.inner_text('#tmap');g.wait_for_timeout(600);shot('trip');g.click('#tmap');g.wait_for_selector('#of_ok');g.wait_for_timeout(400);g.click('#of_ok');g.wait_for_timeout(500);g.click('.sheet-x');g.wait_for_timeout(700);assert '都存好了' in g.inner_text('#tmap')
-    T2=g.evaluate("async()=>{const b=await TH.docs.save('trip',{name:'去過的',country:'日本',start:'2024-04-03',end:'2024-04-04',stage:'plan'});await TH.docs.save('stop',{day:1,order:1,name:'清水寺',lat:34.9949,lng:135.785},{trip:b.id});return b.id}");g.evaluate("h=>TH.go(h)",'#/trips/'+T2);g.wait_for_selector('.trip h1:has-text("去過的")');assert g.locator('#tmap').count()==0
+    # 還早：旅程首頁不吵、行前準備不把地圖當成先做的事。出發前 7 天：兩邊都提醒；都存好就不提醒
+    g.evaluate("A.length=0");g.wait_for_timeout(2500);home=lambda:(g.evaluate("h=>TH.go(h)",'#/trips/'+T),g.wait_for_selector('.trip h1'),g.wait_for_timeout(500),g.locator('#tmap').count())[-1]
+    assert home()==0
+    g.evaluate("async T=>{const f=n=>{const d=new Date(Date.now()+n*864e5);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};await TH.docs.patch(T,{start:f(5),end:f(7),noBook:['機票','住宿']})}",T)
+    assert home()==1;shot('trip');g.evaluate("h=>TH.go(h)",'#/before/'+T);g.wait_for_timeout(800);t=g.inner_text('.nx');assert '下載詳細地圖' in t and '還有 4 個' in t,t;shot('remind')
+    g.click('.nx [data-do=map]');g.wait_for_selector('#of_ok');g.wait_for_timeout(400);g.click('#of_ok');g.wait_for_timeout(500);g.click('.sheet-x');g.wait_for_timeout(700);assert '下載詳細地圖' not in g.inner_text('.nx') and home()==0
     g.evaluate("h=>TH.go(h)",'#/before/'+T);g.wait_for_timeout(700)
     # 出發前又加一站：會提醒少一個
     g.evaluate("T=>TH.docs.save('stop',{day:2,order:2,name:'嵐山',cat:'神社・寺',stay:60,lat:35.0094,lng:135.6668,geoLevel:'精準'},{trip:T})",T);g.evaluate("TH.render()");g.wait_for_timeout(700);assert '4 / 5' in g.locator('.tk:has-text("詳細地圖")').inner_text()

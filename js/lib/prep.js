@@ -3,7 +3,7 @@
  * 所以行程卡刪掉，沒完成的自動消失；換日期，期限跟著改（規則書 6-2）。 */
 (function (root) {
   'use strict';
-  const FAR = 60, CHECK_DAYS = 3;
+  const FAR = 60, CHECK_DAYS = 3, MAP_DAYS = 7;
   const diff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
   const add = (d, n) => (d ? new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10) : '');
   const md = (d) => (d ? +d.slice(5, 7) + '/' + +d.slice(8, 10) : '');
@@ -84,16 +84,18 @@
     if (cx && cx.left <= 3) return { t: 'cancel', x: cx };
     if (c.finals.bad.length) return { t: 'bad', x: c.finals.bad[0] };
     if (left != null && left <= 1 && !c.packed) return { t: 'pack' };
+    const mp = left != null && left >= 0 && left <= MAP_DAYS && c.maps ? c.maps.miss.length : 0; if (mp && left <= 1) return { t: 'map', n: mp };   // 詳細地圖：出發前 7 天才提醒，排行程時不吵（使用者 2026-12-27 16:29）
     if (c.finals.open && c.finals.done < c.finals.items.length) return { t: 'look', n: c.finals.items.length - c.finals.done };
     const bk = c.books.find((b) => !b.done); if (bk) return { t: 'book', x: bk, n: c.books.filter((b) => !b.done).length };
     if (due) return { t: 'todo', x: due };
     if (cx && cx.left <= 14) return { t: 'cancel', x: cx };
     if (left != null && left <= CHECK_DAYS && !c.packed) return { t: 'pack' };
+    if (mp) return { t: 'map', n: mp };
     const td = c.todos.find((t) => !t.done); if (td) return { t: 'todo', x: td };
     const li = c.list.find((t) => !t.done); if (li) return { t: 'list', x: li, n: c.list.filter((t) => !t.done).length };
     return { t: 'ok' };
   }
   const wear = (lo, hi, wet) => (hi <= 5 ? '羽絨外套、毛帽、手套' : hi <= 12 ? '厚外套、毛衣' : hi <= 18 ? '薄外套，裡面多一層' : hi <= 24 ? '長袖或薄外套' : '短袖') + (hi - lo >= 10 ? '，早晚溫差大' : '') + (wet ? '，帶傘' : '');
-  const api = { cancels, leftTxt, books, basics, home, autos, merge, finals, next, wear, diff, add, md, FAR, CHECK_DAYS };
+  const api = { cancels, leftTxt, books, basics, home, autos, merge, finals, next, wear, diff, add, md, FAR, CHECK_DAYS, MAP_DAYS };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_PREP = api;
 })(this);

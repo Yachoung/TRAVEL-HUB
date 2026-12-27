@@ -27,6 +27,7 @@ test('最後看一眼：3 天內看過才算；行程換天要重看', () => {
 test('先做這件：快到期的取消最急，都做完就說準備好了', () => {
   const e = { today: '2026-12-01', left: 7, packed: true, cancels: [], books: [], todos: [], list: [], finals: { open: false, items: [], done: 0, bad: [] } }, n = (x) => P.next(Object.assign({}, e, x)).t;
   A.equal(n({}), 'ok'); A.equal(n({ cancels: [{ left: 1 }], books: [{ done: false }] }), 'cancel'); A.equal(n({ cancels: [{ left: 10 }], books: [{ done: false }] }), 'book'); A.equal(n({ left: 1, packed: false, books: [{ done: false }] }), 'pack');
+  const maps = { miss: [1, 2], total: 3 }; A.equal(n({ left: 7, maps }), 'map'); A.equal(n({ left: 8, maps }), 'ok'); A.equal(n({ left: 7, maps, books: [{ done: false }] }), 'book'); A.equal(n({ left: 1, maps, books: [{ done: false }] }), 'map'); A.equal(n({ left: 3, maps: { miss: [], total: 3 } }), 'ok');
 });
 test('國家包：每支電話都有來源；台灣用國內清單；沒整理的國家不猜', () => {
   const j = C.of('日本'); A.ok(j.checkedAt && j.tel.every((t) => /^https:/.test(t.src))); A.ok(C.list(j).some((x) => /vjw/.test(x.url || ''))); A.ok(C.of('台灣').home); A.ok(C.of('奧地利').todo); A.equal(C.of('台灣、日本').name, '日本');

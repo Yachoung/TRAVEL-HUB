@@ -41,6 +41,7 @@
       bad: () => [x.s.data.name + ' 有問題', wd(x.date) + '，要換個計畫', ['去改行程', 'go', '#/plan/' + m.o.id + '/' + x.day]],
       look: () => ['最後看一眼', '還有 ' + n.n + ' 個地方要看有沒有臨時休息', ['開始看', 'go', base + 'check']],
       pack: () => ['把這趟存到手機', packTxt(m.pack), ['全部下載到手機', 'pack', '']],
+      map: () => ['下載詳細地圖', '行程還有 ' + n.n + ' 個地方沒存。用 Wi-Fi 下載，沒網路也能看', ['選哪幾天下載', 'map', '']],
       book: () => [x.name + ' 還沒訂', [wd(x.date), n.n > 1 ? '另外還有 ' + (n.n - 1) + ' 個' : ''].filter(Boolean).join('，'), ['看要訂的', 'go', base + 'book']],
       todo: () => [x.title, x.sub || (x.due ? P.md(x.due) + ' 前' : ''), ['看待辦', 'go', base + 'todo']],
       list: () => ['出發前清單還有 ' + n.n + ' 項', some(m.list, ''), ['看清單', 'go', base + 'list']],
