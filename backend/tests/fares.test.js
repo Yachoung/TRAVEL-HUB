@@ -18,7 +18,7 @@ test('機場清單：代碼三碼、不重複、沒有要避開的中港澳', ()
 const fake = require('./fake.js');
 function mk(left) {
   const st = { urls: [], left }, ok = (o) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(o) }), leg = (via, price) => ({ flights: [{ airline: 'X', departure_airport: { id: 'KHH' }, arrival_airport: { id: via } }, { airline: 'X', departure_airport: { id: via }, arrival_airport: { id: 'ZRH' } }], layovers: [{ id: via, name: via, duration: 120 }], price, total_duration: 900 });
-  const f = fake({ now: (x) => (x === 'yyyy-MM' ? '2026-12' : '2026-12-27'), cache: {}, fetch: (u) => { if (/account\.json/.test(u)) return ok({ total_searches_left: st.left }); st.urls.push(u); return ok({ best_flights: [leg('HKG', 50000), leg('BKK', 90000)], other_flights: [] }); } });
+  const f = fake({ now: (x) => (x === 'H' ? '9' : x === 'yyyy-MM' ? '2026-12' : '2026-12-27'), cache: {}, fetch: (u) => { if (/account\.json/.test(u)) return ok({ total_searches_left: st.left }); st.urls.push(u); if (/calendar/.test(u)) return ok({ prices: Array.from({ length: 40 }, (_, i) => ({ outbound_date: new Date(Date.UTC(2027, 1, 1 + i)).toISOString().slice(0, 10), price: 80000 + i * 1000 })) }); return ok({ best_flights: [leg('HKG', 50000), leg('BKK', 90000)], other_flights: [] }); } });
   const rows = [['啟用', '城市', '機場代碼', '備註', '來回天數'], [true, '大阪', 'KIX', '', '8'], [true, '沖繩', 'OKA', '', '8'], [false, '岡山', 'OKJ', '', '']], prices = [Array(13).fill('h'), ['2026-12-28 04:00:00', '沖繩', 'OKA', '2027-03-20', '六', '2027-03-28', '日', 8, '是', 2, 20000, 10000, ''], ['2026-12-28 04:00:00', '沖繩', 'OKA', '2027-03-21', '日', '2027-03-28', '日', 7, '是', 2, 14000, 7000, '', 'TNN'], ['2026-12-28 04:00:00', '熊本', 'KMJ', '2027-03-19', '五', '2027-03-26', '五', 7, '否', 2, 22000, 11000, '', 'TNN']];
   const sh = (r) => ({ rows: r, getLastRow: () => r.length, getLastColumn: () => Math.max(...r.map((x) => x.length)), getDataRange: () => ({ getValues: () => r.map((x) => x.slice()) }), appendRow: (x) => r.push(x), getRange: (a, b, n, m) => ({ getValues: () => r.slice(a - 1, a - 1 + n).map((x) => Array.from({ length: m }, (_, i) => x[b - 1 + i] ?? '')), setValues: (v) => v.forEach((q, i) => q.forEach((y, k) => { r[a - 1 + i][b - 1 + k] = y; })) }) });
   Object.assign(f.sheets, { 追蹤城市: sh(rows), 價格紀錄: sh(prices), 設定: sh([['每週掃描', '是']]) }); f.st = st; f.rows = rows; return f;
@@ -29,7 +29,7 @@ test('自己查：高雄、台南一次查；沒帶避開清單也會排除香�
   for (const x of [{ to: 'X' }, { ret: '2027-03-01' }, { from: ['PEK'] }, { out: '2026-01-01' }]) A.throws(() => f.call('fares.search', Object.assign({}, q, x)));
 });
 test('次數：留一週的份量給每週追蹤；關掉就能用；真的用完就停', () => {
-  const f = mk(6); A.equal(f.call('fares.quota', {}).keep, 6); A.throws(() => f.call('fares.search', q), /留給每週/); f.call('fares.set', { set: { weekly: false, avoid: [] } }); A.equal(f.sheets.設定.rows[0][1], '否'); A.equal(f.call('fares.search', q).outs.length, 1); A.deepEqual(f.call('fares.set', { set: {} }).avoid, ['CN']);
+  const f = mk(2); A.equal(f.call('fares.quota', {}).keep, 2); A.throws(() => f.call('fares.search', q), /留給每週/); f.call('fares.set', { set: { weekly: false, avoid: [] } }); A.equal(f.sheets.設定.rows[0][1], '否'); A.equal(f.call('fares.search', q).outs.length, 1); A.deepEqual(f.call('fares.set', { set: {} }).avoid, ['CN']);
   A.throws(() => mk(0).call('fares.search', q), /用完/);
 });
 test('航線：台南、高雄同一個目的地分開算；最多 14 條；熊本看週五', () => {
@@ -37,3 +37,14 @@ test('航線：台南、高雄同一個目的地分開算；最多 14 條；熊�
   const c = f.call('flights.cities', {}).cities, p = (a, b) => c.find((x) => x.from === a && x.code === b).best.pp; A.equal(p('KHH', 'OKA'), 10000); A.equal(p('TNN', 'OKA'), 7000); A.equal(p('TNN', 'KMJ'), 11000);
   f.call('fares.route', { from: 'KHH', code: 'KIX', on: false }); A.equal(f.rows[1][0], false); for (let i = 0; i < 11; i++) f.call('fares.route', { from: 'TNN', code: 'AA' + 'ABCDEFGHIJK'[i], name: 'x' }); A.throws(() => f.call('fares.route', { from: 'TNN', code: 'ZZZ', name: 'x' }), /最多/); A.throws(() => f.call('fares.route', { from: 'KHH', code: 'x' }));
 });
+
+test('市場行情：一天一個、換著查、排除中港和中東的航空公司；次數不夠就先不查；算得出便宜的價位', () => {
+  const f = mk(200); f.sheets.commands = { getDataRange: () => ({ getValues: () => [['h']] }), getRange: () => ({ setValues() {} }) }; const mkt = []; f.sheets.市場行情 = { rows: mkt, getLastRow: () => mkt.length + 1, appendRow: (x) => mkt.push(x.map((y) => (typeof y === 'string' ? y.replace(/^'/, '') : y))), getRange: () => ({ getValues: () => mkt }) };
+  f.props.hour = 1; const r = f.call('tick', {}); A.equal(r.market.code, 'ZRH'); A.match(decodeURIComponent(f.st.urls.pop()), /exclude_airlines=CA,MU.*CX/); A.equal(f.call('tick', {}).market, undefined);
+  const m = f.call('fares.market', {}).list[0]; A.equal(m.code, 'ZRH'); A.ok(m.p25 < m.mid && m.mid < m.p75); A.ok(m.m['2027-02'] < m.m['2027-03']);
+  const g = mk(30); g.sheets.commands = f.sheets.commands; A.match(g.call('tick', {}).market.skip, /留著/);
+});
+test('整個國家暫停、再打開會回到原本那幾條', () => {
+  const f = mk(100), on = () => f.rows.slice(1).filter((r) => r[0] === true).map((r) => r[2]); f.call('fares.land', { land: '日本', codes: ['KIX', 'OKA', 'OKJ'], on: false }); A.deepEqual(on(), []); f.call('fares.land', { land: '日本', codes: ['KIX', 'OKA', 'OKJ'], on: true }); A.deepEqual(on(), ['KIX', 'OKA']);
+});
+test('跟行情比：有那個月就看那個月', () => { const k = { mid: 50000, p25: 45000, p75: 55000, m: { '2027-07': 70000 } }; A.equal(F.versus(44000, k, '2027-03-01').level, 'low'); A.equal(F.versus(60000, k, '2027-03-01').level, 'high'); A.equal(F.versus(60000, k, '2027-07-01').level, 'low'); A.equal(F.versus(60000, null), null); });

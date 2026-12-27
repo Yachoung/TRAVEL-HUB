@@ -588,7 +588,7 @@ var HUB_EXPORT = (function () {
     var n = typeof j.total_searches_left === 'number' ? j.total_searches_left : typeof j.plan_searches_left === 'number' ? j.plan_searches_left : null; if (n === null) return null; c.put('serp_left', String(n), 600); return n;
   }
   /** 每週自動掃描要先保留的次數：開著就留下一次的份量 */
-  function serpKeep_() { try { var f = fareSet_(); return f.weekly ? fareRoutes_().filter(function (x) { return x.on; }).length * 3 : 0; } catch (e) { return 0; } }
+  function serpKeep_() { try { var f = fareSet_(); return f.weekly ? fareRoutes_().filter(function (x) { return x.on; }).length : 0; } catch (e) { return 0; } }
   function serp_(params) {
     var left = serpLeft_(), keep = left === null ? 0 : serpKeep_();
     if (left !== null && left <= keep) throw new Error(left <= 0 ? '這個月的查價次數用完了' : '這個月只剩 ' + left + ' 次，先留給每週自動掃描（關掉小旅行追蹤就可以用）');
@@ -612,9 +612,27 @@ var HUB_EXPORT = (function () {
     };
   }
   /* ---------- 機票：航線清單和開關（跟機票雷達共用「追蹤城市」「設定」兩張工作表） ---------- */
-  var FARE_KEYS = { weekly: true, gapWarn: 10000, gapGo: 20000, ground: 2400, avoid: ['CN', 'ME', 'RU'] }, HOMES = ['KHH', 'TNN', 'TPE'], FARE_MAX = 14;
+  var FARE_KEYS = { weekly: true, market: true, mkOff: [], gapWarn: 10000, gapGo: 20000, ground: 2400, avoid: ['CN', 'ME', 'RU'] }, HOMES = ['KHH', 'TNN', 'TPE'], FARE_MAX = 14;
   function radar_(name) { return SpreadsheetApp.openById(RADAR_SHEET).getSheetByName(name); }
   function fareSet_() { var o = {}, p = PropertiesService.getScriptProperties().getProperty('FARE_SET'); try { o = JSON.parse(p || '{}'); } catch (e) {} Object.keys(FARE_KEYS).forEach(function (k) { if (o[k] === undefined) o[k] = FARE_KEYS[k]; }); return o; }
+  /* ---------- 市場行情：每天查一個遠一點的目的地，一次拿到半年的價格，約一個月輪一遍（使用者 2026-12-27：頻率不用高、分佈要廣，好知道什麼價位算便宜） ----------
+   * 高雄出發、最多轉 1 次、玩 14 天（澳紐 10 天）。價格日曆不能指定不要在哪裡轉機，只能排除航空公司 → 排除中國、香港、中東的航空公司 */
+  var MK = 'ZRH LAX SYD FRA SFO MEL CDG SEA AKL LHR YVR BNE FCO JFK CHC VIE YYZ AMS HNL PRG MUC BCN MAD MXP LIS BUD ATH CPH ARN HEL KEF EDI'.split(' ');
+  var MK_NO = 'CA,MU,CZ,HU,MF,ZH,3U,FM,SC,HO,9C,CX,HX,UO,NX,EK,QR,EY,GF,SV,KU,WY,RJ,SU';
+  function mkSheet_() { var s = radar_('市場行情'); if (!s) { s = SpreadsheetApp.openById(RADAR_SHEET).insertSheet('市場行情'); s.appendRow(['日期', '出發', '到達', '玩幾天', '最早出發', '最晚出發', '筆數', '最低', '便宜（25%）', '中間', '偏貴（75%）', '最高', '各月中間價']); } return s; }
+  function mkRows_() { var s = radar_('市場行情'), n = s ? s.getLastRow() : 0; return n < 2 ? [] : s.getRange(2, 1, n - 1, 13).getValues().map(function (r) { return { at: gaDate_(r[0]), from: r[1], code: r[2], days: Number(r[3]), a: gaDate_(r[4]), b: gaDate_(r[5]), n: Number(r[6]), min: Number(r[7]), p25: Number(r[8]), mid: Number(r[9]), p75: Number(r[10]), max: Number(r[11]), m: JSON.parse(r[12] || '{}') }; }); }
+  /** 今天該查哪一個：開著的國家裡最久沒查的。次數不夠（要先留兩次每週掃描＋30 次給自己查）就不查 */
+  function mkDaily_(force) {
+    var p = PropertiesService.getScriptProperties(), t = today_(), s = fareSet_(); if (!s.market || (!force && p.getProperty('mk_d') === t)) return null;
+    var left = serpLeft_(true); if (left === null || left < serpKeep_() * 2 + 30) { p.setProperty('mk_d', t); return { skip: '次數先留著，剩 ' + left }; }
+    var L = mkRows_(), off = s.mkOff || [], last = function (c) { return L.filter(function (x) { return x.code === c; }).reduce(function (m, x) { return x.at > m ? x.at : m; }, ''); };
+    var code = MK.filter(function (c) { return off.indexOf(c) < 0; }).map(function (c, i) { return { c: c, i: i, t: last(c) }; }).sort(function (x, y) { return x.t < y.t ? -1 : x.t > y.t ? 1 : x.i - y.i; })[0]; if (!code) return null; code = code.c;
+    p.setProperty('mk_d', t); var days = /SYD|MEL|BNE|AKL|CHC|HNL/.test(code) ? 10 : 14, day = function (n) { return Utilities.formatDate(new Date(Date.now() + n * 86400000), 'Asia/Taipei', 'yyyy-MM-dd'); }, late = L.filter(function (x) { return x.code === code; }).length % 2, a = day(late ? 130 : 30), b = day(late ? 315 : 215);   // 輪流看近的半年、遠的半年
+    var j; try { j = serp_({ engine: 'google_flights_calendar', departure_id: 'KHH', arrival_id: code, type: 1, date_range_start: a, date_range_end: b, round_trip_days: days, adults: 2, stops: 2, exclude_airlines: MK_NO, currency: 'TWD', hl: 'zh-TW', gl: 'tw' }); } catch (e) { if (!/any results/i.test(e.message)) throw e; j = {}; }
+    var l = (j.prices || []).filter(function (x) { return x.price && x.outbound_date; }).map(function (x) { return { d: x.outbound_date, p: Math.round(x.price / 2) }; }), v = l.map(function (x) { return x.p; }).sort(function (x, y) { return x - y; }), q = function (k) { return v.length ? v[Math.floor((v.length - 1) * k)] : 0; }, by = {}, m = {};
+    l.forEach(function (x) { (by[x.d.slice(0, 7)] = by[x.d.slice(0, 7)] || []).push(x.p); }); Object.keys(by).forEach(function (k) { var w = by[k].sort(function (x, y) { return x - y; }); m[k] = w[Math.floor(w.length / 2)]; });
+    mkSheet_().appendRow(["'" + t, 'KHH', code, days, "'" + a, "'" + b, v.length, q(0), q(0.25), q(0.5), q(0.75), q(1), JSON.stringify(m)]); return { code: code, n: v.length, mid: q(0.5) };
+  }
   /** 查詢條件檢查好、轉成 SerpApi 的參數 */
   function fareArgs_(a) {
     var from = [].concat(a.from || 'KHH').filter(function (x) { return HOMES.indexOf(x) >= 0; }), to = String(a.to || '').toUpperCase(), day = /^20\d\d-\d\d-\d\d$/;
@@ -1118,6 +1136,7 @@ var HUB_EXPORT = (function () {
       for (var i = 1; i < rows.length; i++) if (rows[i][0] === 'tick') { if (!rows[i][2] && me < 0) me = i; else other.push(i); }
       other.forEach(function (k) { sh.getRange(k + 1, 3, 1, 3).setValues([['', '', '']]); });
       var r = gaDaily_(); if (!r.target) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
+      if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) >= 6) try { var mk = mkDaily_(); if (mk) r.market = mk; } catch (e) { r.mkWhy = String(e.message || e).slice(0, 200); }   // 每天一個目的地的行情
       return r;
     },
     /** 補一次景點介紹（測試、剛選好地區時用） */
@@ -1209,12 +1228,26 @@ var HUB_EXPORT = (function () {
     /** 改設定：weekly（每週追蹤開關）、價差、交通費、避開的地方。中國、香港、澳門不能關 */
     'fares.set': function (a, who) {
       need_(who, 'editor'); var s = fareSet_(), p = a.set || {};
-      if (typeof p.weekly === 'boolean') s.weekly = p.weekly;
+      if (typeof p.weekly === 'boolean') s.weekly = p.weekly; if (typeof p.market === 'boolean') s.market = p.market;
+      if (Array.isArray(p.mkOff)) s.mkOff = p.mkOff.filter(function (x) { return MK.indexOf(x) >= 0; });
       ['gapWarn', 'gapGo', 'ground'].forEach(function (k) { if (p[k] !== undefined && isFinite(Number(p[k]))) s[k] = Math.max(0, Math.min(200000, Math.round(Number(p[k])))); });
       if (Array.isArray(p.avoid)) s.avoid = ['CN'].concat(p.avoid.filter(function (x) { return x === 'ME' || x === 'RU'; }));
       PropertiesService.getScriptProperties().setProperty('FARE_SET', JSON.stringify(s));
       var sh = radar_('設定'); if (!sh) { sh = SpreadsheetApp.openById(RADAR_SHEET).insertSheet('設定'); sh.appendRow(['每週掃描', '是']); }   // 雷達看這一格決定星期一要不要掃
       sh.getRange(1, 1, 1, 2).setValues([['每週掃描', s.weekly ? '是' : '否']]); return s;
+    },
+    /** 市場行情：每個目的地最近兩次（近的半年、遠的半年）合起來看 */
+    'fares.market': function (a, who) {
+      need_(who, 'viewer'); var by = {}; mkRows_().filter(function (x) { return x.n > 0; }).forEach(function (x) { (by[x.code] = by[x.code] || []).push(x); });
+      return { all: MK, set: fareSet_(), list: Object.keys(by).map(function (c) { var l = by[c].slice(-2), avg = function (k) { return Math.round(l.reduce(function (s, x) { return s + x[k]; }, 0) / l.length); }, m = {}; l.forEach(function (x) { Object.keys(x.m).forEach(function (k) { m[k] = x.m[k]; }); }); return { code: c, days: l[0].days, at: l[l.length - 1].at, min: Math.min.apply(null, l.map(function (x) { return x.min; })), p25: avg('p25'), mid: avg('mid'), p75: avg('p75'), m: m }; }) };
+    },
+    /** 一次開關一整個國家的航線（例：暫時不去日本） */
+    'fares.land': function (a, who) {
+      need_(who, 'editor'); var c = [].concat(a.codes || []), on = a.on !== false, L = fareRoutes_(), n = L.filter(function (x) { return x.on; }).length, sh = radar_('追蹤城市'), last = JSON.parse(PropertiesService.getScriptProperties().getProperty('FARE_LAND') || '{}'), k = String(a.land || '');
+      var hit = L.filter(function (x) { return c.indexOf(x.code) >= 0; });
+      if (!on) { last[k] = hit.filter(function (x) { return x.on; }).map(function (x) { return x.from + '>' + x.code; }); PropertiesService.getScriptProperties().setProperty('FARE_LAND', JSON.stringify(last)); hit.forEach(function (x) { if (x.on) sh.getRange(x.row, 1, 1, 1).setValues([[false]]); }); }
+      else hit.filter(function (x) { return !x.on && (!(last[k] || []).length || last[k].indexOf(x.from + '>' + x.code) >= 0); }).forEach(function (x) { if (n < FARE_MAX) { n++; sh.getRange(x.row, 1, 1, 1).setValues([[true]]); } });   // 打開時回到關掉前的那幾條
+      return { routes: fareRoutes_() };
     },
     /** 新增航線、暫停或打開。開著的最多 14 條 */
     'fares.route': function (a, who) {

@@ -29,8 +29,13 @@
     if (diff >= s.gapWarn) return { pick: 'HOME', level: 'maybe', diff, text: '桃園每人可以省 ' + n(diff) + '（已扣交通費），可以考慮' };
     return { pick: 'HOME', level: 'home', diff, text: diff > 0 ? '桃園扣掉交通費只省 ' + n(diff) + '，選高雄比較划算' : '高雄比較便宜，加上交通費桃園每人多 ' + n(diff) };
   }
-  /** 每週追蹤一個月用幾次：每條航線 3 段，一個月約 4.35 週 */
-  const month = (n) => Math.round(n * 3 * 4.35);
-  const api = { AVOID, SET, MAX: 14, banned, clean, warn, advise, cheap, month };
+  /** 每週追蹤一個月用幾次：價格日曆一次查得到半年，每條航線一週 1 次，一個月約 4.35 週 */
+  const month = (n) => Math.round(n * 4.35);
+  /** 跟市場行情比（每人價）：同一個月有資料就看那個月，沒有就看整體 → { level: 'low'|'mid'|'high', text } */
+  function versus(pp, mk, out) {
+    if (!mk || !mk.mid || !pp) return null; const n = (x) => Math.round(x).toLocaleString('en-US'), mm = mk.m && mk.m[String(out || '').slice(0, 7)], k = mm ? mm / mk.mid : 1, lo = mk.p25 * k, hi = mk.p75 * k, lv = pp <= lo ? 'low' : pp <= hi ? 'mid' : 'high';
+    return { level: lv, text: (mm ? +String(out).slice(5, 7) + ' 月的行情' : '平常行情') + '大約 ' + n(lo) + '–' + n(hi) + '，這個價格' + { low: '算便宜', mid: '一般', high: '偏貴' }[lv] };
+  }
+  const api = { AVOID, SET, MAX: 14, banned, clean, warn, advise, cheap, month, versus };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_FARE = api;
 })(typeof window !== 'undefined' ? window : globalThis);
