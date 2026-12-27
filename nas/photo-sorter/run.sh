@@ -8,7 +8,9 @@ cd "$(dirname "$0")" || exit 1
 mkdir -p logs state
 # 白天 07:00 跑（12/24 使用者改；原本 03:00，硬碟聲影響睡眠）。盤中的股票程式也在這台，CPU 不夠時讓它們先用
 # 23:30 後不再開始新的影片、小圖和修圖（使用者 2026-12-27 改，原本 23:00）；23:30 後手動跑的不限
-H=$(date +%-H); [ -n "$SORTER_STOP" ] || { [ "$H" -ge 6 ] && [ "$(date +%H%M)" -lt 2330 ] && export SORTER_STOP=$(date -d 23:30 +%s); }
+# 更新後會重新執行這個檔案：收工時間照新版重算，不沿用舊版算好的（12/26 就因此還是 18:00 收工）。自己指定 SORTER_STOP 的照指定
+[ -n "$SORTER_STOP" ] && [ -z "$SORTER_UPDATED" ] && export SORTER_KEEP_STOP=1
+H=$(date +%-H); [ -n "$SORTER_KEEP_STOP" ] || { [ "$H" -ge 6 ] && [ "$(date +%H%M)" -lt 2330 ] && export SORTER_STOP=$(date -d 23:30 +%s); }
 docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_STOP "$@"; else command docker "$@"; fi; }
 # 上一次還沒跑完就不要再開一次（不更新、不動檔案）
 if [[ " $* " == *" --execute "* ]] && [ -n "$(docker ps -q -f name=photo-sorter- -f name=phone-import)" ]; then
