@@ -36,7 +36,8 @@ KEEP_OLD_DAYS = 30
 LONG = bool(os.environ.get("SORTER_LONG"))              # 還有很多張沒修：白天晚上都修（使用者 2026-12-27）；修完 run.sh 自動恢復只在白天跑
 MAX_MINUTES, MAX_PER_RUN, LEAVE_SEC = (1200, 20000, 3 * 3600) if LONG else (600, 8000, 3 * 3600)
 # 同時修幾張（使用者 2026-12-27：記憶體用到約 80% 可以）；兩張加起來超過 BIG_MP 百萬畫素就一次一張（單眼 4,000 萬、手機 4,800 萬），記憶體才不會爆
-WORKERS, BIG_MP = 2, 30
+# 50：手機 2,400 萬的也能兩張一起（雲端量最高約 1.2 GB，比單獨修一張 4,000 萬的還少）。12/27 用 30 時，首爾那種照片幾乎都變成一次一張
+WORKERS, BIG_MP = 2, 50
 # 照片沒有 GPS 時，用旅程時區的大概位置算日落
 TZ_PLACE = {"Asia/Tokyo": (35.0, 135.7), "Asia/Taipei": (23.7, 121.0), "Europe/Vienna": (48.2, 16.4), "Asia/Seoul": (37.5, 127.0)}
 
