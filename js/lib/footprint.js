@@ -34,13 +34,25 @@
   function fromPhotos(al, said) {
     const MIN = least(al), c = {}; (al.pts || []).forEach((p) => {
       if (AIR.some((a) => far(p[0], p[1], a[0], a[1]) < 3)) return; const w = at('W', p[0], p[1]); if (!w || (said && said.length && !said.includes(w))) return;
-      const o = c[w] || (c[w] = { n: 0, J: {}, T: {} }); o.n += p[2]; for (const k in SUB) if (w === SUB[k]) { const r = at(k, p[0], p[1]); if (r) o[k][r] = (o[k][r] || 0) + p[2]; }
+      const o = c[w] || (c[w] = { n: 0, J: {}, T: {}, C: {} }); o.n += p[2]; if (w === 'JPN') { const q = city(p[0], p[1]); if (q) o.C[q] = (o.C[q] || 0) + p[2]; } for (const k in SUB) if (w === SUB[k]) { const r = at(k, p[0], p[1]); if (r) o[k][r] = (o[k][r] || 0) + p[2]; }
     });
     for (const w in c) if (c[w].n < MIN) delete c[w];
     if (Object.keys(c).length > 1 && !(said || []).includes('TWN')) delete c.TWN;   // 出國那本裡在台灣拍的（出門、回家）
+    for (const w in c) for (const r in c[w].C) if (c[w].C[r] < MIN) delete c[w].C[r];
     for (const w in c) for (const k in SUB) for (const r in c[w][k]) if (c[w][k][r] < MIN) delete c[w][k][r];
     return c;
   }
+  /* 市區町村（geo_city.js，打開日本地圖才載入，座標放大 4 倍）。先用縣縮小範圍，縣界附近再看隔壁縣 */
+  const setCity = (c) => { api.C = c; for (const p in c) c[p].forEach((x) => { let a = 1e9, b = 1e9, d = -1e9, e = -1e9; x[2].forEach((r) => { for (let i = 0; i < r.length; i += 2) { a = Math.min(a, r[i]); d = Math.max(d, r[i]); b = Math.min(b, r[i + 1]); e = Math.max(e, r[i + 1]); } }); x[3] = [a, b, d, e]; }); };
+  function city(lat, lng) {
+    if (!api.C || lat == null || lng == null || lat === '') return ''; const q = xy(G.J, +lat, +lng), x = q[0] * 4, y = q[1] * 4; let hit = '', best = 6;
+    for (const p in api.C) for (const c of api.C[p]) {
+      const b = c[3]; if (x < b[0] - 6 || x > b[2] + 6 || y < b[1] - 6 || y > b[3] + 6) continue; if (c[2].some((r) => inRing(r, x, y))) return c[0];
+      c[2].forEach((r) => { for (let i = 0; i < r.length; i += 2) { const d = Math.hypot(r[i] - x, r[i + 1] - y); if (d < best) { best = d; hit = c[0]; } } });   // 海邊的照片落在輪廓外：算最近的
+    }
+    return hit;
+  }
+  const cityName = (id) => ((((api.C || {})['JP-' + id.slice(0, 2)] || []).find((c) => c[0] === id)) || [])[1] || '';
   const name = (k, id) => id === HK ? '北海道（沒寫哪一區）' : (G[k].r.find((x) => x[0] === id) || [])[1] || '';
   const ALIAS = { 南韓: 'KOR', 大韓民國: 'KOR', 臺灣: 'TWN', 澳大利亞: 'AUS', 捷克共和國: 'CZE', 印度尼西亞: 'IDN', 新西蘭: 'NZL', 中國大陸: 'CHN', 英格蘭: 'GBR', 蘇格蘭: 'GBR' };
   /** 「奧地利、德國、捷克」→ 國家編號。認不得的不猜 */
@@ -54,7 +66,7 @@
   /** docs：{trips, stops, places, visits, today}；opt：{year, who}（who＝只算這個人有去的，members 要給）
    *  → {W, J, T}，每個是 {編號: {st: 'been'|'plan'|'want', trips: [...], years: [...], names: [...]}} */
   function collect(docs, opt) {
-    opt = opt || {}; const out = { W: {}, J: {}, T: {} }, rank = { want: 0, plan: 1, been: 2 };
+    opt = opt || {}; const out = { W: {}, J: {}, T: {}, C: {} }, rank = { want: 0, plan: 1, been: 2 };
     const put = (k, id, st, x) => { if (!id) return; const o = out[k][id] || (out[k][id] = { st, trips: [], albums: [], visits: [], photos: 0, years: [], names: [] }); if (rank[st] > rank[o.st]) o.st = st; if (x.trip && !o.trips.includes(x.trip)) o.trips.push(x.trip); if (x.visit) o.visits.push(x.visit); if (x.album && !o.albums.includes(x.album)) o.albums.push(x.album); if (x.photos) o.photos += x.photos; if (st === 'been' && x.year && !o.years.includes(x.year)) o.years.push(x.year); if (x.name && !o.names.includes(x.name)) o.names.push(x.name); };
     docs.trips.forEach((t) => {
       const d = t.data, year = (d.start || '').slice(0, 4), st = d.stage === 'review' || (d.end && d.end < docs.today) || (d.start && d.start <= docs.today) ? 'been' : 'plan';
@@ -66,6 +78,7 @@
       for (const k in SUB) {
         if (!cs.includes(SUB[k])) continue;
         const hit = list.map((s) => [at('W', s.data.lat, s.data.lng) === SUB[k] || cs.length === 1 ? at(k, s.data.lat, s.data.lng) : '', s.data.name]).filter((x) => x[0]);
+        if (k === 'J') list.forEach((s) => { if (at('W', s.data.lat, s.data.lng) === 'JPN') put('C', city(s.data.lat, s.data.lng), st, { trip: t.id, year, name: s.data.name }); });
         hit.forEach((x) => put(k, x[0], st, { trip: t.id, year, name: x[1] }));
         if (!hit.length) regions(k, d.city).forEach((r) => put(k, r, st, { trip: t.id, year }));
       }
@@ -75,12 +88,12 @@
       const t = docs.trips.find((q) => q.id === al.hubTrip) || docs.trips.find((q) => { const d = q.data; return d.start && d.end && al.start && al.start <= d.end && al.end >= d.start; }), year = String(al.start || '').slice(0, 4);
       if ((opt.year && year !== opt.year) || (opt.who && !(t && (docs.members || []).some((m) => m.trip === t.id && m.data.name === opt.who)))) return;
       const c = fromPhotos(al, t ? countries(t.data.country) : null), ref = (n) => Object.assign({ year, photos: n, album: al.folder }, t ? { trip: t.id } : {});
-      for (const w in c) { put('W', w, 'been', ref(c[w].n)); for (const k in SUB) for (const r in c[w][k]) put(k, r, 'been', ref(c[w][k][r])); }
+      for (const w in c) { put('W', w, 'been', ref(c[w].n)); for (const r in c[w].C) put('C', r, 'been', ref(c[w].C[r])); for (const k in SUB) for (const r in c[w][k]) put(k, r, 'been', ref(c[w][k][r])); }
     });
     (docs.visits || []).forEach((v) => { const d = v.data; if ((opt.year && d.year !== opt.year) || (opt.who && d.who && d.who !== opt.who)) return; put('W', d.country, 'been', { visit: v.id, year: d.year }); (d.regions || []).forEach((r) => put(d.country === 'TWN' ? 'T' : 'J', r, 'been', { visit: v.id, year: d.year })); });
     if (!opt.year && !opt.who) docs.places.forEach((p) => { const d = p.data, c = d.lat != null ? at('W', d.lat, d.lng) : countries(d.country)[0]; put('W', c, 'want', { name: d.name }); for (const k in SUB) if (c === SUB[k]) put(k, d.lat != null ? at(k, d.lat, d.lng) : regions(k, d.city)[0], 'want', { name: d.name }); });
     return out;
   }
-  const api = { G, SUB, at, xy, name, countries, regions, collect, size, fromPhotos, prefs, HK };
+  const api = { G, SUB, at, xy, name, countries, regions, collect, size, inRing, fromPhotos, prefs, HK, setCity, city, cityName, C: null };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_FOOT = api;
 })(typeof window !== 'undefined' ? window : this);

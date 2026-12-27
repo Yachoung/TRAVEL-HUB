@@ -25,3 +25,9 @@ test('相簿：只有照片的旅程也算去過；經過、機場、出國那�
 test('舊紀錄只寫北海道：列得出來、算 1 個，不會整塊塗滿', () => {
   const r = F.collect(Object.assign({}, base, { stops: [], trips: [T('a', { country: '日本', city: '北海道', start: '2020-01-01', stage: 'review' }), T('b', { country: '日本', city: '函館', start: '2023-08-12', stage: 'review' })] })); A.deepEqual(Object.keys(r.J).sort(), ['JP-01', 'JP-01-06']); A.equal(F.prefs(r.J, 'been'), 1);
 });
+test('市區町村：座標對到市，照片和行程都算；沒載入輪廓也不會壞', () => {
+  A.equal(F.city(33.59, 130.4), ''); F.setCity(require('../../js/lib/geo_city.js'));
+  for (const [la, ln, n] of [[33.59, 130.4, '福岡市'], [41.77, 140.72, '函館市'], [41.98, 140.67, '七飯町'], [36.35, 138.63, '輕井澤町'], [35.71, 139.8, '台東區'], [26.21, 127.68, '那霸市'], [34.99, 135.78, '京都市']]) A.equal(F.cityName(F.city(la, ln)), n);
+  const r = F.collect(Object.assign({}, base, { trips: [T('a', { name: 'x', country: '日本', city: '京都', start: '2026-12-05', end: '2026-12-13', stage: 'review' })], stops: [S('a', '清水寺', 34.995, 135.785)], albums: [{ folder: 'k', name: 'k', start: '2018-03-18', end: '2018-03-25', pts: [[32.79, 130.74, 9], [33.27, 131.37, 1]] }] }));
+  A.deepEqual(Object.keys(r.C).map(F.cityName).sort(), ['京都市', '熊本市'].sort()); F.C = null; A.ok(true);
+});
