@@ -3,7 +3,7 @@
 連拍篩選（photo-sorter v2）
 
 在旅程每天資料夾裡，把「同一個人、幾秒內連拍、畫面幾乎一樣」的照片分成一組，
-每組只留分數最高的 N 張（預設 2），其餘移到「待刪照片」，30 天後才真的刪；留下的若有閉眼或臉糊、而同組有好的，也一樣。
+每組只留分數最高的 1 張，其餘（連同程式做的修圖版）移到「待刪照片」，30 天後才真的刪；留下的若有閉眼或臉糊、而同組有好的，也一樣。
 單張照片（不是連拍）不刪，只在報告列「建議檢查」。
 
 判斷方式（跟《旅行影集做法》同一套）：
@@ -40,8 +40,8 @@ NAME_RE = re.compile(r"^(\d{1,2})-(\d{1,2})_(\d{2})(\d{2})(\d{2})_([^_]+)_(.+)$"
 
 DEFAULTS = {
     "enabled": True,
-    "keep_per_group": 2,
-    "burst_gap_sec": 5,
+    "keep": 1,                 # 每組只留最好的 1 張（使用者 2026-12-27；原本 2 張，相簿裡一對一對的）。NAS 上舊 config.json 的 keep_per_group、burst_gap_sec 不再使用
+    "gap_sec": 20,             # 隔幾秒內算同一次拍（原本 5 秒）
     "dhash_max": 20,
     "ear_closed": 0.21,
     "face_blur_min": 60,
@@ -269,6 +269,8 @@ class Photo:
     source: str
     a: dict = field(default_factory=dict)
     name: str = ""
+    edit: Optional[Path] = None   # 程式做的修圖版
+    px: int = 0                   # 像素多少（同一張存了兩次時留大的）
 
 
 def parse_name(path: Path):
@@ -279,6 +281,15 @@ def parse_name(path: Path):
     if rest.endswith("_edit") or "_keep" in rest:
         return None
     return (int(mo) * 31 + int(d)) * 86400 + int(H) * 3600 + int(M) * 60 + int(S), src
+
+
+def pixels(path: Path) -> int:
+    from PIL import Image
+    try:
+        with Image.open(path) as im:
+            return im.width * im.height
+    except Exception:
+        return 0
 
 
 def hamming(a: int, b: int) -> int:
@@ -294,13 +305,45 @@ def groups_for(photos: list[Photo], cfg: dict) -> list[list[Photo]]:
         lst.sort(key=lambda p: (p.t, p.name))
         cur = [lst[0]]
         for prev, p in zip(lst, lst[1:]):
-            if p.t - prev.t <= cfg["burst_gap_sec"] and hamming(p.a["dhash"], prev.a["dhash"]) <= cfg["dhash_max"]:
+            # 跟這組第一張也要像：鏡頭慢慢移動時不會一路串成一大組；隔超過 5 秒的，入鏡人數也要一樣
+            if p.t - prev.t <= cfg["gap_sec"] and all(hamming(p.a["dhash"], q.a["dhash"]) <= cfg["dhash_max"] for q in (prev, cur[0])) \
+                    and (p.t - prev.t <= 5 or p.a["faces"] == prev.a["faces"]):
                 cur.append(p)
             else:
                 out.append(cur)
                 cur = [p]
         out.append(cur)
-    return out
+    # 不同來源但同一秒、畫面幾乎一模一樣：同一張被匯入兩次（手機備份標「iPhone」、家人匯入標帳號），併成一組
+    heads = sorted((p.t, i) for i, g in enumerate(out) for p in g)
+    root = list(range(len(out)))
+    def find(i):
+        while root[i] != i:
+            i = root[i]
+        return i
+    at: dict[int, list] = {}
+    for i, g in enumerate(out):
+        for p in g:
+            at.setdefault(p.t, []).append((p, i))
+    for t, i in heads:
+        for p, a in at.get(t, []):
+            for q, b in at.get(t, []):
+                if a != b and p.source != q.source and hamming(p.a["dhash"], q.a["dhash"]) <= 6 and find(a) != find(b):
+                    root[find(a)] = find(b)
+    merged: dict[int, list[Photo]] = {}
+    for i, g in enumerate(out):
+        merged.setdefault(find(i), []).extend(g)
+    return list(merged.values())
+
+
+COPY_RE = re.compile(r"(?:_\d| ?\(\d\))$")
+
+
+def copies(group: list[Photo]) -> set:
+    """同一秒、原檔名只差「_1」「(1)」＝同一張存了兩次（東北 1,160 對，一份是縮小過的）：回傳比較小的那些"""
+    by: dict[tuple, list[Photo]] = {}
+    for p in group:
+        by.setdefault((p.t, p.source, COPY_RE.sub("", Path(p.name or p.path.name).stem)), []).append(p)
+    return {id(p) for l in by.values() if len(l) > 1 for p in sorted(l, key=lambda p: (-p.px, len(p.name)))[1:]}
 
 
 def decide(group: list[Photo], cfg: dict):
@@ -309,6 +352,10 @@ def decide(group: list[Photo], cfg: dict):
         p = group[0]
         r = bad_reason(p.a, cfg, p.a["global_sharp"])
         return [(p, "check" if r else "keep", r)]
+    dup = copies(group)
+    if dup:                      # 縮小的副本先拿掉，剩下的再比誰最好
+        rest = [p for p in group if id(p) not in dup]
+        return decide(rest, cfg) + [(p, "delete", "同一張存了兩次，留大張的") for p in group if id(p) in dup]
     best_g = max(p.a["global_sharp"] for p in group)
     ranked = sorted(group, key=lambda p: score(p.a), reverse=True)
     best_ok = not bad_reason(ranked[0].a, cfg, best_g)
@@ -317,7 +364,7 @@ def decide(group: list[Photo], cfg: dict):
         r = bad_reason(p.a, cfg, best_g)
         if i == 0:
             res.append((p, "keep", "這組最好" + (f"（但{r}）" if r else "")))
-        elif i < cfg["keep_per_group"] and not (r and best_ok):
+        elif i < cfg["keep"] and not (r and best_ok):
             res.append((p, "keep", "這組第 2 好" if i == 1 else f"這組第 {i + 1} 好"))
         else:
             res.append((p, "delete", r or f"跟同組幾乎一樣、分數較低（第 {i + 1}）"))
@@ -339,6 +386,10 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
         cache = json.loads(cache_file.read_text(encoding="utf-8"))
     except Exception:
         cache = {}
+    try:                       # 程式自己做的修圖版：{旅程/每天/檔名: [原檔大小, 修圖版大小, …]}；對不上的是家人手動修的，不動
+        auto = json.loads((state_dir / "retouch_state.json").read_text(encoding="utf-8")).get("done", {})
+    except Exception:
+        auto = {}
     model = None
     rows = []
     fresh: set[str] = set()   # 這次新分析的照片（報告只列有變化的組）
@@ -357,9 +408,11 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
             if not parsed:
                 continue
             stem, suf = Path(name).stem, Path(name).suffix
-            if f"{stem}_edit{suf}" in names or f"{stem}_edit.jpg" in names:
-                continue  # 有修圖版＝有人喜歡這張，不動
-            st = p.stat()
+            st, edit = p.stat(), next((folder / n for n in (f"{stem}_edit.jpg", f"{stem}_edit{suf}") if n in names), None)
+            if edit:
+                d = auto.get(f"{folder.parent.name}/{folder.name}/{name}")
+                if not (d and d[0] == st.st_size and edit.is_file() and d[1] == edit.stat().st_size):
+                    continue  # 家人手動修的＝有人喜歡這張，不動
             key = str(p)
             if key not in cache and not execute and folder in planned:
                 fresh.add(key)
@@ -379,7 +432,7 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
                 fresh.add(key)
                 if len(fresh) % 50 == 0:
                     log.info("連拍篩選：已分析 %d 張（目前在 %s）", len(fresh), folder.name)
-            photos.append(Photo(p, parsed[0], parsed[1], a, name))
+            photos.append(Photo(p, parsed[0], parsed[1], a, name, edit, pixels(p) if COPY_RE.search(stem) or f"{stem}_1{suf}" in names or f"{stem} (1){suf}" in names else 0))
         if not photos:
             continue
         for g in groups_for(photos, cfg):
@@ -394,6 +447,8 @@ def run_cull(day_folders: list[Path], cfg_in: dict, state_dir: Path, model_dir: 
                 if act == "delete" and execute:
                     try:
                         to_trash(p.path, state_dir)
+                        if p.edit:
+                            to_trash(p.edit, state_dir)
                         cache.pop(str(p.path), None)
                         status = "連拍-已刪除"
                         why += "；移到待刪照片，30 天後刪除"

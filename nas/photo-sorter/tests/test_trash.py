@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as t:
     assert cull.purge_trash(st, log, D.date(2027, 1, 22)) == 0 and got.exists()
     assert cull.purge_trash(st, log, D.date(2027, 1, 23)) == 1 and not got.exists()
     assert (app / "待刪照片/我自己放的").exists() and (app / "待刪照片/說明.txt").exists() and p.exists()
-    # 整段連拍流程（用假的分析結果）：5 張留 2 張，3 張在待刪區；第二次執行不再動
+    # 整段連拍流程（用假的分析結果）：5 張留 1 張，4 張在待刪區；第二次執行不再動
     for i, c in enumerate("BCDEF"):
         (day / f"12-11_11000{i}_粗勇_{c}.jpg").write_bytes(c.encode() * 99)
     p.unlink()
@@ -45,14 +45,25 @@ with tempfile.TemporaryDirectory() as t:
     cull.FaceModel = lambda *a: object()
     cull.analyze = lambda q, m, c: {"dhash": 0, "faces": 1, "closed": int(q.stem[-1] == "D"), "face_sharp": 500.0 + ord(q.stem[-1]), "global_sharp": 800.0}
     rows = cull.run_cull([day], {}, st, t / "m", False, log)
-    assert len(list(day.iterdir())) == 5 and sum(r["status"] == "連拍-會刪除" for r in rows) == 3
+    assert len(list(day.iterdir())) == 5 and sum(r["status"] == "連拍-會刪除" for r in rows) == 4
     rows = cull.run_cull([day], {}, st, t / "m", True, log)
     left = sorted(q.stem[-1] for q in day.iterdir())
-    assert left == ["E", "F"], left
-    assert sorted(q.stem[-1] for q in (app / "待刪照片").rglob("*.jpg")) == ["B", "C", "D"]
+    assert left == ["F"], left
+    assert sorted(q.stem[-1] for q in (app / "待刪照片").rglob("*.jpg")) == ["B", "C", "D", "E"]
     assert all("30 天" in r["why"] for r in rows if r["status"] == "連拍-已刪除")
     # 救回來加 _keep → 不再被篩
     b = next((app / "待刪照片").rglob("*_B.jpg")); b.rename(day / "12-11_110000_粗勇_B_keep.jpg")
     cull.run_cull([day], {}, st, t / "m", True, log)
-    assert (day / "12-11_110000_粗勇_B_keep.jpg").exists() and len(list(day.iterdir())) == 3
+    assert (day / "12-11_110000_粗勇_B_keep.jpg").exists() and len(list(day.iterdir())) == 2
+    # 已經修好的：程式修的整組一起移走（原檔＋修圖版），手動修的不動
+    import json
+    d2 = t / "photo" / "2023東北函館" / "Day1 08-12"; d2.mkdir(parents=True); done = {}
+    for c in "GHI":
+        a, e = d2 / f"08-12_19450{ord(c) - 71}_粗勇_{c}.jpg", d2 / f"08-12_19450{ord(c) - 71}_粗勇_{c}_edit.jpg"
+        a.write_bytes(c.encode() * 50); e.write_bytes(c.encode() * 70)
+        if c != "I": done[f"2023東北函館/Day1 08-12/{a.name}"] = [50, 70, "", ""]
+    (st / "retouch_state.json").write_text(json.dumps({"done": done}), encoding="utf-8")
+    cull.run_cull([d2], {"keep_per_group": 2, "burst_gap_sec": 5}, st, t / "m", True, log)      # NAS 上的舊設定檔：照樣只留 1 張
+    assert sorted(q.name[16:] for q in d2.iterdir()) == ["H.jpg", "H_edit.jpg", "I.jpg", "I_edit.jpg"], sorted(q.name for q in d2.iterdir())
+    assert len(list((app / "待刪照片").rglob("*_G*.jpg"))) == 2
 print("待刪照片 通過")

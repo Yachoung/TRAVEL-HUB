@@ -50,7 +50,7 @@
       (k === 'W' ? '<div class="vchips" id="fv">' + VIEW.map((v, i) => '<button data-v="' + i + '" aria-pressed="' + (i === S.view) + '">' + v[0] + '</button>').join('') + '</div>' : '') +
       '<div class="fsel"><label><span>年份</span><select id="fy"><option value="">全部</option>' + years.map((y) => '<option' + (y === S.year ? ' selected' : '') + '>' + esc(y) + '</option>').join('') + '</select></label>' + (who.length > 1 ? '<label><span>誰去的</span><select id="fw"><option value="">全部</option>' + who.map((w) => '<option' + (w === S.who ? ' selected' : '') + '>' + esc(w) + '</option>').join('') + '</select></label>' : '') + '</div>' +
       (['been', 'plan', 'want'].map(group).join('') || '<div class="vcard pad mid"><p>' + (S.year || S.who ? '這個條件沒有紀錄' : { W: '還沒有紀錄，旅程結束後會自動上色', J: '還沒去過日本', T: '台灣還沒有紀錄，可以先自己補上' }[k]) + '</p></div>') +
-      (edit ? '<button class="vbtn soft" id="fadd">' + icon('plus', 20) + '補上以前去過的地方</button>' : '') + '<p class="cap">飛機過境的國家不算。有照片的地方會自動算進來，同一區至少 5 張，機場不算。地圖輪廓：Natural Earth；北海道分區：國土數值情報（國土交通省）加工。</p></div>';
+      (edit ? '<button class="vbtn soft" id="fadd">' + icon('plus', 20) + '補上以前去過的地方</button>' : '') + '<p class="cap">飛機過境的國家不算。有照片的地方會自動算進來，只有一兩張的（搭車經過）和機場不算。地圖輪廓：Natural Earth；北海道分區：國土數值情報（國土交通省）加工。</p></div>';
     view.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => TH.go('#/map' + (b.dataset.tab === 'W' ? '' : '/' + b.dataset.tab))));
     view.querySelectorAll('[data-v]').forEach((b) => (b.onclick = () => { S.view = +b.dataset.v; render(view, args); }));
     TH.$('#fy', view).onchange = (e) => { S.year = e.target.value; render(view, args); };
