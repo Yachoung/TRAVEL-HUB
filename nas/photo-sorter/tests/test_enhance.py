@@ -109,7 +109,9 @@ def go(n, mp=None):
     r = E.run_enhance([day4], {"workers": n}, s, tmp, True, log, ps, trips); E._megapixels = keep
     d = json.loads((s / "retouch_state.json").read_text(encoding="utf-8"))["done"]
     return len(r), len(d), top[0], {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in day4.glob("*_edit.jpg")}
-E.enhance = slow
+import datetime as dt2
+assert [E.quiet(dt2.datetime(2026, 12, 28, h, m)) for h, m in ((8, 29), (8, 30), (13, 44), (13, 45))] == [False, True, True, False] and not E.quiet(dt2.datetime(2026, 12, 27, 10))
+rq = E.quiet; E.enhance = slow; E.quiet = lambda now=None: True; assert go(2, 1)[:3] == (8, 8, 1); E.quiet = lambda now=None: False   # 盤中一次一張
 one, two, big = go(1), go(2), go(2, 40)
 assert one[:3] == (8, 8, 1) and two[:3] == (8, 8, 2) and big[:3] == (8, 8, 1) and one[3] == two[3] == big[3] and len(one[3]) == 8, (one[:3], two[:3], big[:3])
 st5 = tmp / "state5"; st5.mkdir(); target = np.asarray(Image.open(day4 / "12-14_120003_粗勇_IMG_3.jpg"))[:, :, ::-1]; hit = [0]
@@ -120,7 +122,8 @@ E.enhance = boom2
 for f in day4.glob("*_edit.jpg"): f.unlink()
 r = E.run_isolated([day4], {}, st5, tmp, log, tmp / "trips.json")
 assert hit[0] == 2 and len(list(day4.glob("*_edit.jpg"))) == 7 and sum("中斷" in x["actions"] for x in r) == 1, (hit, r)
-E.enhance = real
+E.enhance = real; E.quiet = rq
+assert (st5 / 'retouch_left').read_text() == '1' or (st5 / 'retouch_left').read_text() == '0'
 # 大頭照：記憶體不跟著臉變大，亮度結果跟小圖一致
 import resource
 p = np.zeros((106, 2), np.float32)

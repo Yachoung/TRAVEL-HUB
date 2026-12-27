@@ -33,7 +33,8 @@ import numpy as np
 STANDARD_FILE = Path(__file__).with_name("retouch_standard.json")
 KEEP_OLD_DAYS = 30
 # 一天最多修多久、幾張（12/26 實測每張約 5.7 秒）；收工前留 3 小時給展示版（約 2 小時 20 分）和認臉，剩下的時間轉影片
-MAX_MINUTES, MAX_PER_RUN, LEAVE_SEC = 600, 8000, 3 * 3600
+LONG = bool(os.environ.get("SORTER_LONG"))              # 還有很多張沒修：白天晚上都修（使用者 2026-12-27）；修完 run.sh 自動恢復只在白天跑
+MAX_MINUTES, MAX_PER_RUN, LEAVE_SEC = (1200, 20000, 3 * 3600) if LONG else (600, 8000, 3 * 3600)
 # 同時修幾張（使用者 2026-12-27：記憶體用到約 80% 可以）；兩張加起來超過 BIG_MP 百萬畫素就一次一張（單眼 4,000 萬、手機 4,800 萬），記憶體才不會爆
 WORKERS, BIG_MP = 2, 30
 # 照片沒有 GPS 時，用旅程時區的大概位置算日落
@@ -495,6 +496,12 @@ def _megapixels(p: Path) -> float:
         return BIG_MP                                   # 看不出大小就單獨修
 
 
+def quiet(now=None) -> bool:
+    """台股盤中（平日 08:30～13:45）：股票程式也在這台 NAS，一次只修一張"""
+    t = now or dt.datetime.now()
+    return t.weekday() < 5 and (8, 30) <= (t.hour, t.minute) < (13, 45)
+
+
 def _fail(p: Path, e: Exception, tmp: Path, log) -> dict:
     log.warning("修圖失敗 %s：%s", p, e)
     tmp.unlink(missing_ok=True)
@@ -547,6 +554,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
         return [dict(status="試跑-會檢查", folder=p.parent.name, file=p.name, actions="", verdict="") for p, *_ in todo]
     _purge(old_root)
     if not todo:
+        (state_dir / "retouch_left").write_text("0")
         return []
     import cull
     cull.ensure_models(model_dir, log)
@@ -612,7 +620,8 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
                 job = queue.pop(0)
             mp = min(BIG_MP, _megapixels(job[0]))
             with room:
-                room.wait_for(lambda: load[0] + mp <= BIG_MP or crash)
+                while not (load[0] + mp <= BIG_MP and not (load[0] and quiet()) or crash):
+                    room.wait(60)                           # 盤中結束沒有人會通知，自己每分鐘看一次
                 load[0] += mp
             try:
                 if not crash:
@@ -637,6 +646,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     state["redo"] = sorted(redo)
     _save(state_file, state)
     now.unlink(missing_ok=True)
+    (state_dir / "retouch_left").write_text(str(len(todo) - len(rows)))   # run.sh 看這個決定要不要整天跑
     if len(todo) > len(rows):
         log.info("修圖：還有 %d 張留到下次", len(todo) - len(rows))
     return rows
