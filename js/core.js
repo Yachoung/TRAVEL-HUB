@@ -413,7 +413,7 @@
           try { if (!(await c.match(x[1]))) await grab(x[0], x[1], c, signal, true); bad = 0; } catch (e) { if (signal.aborted) return; bad++; await nap(3000); }
         }
       };
-      await Promise.all([one(), one(), one()]);
+      await Promise.all([one(), one(), one(), one(), one()]);   // 一次 5 張，留 1 個位置；看得到的照片永遠排在前面
     },
     /* 「我」頁的照片暫存：張數和大約大小（抽樣估，全部讀一次太慢） */
     async stored() {
