@@ -24,7 +24,7 @@
     if (k === 'W' && o.view) { const v = VIEW[o.view], a = F.xy(m, v[4], v[1]), b = F.xy(m, v[2], v[3]); vb = [a[0], a[1], b[0] - a[0], b[1] - a[1]]; }
     const sw = vb[2] / 360, box = (m.in || []).map((b) => '<rect x="' + (b[4] - 10) + '" y="' + (b[5] - 10) + '" width="' + ((b[2] - b[0]) * m.p[3] * m.p[2] * b[6] + 20) + '" height="' + ((b[3] - b[1]) * m.p[2] * b[6] + 20) + '" rx="8" class="ins"/>').join('');
     return '<svg class="fmap' + (o.over ? ' soft' : '') + '" viewBox="' + vb.map((x) => x.toFixed(1)).join(' ') + '" role="img" aria-label="' + esc(o.label) + '" style="--sw:' + (sw * (k === 'W' ? .5 : .7)).toFixed(2) + '">' + box +
-      m.r.map((x) => '<path' + (o.tap ? ' data-r="' + x[0] + '"' : '') + ' class="' + ((r[x[0]] || {}).st || '') + '" d="' + x[2].map((p) => 'M' + p.join(' ') + 'Z').join('') + '"/>').join('') + (o.over || '') + '</svg>';
+      m.r.map((x) => '<path' + (o.tap ? ' data-r="' + x[0] + '"' : '') + ' class="' + ((r[x[0]] || {}).st || '') + '" d="' + (((r[x[0]] || {}).parts || []).length ? x[2].filter((p, i) => r[x[0]].parts.includes(i)) : x[2]).map((p) => 'M' + p.join(' ') + 'Z').join('') + '"/>' + (((r[x[0]] || {}).parts || []).length ? '<path' + (o.tap ? ' data-r="' + x[0] + '"' : '') + ' class="" d="' + x[2].filter((p, i) => !r[x[0]].parts.includes(i)).map((p) => 'M' + p.join(' ') + 'Z').join('') + '"/>' : '')).join('') + (o.over || '') + '</svg>';
   }
   const n = (r, st) => F.prefs(r, st);   // 北海道分區，但只算 1 個都道府縣
   /** 首頁的小卡片：還沒有任何紀錄就不顯示 */

@@ -31,3 +31,9 @@ test('市區町村：座標對到市，照片和行程都算；沒載入輪廓�
   const r = F.collect(Object.assign({}, base, { trips: [T('a', { name: 'x', country: '日本', city: '京都', start: '2026-12-05', end: '2026-12-13', stage: 'review' })], stops: [S('a', '清水寺', 34.995, 135.785)], albums: [{ folder: 'k', name: 'k', start: '2018-03-18', end: '2018-03-25', pts: [[32.79, 130.74, 9], [33.27, 131.37, 1]] }] }));
   A.deepEqual(Object.keys(r.C).map(F.cityName).sort(), ['京都市', '熊本市'].sort()); F.C = null; A.ok(true);
 });
+
+test('馬來西亞只去西馬：東馬不塗；兩邊都去才全塗；手動補的沒有位置就整個塗', () => {
+  const run = (pts) => F.collect({ trips: [], stops: [], places: [], visits: [], today: '2026-12-27', albums: [{ folder: 'm', name: 'm', start: '2019-09-20', end: '2019-09-23', pts }] }).W.MYS.parts;
+  const w = run([[3.15, 101.71, 40], [2.2, 102.25, 7]]), b = run([[5.98, 116.07, 40]]); A.equal(w.length, 1); A.equal(b.length, 1); A.notDeepEqual(w, b); A.equal(run([[3.15, 101.71, 40], [5.98, 116.07, 40]]).length, 2);
+  const v = F.collect({ trips: [], stops: [], places: [], albums: [], visits: [{ id: 'v', data: { country: 'MYS', year: '2019' } }], today: '2026-12-27' }).W.MYS; A.deepEqual(v.parts, []);
+});

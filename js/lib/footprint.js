@@ -24,6 +24,8 @@
     m.r.forEach((q) => q[2].forEach((r) => { for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const dx = r[i] - r[j], dy = r[i + 1] - r[j + 1], t = Math.max(0, Math.min(1, ((x - r[j]) * dx + (y - r[j + 1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - r[j] - t * dx, y - r[j + 1] - t * dy); if (d < best) { best = d; hit = q[0]; } } }));
     return hit;
   }
+  /* 隔著海、離很遠的國土分開塗：只去過西馬，東馬（在婆羅洲）不塗（使用者 2026-12-27 以為是印尼）。part＝最近的是第幾塊輪廓 */
+  const SEP = ['MYS'], part = (id, lat, lng) => { const [x, y] = xy(G.W, +lat, +lng); let k = 0, best = 1e9; G.W.r.find((q) => q[0] === id)[2].forEach((r, n) => { if (inRing(r, x, y)) { best = -1; k = n; } for (let i = 0; i < r.length; i += 2) { const d = Math.hypot(r[i] - x, r[i + 1] - y); if (d < best) { best = d; k = n; } } }); return k; };
   /* 北海道分成 14 區；縣的數量還是算 1 個。舊紀錄只寫「北海道」的留 JP-01（列得出來，不塗色） */
   const HK = 'JP-01', pref = (id) => id.slice(0, 5), prefs = (o, st) => new Set(Object.keys(o).filter((i) => o[i].st === st).map(pref)).size;
   /* 相簿裡在機場附近拍的不算去過那個地方（轉機、出發、回程） */
@@ -34,7 +36,7 @@
   function fromPhotos(al, said) {
     const MIN = least(al), c = {}; (al.pts || []).forEach((p) => {
       if (AIR.some((a) => far(p[0], p[1], a[0], a[1]) < 3)) return; const w = at('W', p[0], p[1]); if (!w || (said && said.length && !said.includes(w))) return;
-      const o = c[w] || (c[w] = { n: 0, J: {}, T: {}, C: {} }); o.n += p[2]; if (w === 'JPN') { const q = city(p[0], p[1]); if (q) o.C[q] = (o.C[q] || 0) + p[2]; } for (const k in SUB) if (w === SUB[k]) { const r = at(k, p[0], p[1]); if (r) o[k][r] = (o[k][r] || 0) + p[2]; }
+      const o = c[w] || (c[w] = { n: 0, J: {}, T: {}, C: {}, P: {} }); o.n += p[2]; if (SEP.includes(w)) o.P[part(w, p[0], p[1])] = 1; if (w === 'JPN') { const q = city(p[0], p[1]); if (q) o.C[q] = (o.C[q] || 0) + p[2]; } for (const k in SUB) if (w === SUB[k]) { const r = at(k, p[0], p[1]); if (r) o[k][r] = (o[k][r] || 0) + p[2]; }
     });
     for (const w in c) if (c[w].n < MIN) delete c[w];
     if (Object.keys(c).length > 1 && !(said || []).includes('TWN')) delete c.TWN;   // 出國那本裡在台灣拍的（出門、回家）
@@ -67,14 +69,14 @@
    *  → {W, J, T}，每個是 {編號: {st: 'been'|'plan'|'want', trips: [...], years: [...], names: [...]}} */
   function collect(docs, opt) {
     opt = opt || {}; const out = { W: {}, J: {}, T: {}, C: {} }, rank = { want: 0, plan: 1, been: 2 };
-    const put = (k, id, st, x) => { if (!id) return; const o = out[k][id] || (out[k][id] = { st, trips: [], albums: [], visits: [], photos: 0, years: [], names: [] }); if (rank[st] > rank[o.st]) o.st = st; if (x.trip && !o.trips.includes(x.trip)) o.trips.push(x.trip); if (x.visit) o.visits.push(x.visit); if (x.album && !o.albums.includes(x.album)) o.albums.push(x.album); if (x.photos) o.photos += x.photos; if (st === 'been' && x.year && !o.years.includes(x.year)) o.years.push(x.year); if (x.name && !o.names.includes(x.name)) o.names.push(x.name); };
+    const put = (k, id, st, x) => { if (!id) return; const o = out[k][id] || (out[k][id] = { st, trips: [], albums: [], visits: [], photos: 0, years: [], names: [], parts: [] }); (x.parts || []).forEach((q) => { if (!o.parts.includes(+q)) o.parts.push(+q); }); if (rank[st] > rank[o.st]) o.st = st; if (x.trip && !o.trips.includes(x.trip)) o.trips.push(x.trip); if (x.visit) o.visits.push(x.visit); if (x.album && !o.albums.includes(x.album)) o.albums.push(x.album); if (x.photos) o.photos += x.photos; if (st === 'been' && x.year && !o.years.includes(x.year)) o.years.push(x.year); if (x.name && !o.names.includes(x.name)) o.names.push(x.name); };
     docs.trips.forEach((t) => {
       const d = t.data, year = (d.start || '').slice(0, 4), st = d.stage === 'review' || (d.end && d.end < docs.today) || (d.start && d.start <= docs.today) ? 'been' : 'plan';
       if (opt.year && year !== opt.year) return;
       if (opt.who && !(docs.members || []).some((m) => m.trip === t.id && m.data.name === opt.who)) return;
       const list = docs.stops.filter((s) => s.trip === t.id && s.data.day > 0 && s.data.lat != null && !/交通/.test(s.data.cat || '') && !/機場|空港|airport/i.test(s.data.name)), said = countries(d.country);
       const cs = said.length ? said : [...new Set(list.map((s) => at('W', s.data.lat, s.data.lng)).filter(Boolean))];
-      cs.forEach((c) => put('W', c, st, { trip: t.id, year }));
+      cs.forEach((c) => put('W', c, st, { trip: t.id, year, parts: SEP.includes(c) ? list.filter((s) => at('W', s.data.lat, s.data.lng) === c).map((s) => part(c, s.data.lat, s.data.lng)) : [] }));
       for (const k in SUB) {
         if (!cs.includes(SUB[k])) continue;
         const hit = list.map((s) => [at('W', s.data.lat, s.data.lng) === SUB[k] || cs.length === 1 ? at(k, s.data.lat, s.data.lng) : '', s.data.name]).filter((x) => x[0]);
@@ -88,7 +90,7 @@
       const t = docs.trips.find((q) => q.id === al.hubTrip) || docs.trips.find((q) => { const d = q.data; return d.start && d.end && al.start && al.start <= d.end && al.end >= d.start; }), year = String(al.start || '').slice(0, 4);
       if ((opt.year && year !== opt.year) || (opt.who && !(t && (docs.members || []).some((m) => m.trip === t.id && m.data.name === opt.who)))) return;
       const c = fromPhotos(al, t ? countries(t.data.country) : null), ref = (n) => Object.assign({ year, photos: n, album: al.folder }, t ? { trip: t.id } : {});
-      for (const w in c) { put('W', w, 'been', ref(c[w].n)); for (const r in c[w].C) put('C', r, 'been', ref(c[w].C[r])); for (const k in SUB) for (const r in c[w][k]) put(k, r, 'been', ref(c[w][k][r])); }
+      for (const w in c) { put('W', w, 'been', Object.assign(ref(c[w].n), { parts: Object.keys(c[w].P) })); for (const r in c[w].C) put('C', r, 'been', ref(c[w].C[r])); for (const k in SUB) for (const r in c[w][k]) put(k, r, 'been', ref(c[w][k][r])); }
     });
     (docs.visits || []).forEach((v) => { const d = v.data; if ((opt.year && d.year !== opt.year) || (opt.who && d.who && d.who !== opt.who)) return; put('W', d.country, 'been', { visit: v.id, year: d.year }); (d.regions || []).forEach((r) => put(d.country === 'TWN' ? 'T' : 'J', r, 'been', { visit: v.id, year: d.year })); });
     if (!opt.year && !opt.who) docs.places.forEach((p) => { const d = p.data, c = d.lat != null ? at('W', d.lat, d.lng) : countries(d.country)[0]; put('W', c, 'want', { name: d.name }); for (const k in SUB) if (c === SUB[k]) put(k, d.lat != null ? at(k, d.lat, d.lng) : regions(k, d.city)[0], 'want', { name: d.name }); });
