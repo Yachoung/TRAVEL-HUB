@@ -579,8 +579,20 @@ var HUB_EXPORT = (function () {
   }
 
   /* ---------- SerpApi（確認機票價格） ---------- */
+  /** SerpApi 這個月還剩幾次（查額度本身免費）。跟機票雷達共用，只看 App 自己的次數不準 */
+  function serpLeft_(fresh) {
+    var c = CacheService.getScriptCache(), h = fresh ? null : c.get('serp_left'); if (h !== null && h !== undefined) return Number(h);
+    var r = UrlFetchApp.fetch('https://serpapi.com/account.json?api_key=' + encodeURIComponent(key_('SERPAPI_KEY')), { muteHttpExceptions: true }), j = {};
+    try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
+    if (r.getResponseCode() !== 200 || j.error) return null;
+    var n = typeof j.total_searches_left === 'number' ? j.total_searches_left : typeof j.plan_searches_left === 'number' ? j.plan_searches_left : null; if (n === null) return null; c.put('serp_left', String(n), 600); return n;
+  }
+  /** 每週自動掃描要先保留的次數：開著就留下一次的份量 */
+  function serpKeep_() { try { var f = fareSet_(); return f.weekly ? fareRoutes_().filter(function (x) { return x.on; }).length * 3 : 0; } catch (e) { return 0; } }
   function serp_(params) {
-    use_('serp');
+    var left = serpLeft_(), keep = left === null ? 0 : serpKeep_();
+    if (left !== null && left <= keep) throw new Error(left <= 0 ? '這個月的查價次數用完了' : '這個月只剩 ' + left + ' 次，先留給每週自動掃描（關掉小旅行追蹤就可以用）');
+    use_('serp'); if (left !== null) CacheService.getScriptCache().put('serp_left', String(left - 1), 600);
     params.api_key = key_('SERPAPI_KEY');
     var q = Object.keys(params).filter(function (k) { return params[k] !== undefined && params[k] !== ''; }).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
     var res = UrlFetchApp.fetch('https://serpapi.com/search.json?' + q, { muteHttpExceptions: true });
@@ -595,8 +607,23 @@ var HUB_EXPORT = (function () {
           to: (f.arrival_airport || {}).id || '', arr: (f.arrival_airport || {}).time || '', dur: f.duration || 0 };
       }),
       price: o.price || null, pp: o.price ? Math.round(o.price / adults) : null, dur: o.total_duration || 0,
-      dt: o.departure_token || '', bt: o.booking_token || ''
+      dt: o.departure_token || '', bt: o.booking_token || '',
+      lay: (o.layovers || []).map(function (l) { return { id: l.id || '', name: l.name || '', dur: l.duration || 0, overnight: !!l.overnight }; })
     };
+  }
+  /* ---------- 機票：航線清單和開關（跟機票雷達共用「追蹤城市」「設定」兩張工作表） ---------- */
+  var FARE_KEYS = { weekly: true, gapWarn: 10000, gapGo: 20000, ground: 2400, avoid: ['CN', 'ME', 'RU'] }, HOMES = ['KHH', 'TNN', 'TPE'], FARE_MAX = 14;
+  function radar_(name) { return SpreadsheetApp.openById(RADAR_SHEET).getSheetByName(name); }
+  function fareSet_() { var o = {}, p = PropertiesService.getScriptProperties().getProperty('FARE_SET'); try { o = JSON.parse(p || '{}'); } catch (e) {} Object.keys(FARE_KEYS).forEach(function (k) { if (o[k] === undefined) o[k] = FARE_KEYS[k]; }); return o; }
+  /** 查詢條件檢查好、轉成 SerpApi 的參數 */
+  function fareArgs_(a) {
+    var from = [].concat(a.from || 'KHH').filter(function (x) { return HOMES.indexOf(x) >= 0; }), to = String(a.to || '').toUpperCase(), day = /^20\d\d-\d\d-\d\d$/;
+    if (!from.length || !/^[A-Z]{3}(,[A-Z]{3}){0,3}$/.test(to)) throw new Error('請選出發地和目的地'); if (!day.test(a.out) || !day.test(a.ret) || a.ret <= a.out || a.out < today_()) throw new Error('日期不對');
+    var ban = String(a.ban || '').toUpperCase().split(',').filter(function (x) { return /^[A-Z]{3}$/.test(x); }); if (ban.indexOf('HKG') < 0) ban.unshift('HKG', 'MFM', 'PVG', 'PEK', 'PKX', 'CAN', 'SZX', 'XMN', 'CTU', 'TFU');
+    return { engine: 'google_flights', departure_id: from.join(','), arrival_id: to, outbound_date: a.out, return_date: a.ret, type: 1, adults: Math.max(1, Math.min(9, Number(a.adults) || 2)), stops: [1, 2, 3].indexOf(Number(a.stops)) >= 0 ? Number(a.stops) : 2, exclude_conns: ban.filter(function (x) { return to.indexOf(x) < 0; }).join(','), currency: 'TWD', hl: 'zh-TW', gl: 'tw' };
+  }
+  function fareRoutes_() {
+    return radar_('追蹤城市').getDataRange().getValues().slice(1).map(function (r, i) { return { row: i + 2, on: r[0] === true || r[0] === 'TRUE', name: String(r[1] || ''), code: String(r[2] || '').trim().toUpperCase(), note: String(r[3] || ''), days: String(r[4] || '8'), from: String(r[5] || 'KHH').trim().toUpperCase(), dow: String(r[6] || '') }; }).filter(function (x) { return x.code; });
   }
 
 
@@ -1083,7 +1110,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 61 }; },
+    'ping': function () { return { pong: true, version: 62 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
@@ -1141,21 +1168,23 @@ var HUB_EXPORT = (function () {
       var ss = SpreadsheetApp.openById(RADAR_SHEET);
       var cityRows = ss.getSheetByName('追蹤城市').getDataRange().getValues().slice(1);
       var sh = ss.getSheetByName('價格紀錄'), n = sh.getLastRow();
-      var rows = n > 1 ? sh.getRange(2, 1, n - 1, 13).getValues() : [];
-      var today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd');
+      var rows = n > 1 ? sh.getRange(2, 1, n - 1, Math.min(14, sh.getLastColumn())).getValues() : [];
+      var today = Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd'), dowOf = {};
+      cityRows.forEach(function (r) { if (r[6]) dowOf[String(r[5] || 'KHH') + '>' + String(r[2]).trim().toUpperCase()] = String(r[6]); });
       var byCity = {}, updated = '';
       rows.forEach(function (r) {
         var t = String(r[0]); if (t > updated) updated = t;
-        if (r[8] !== '是') return; // 只要來回都在週末
-        (byCity[String(r[2])] = byCity[String(r[2])] || []).push({
+        var rk = String(r[13] || 'KHH') + '>' + String(r[2]); // 舊資料沒有出發地，都是高雄
+        if (dowOf[rk] ? dowOf[rk].indexOf(String(r[4])) < 0 : r[8] !== '是') return; // 只要來回都在週末；沒有週末航班的航線看它自己設定的星期
+        (byCity[rk] = byCity[rk] || []).push({
           t: t, scan: t.slice(0, 10), out: String(r[3]), outDow: r[4], ret: String(r[5]), retDow: r[6],
           adults: Number(r[9]), total: Number(r[10]), pp: Number(r[11]), low: r[12] === '是'
         });
       });
       var cities = cityRows.filter(function (r) { return r[2]; }).map(function (r) {
         var code = String(r[2]).trim().toUpperCase();
-        var all = byCity[code] || [];
-        var c = { name: String(r[1]), code: code, enabled: r[0] === true, note: String(r[3] || ''), opts: [], scans: 0 };
+        var from = String(r[5] || 'KHH').trim().toUpperCase(), all = byCity[from + '>' + code] || [];
+        var c = { name: String(r[1]), code: code, from: from, dow: String(r[6] || ''), days: String(r[4] || '8'), enabled: r[0] === true || r[0] === 'TRUE', note: String(r[3] || ''), opts: [], scans: 0 };
         var list = all.filter(function (x) { return x.out > today; });
         if (!list.length) return c;
         var last = list.reduce(function (m, x) { return x.scan > m ? x.scan : m; }, '');
@@ -1173,7 +1202,41 @@ var HUB_EXPORT = (function () {
           : (pps.length >= 4 && c.best.pp <= c.median * 0.85) ? 'good' : 'norm';
         return c;
       });
-      return { updated: updated, origin: 'KHH', cities: cities };
+      return { updated: updated, origin: 'KHH', cities: cities, set: fareSet_(), max: FARE_MAX };
+    },
+    /** 這個月還剩幾次、每週掃描保留幾次 */
+    'fares.quota': function (a, who) { need_(who, 'viewer'); return { left: serpLeft_(a.fresh), keep: serpKeep_(), day: usage_().serp }; },
+    /** 改設定：weekly（每週追蹤開關）、價差、交通費、避開的地方。中國、香港、澳門不能關 */
+    'fares.set': function (a, who) {
+      need_(who, 'editor'); var s = fareSet_(), p = a.set || {};
+      if (typeof p.weekly === 'boolean') s.weekly = p.weekly;
+      ['gapWarn', 'gapGo', 'ground'].forEach(function (k) { if (p[k] !== undefined && isFinite(Number(p[k]))) s[k] = Math.max(0, Math.min(200000, Math.round(Number(p[k])))); });
+      if (Array.isArray(p.avoid)) s.avoid = ['CN'].concat(p.avoid.filter(function (x) { return x === 'ME' || x === 'RU'; }));
+      PropertiesService.getScriptProperties().setProperty('FARE_SET', JSON.stringify(s));
+      var sh = radar_('設定'); if (!sh) { sh = SpreadsheetApp.openById(RADAR_SHEET).insertSheet('設定'); sh.appendRow(['每週掃描', '是']); }   // 雷達看這一格決定星期一要不要掃
+      sh.getRange(1, 1, 1, 2).setValues([['每週掃描', s.weekly ? '是' : '否']]); return s;
+    },
+    /** 新增航線、暫停或打開。開著的最多 14 條 */
+    'fares.route': function (a, who) {
+      need_(who, 'editor'); var lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try {
+        var L = fareRoutes_(), code = String(a.code || '').trim().toUpperCase(), from = String(a.from || 'KHH').toUpperCase(), x = L.filter(function (q) { return q.code === code && q.from === from; })[0], sh = radar_('追蹤城市');
+        if (!/^[A-Z]{3}$/.test(code) || HOMES.indexOf(from) < 0) throw new Error('航線不對');
+        if (a.on !== false && !(x && x.on) && L.filter(function (q) { return q.on; }).length >= FARE_MAX) throw new Error('最多追蹤 ' + FARE_MAX + ' 條，先暫停一條');
+        var days = String(a.days || (x && x.days) || '7').replace(/[^0-9,]/g, '').slice(0, 5), dow = String(a.dow !== undefined ? a.dow : (x && x.dow) || '').replace(/[^日一二三四五六]/g, '').slice(0, 3), name = String(a.name || (x && x.name) || code).slice(0, 12);
+        var v = [a.on !== false, name, code, (x && x.note) || '', days, from, dow]; if (x) sh.getRange(x.row, 1, 1, 7).setValues([v]); else sh.appendRow(v);
+        return { routes: fareRoutes_() };
+      } finally { lock.releaseLock(); }
+    },
+    /** 自己查：一個行程查一次（用 1 次）。避開的轉機點先請 Google 排除，回來再檢查一遍 */
+    'fares.search': function (a, who) {
+      need_(who, 'viewer'); var q = fareArgs_(a), adults = q.adults, cache = CacheService.getScriptCache(), ck = 'fs_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(q))), hit = cache.get(ck);
+      if (hit) return Object.assign(JSON.parse(hit), { cached: true, left: serpLeft_() });
+      var j; try { j = serp_(q); } catch (e) { if (!/any results/i.test(e.message)) throw e; j = {}; }
+      var B = {}; q.exclude_conns.split(',').forEach(function (x) { B[x] = 1; });
+      var l = (j.best_flights || []).concat(j.other_flights || []).map(function (o) { return flightOpt_(o, adults); }).filter(function (o) { return o.price && !o.lay.some(function (y) { return B[y.id]; }); }).sort(function (x, y) { return x.price - y.price; }).slice(0, 12);
+      var pi = j.price_insights || {}, out = { outs: l, insights: { level: pi.price_level || '', typical: pi.typical_price_range || null }, gfUrl: (j.search_metadata || {}).google_flights_url || '' };
+      try { cache.put(ck, JSON.stringify(out), 3000); } catch (e) {} out.left = serpLeft_(); return out;
     },
 
     /* ---------- 離線地圖：圖磚檔在家裡 NAS（nas/photo-sorter/maps.sh），給簽過章的網址，手機自己分段下載 ----------
@@ -1551,8 +1614,8 @@ var HUB_EXPORT = (function () {
     'flights.confirmOut': function (a, who) {
       need_(who, 'viewer');
       var adults = Number(a.adults) || 2;
-      var cache = CacheService.getScriptCache(), ck = 'fo_' + [a.code, a.out, a.ret, adults].join('_'), hit = cache.get(ck);
-      var j = hit ? JSON.parse(hit) : serp_({ engine: 'google_flights', departure_id: 'KHH', arrival_id: a.code, outbound_date: a.out, return_date: a.ret,
+      var cache = CacheService.getScriptCache(), ck = 'fo_' + [a.from || 'KHH', a.code, a.out, a.ret, adults].join('_'), hit = cache.get(ck);
+      var j = hit ? JSON.parse(hit) : serp_({ engine: 'google_flights', departure_id: HOMES.indexOf(a.from) < 0 ? 'KHH' : a.from, arrival_id: a.code, outbound_date: a.out, return_date: a.ret,
         type: 1, adults: adults, stops: 1, currency: 'TWD', hl: 'zh-TW', gl: 'tw' });
       if (!hit) { try { cache.put(ck, JSON.stringify({ best_flights: j.best_flights, other_flights: j.other_flights, price_insights: j.price_insights, search_metadata: { google_flights_url: (j.search_metadata || {}).google_flights_url } }), 3000); } catch (e) {} }
       var outs = (j.best_flights || []).concat(j.other_flights || []).map(function (o) { return flightOpt_(o, adults); })
@@ -1563,7 +1626,7 @@ var HUB_EXPORT = (function () {
     'flights.confirmBook': function (a, who) {
       need_(who, 'viewer');
       var adults = Number(a.adults) || 2;
-      var base = { engine: 'google_flights', departure_id: 'KHH', arrival_id: a.code, outbound_date: a.out, return_date: a.ret, type: 1, adults: adults, stops: 1, currency: 'TWD', hl: 'zh-TW', gl: 'tw' };
+      var base = a.q ? fareArgs_(a.q) : { engine: 'google_flights', departure_id: HOMES.indexOf(a.from) < 0 ? 'KHH' : a.from, arrival_id: a.code, outbound_date: a.out, return_date: a.ret, type: 1, adults: adults, stops: 1, currency: 'TWD', hl: 'zh-TW', gl: 'tw' }; if (a.q) adults = base.adults;
       var rets = [], bt = a.bt;
       if (!bt) {
         var p2 = JSON.parse(JSON.stringify(base)); p2.departure_token = a.dt;
