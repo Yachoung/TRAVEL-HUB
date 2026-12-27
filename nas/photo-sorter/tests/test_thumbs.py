@@ -18,6 +18,11 @@ p = Image.open(H / "s" / "2026京都大阪" / "Day1 12-05" / "a.webp").convert("
 os.utime(day / "a.jpg"); (day / "b.jpg").unlink(); r = go(); assert r["removed"] == 2, r
 (day / "bad.jpg").write_bytes(b"x"); r = go(); assert r["failed"] == 1, r
 pic("c.jpg", (800, 600)); r = go(0); assert r["left"] >= 1, r
+# 修圖前先補：只做完全沒有的格子圖，不動別的、不清舊的；之後照常補大張的
+(day / "bad.jpg").unlink(); go(); pic("n.jpg", (2560, 1920)); os.utime(day / "a.jpg", (time.time() + 9,) * 2); P = H / "s" / "2026京都大阪" / "Day1 12-05"; (P / "old.webp").write_bytes(b"x")
+r = thumbs.run(D, H, 9e9, True); assert r["made"] == 1 and sz("s", "n") == (533, 400) and not (H / "m" / "2026京都大阪" / "Day1 12-05" / "n.webp").exists() and (P / "old.webp").exists(), r
+r = thumbs.run(D, H, 9e9, True); assert r["made"] == 0, r
+r = go(); assert r["made"] == 2 and sz("m", "n") == (1600, 1200) and not (P / "old.webp").exists(), r
 for f in day.iterdir(): f.unlink()
 r = go(); assert r["removed"] == 0, r
 print("小圖 全部通過")

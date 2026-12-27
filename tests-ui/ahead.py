@@ -2,11 +2,13 @@
 import album as A, time, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from playwright.sync_api import sync_playwright
-req = []; slow = []; big = []
+req = []; slow = []; big = []; off = []; half = []; cut = set()
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def do_GET(s):
-        req.append(int(s.path.split('/')[-1].split('.')[0])); P = A.PIC[0]; time.sleep(.06)
+        i = int(s.path.split('/')[-1].split('.')[0]); req.append(i); P = A.PIC[0]; time.sleep(.06)
+        if off: s.close_connection = True; s.connection.close(); return
+        if half and i % 3 == 0 and i not in cut: cut.add(i); P = P[:len(P) // 2]
         try:
             s.send_response(200); s.send_header('Content-Length', str(len(P))); s.send_header('Content-Type', 'image/jpeg' if big else 'image/webp'); s.send_header('Access-Control-Allow-Origin', '*'); s.end_headers()
             if slow:
@@ -41,6 +43,14 @@ with sync_playwright() as p:
     g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(ALL, timeout=9000); g.wait_for_timeout(3000); assert g.evaluate(CNT) > 30; print('按取消不清；清除後相簿重新下載、重新存')
     # 一張要 24 秒，但一直有在收：不可以 15 秒就放棄重來
     slow.append(1); fresh(g, 6); g.wait_for_function("[...document.querySelectorAll('.pw-t img')].every(i=>i.naturalWidth)", timeout=40000); assert len(req) <= 12 and max(req.count(i) for i in req) <= 2, req; print('一張收 24 秒也收得完，要了 %d 次' % len(req)); slow.clear()
+    # NAS 斷線 25 秒：回來後自己接著存完，不用重開（以前斷一次就整天不再存）
+    fresh(g, 400); g.wait_for_timeout(3000); off.append(1); g.wait_for_timeout(25000); a = g.evaluate(CNT); off.clear(); t = time.time()
+    while g.evaluate(CNT) < 400 and time.time() - t < 150: g.wait_for_timeout(1000)
+    print('斷線 25 秒：斷線時 %d 張，恢復後 %.0f 秒存完 %d/400 張' % (a, time.time() - t, g.evaluate(CNT))); assert a < 400 and g.evaluate(CNT) == 400
+    # 只收到一半（下半截會是灰的）：不存，重抓一次就好
+    half.append(1); fresh(g, 60); t = time.time()
+    while g.evaluate(CNT) < 60 and time.time() - t < 60: g.wait_for_timeout(500)
+    sz = g.evaluate("async()=>{const c=await caches.open('th-photos'),o=[];for(const k of await c.keys())o.push((await (await c.match(k)).blob()).size);return o}"); assert len(sz) == 60 and set(sz) == {len(A.PIC[0])}, (len(sz), set(sz)); half.clear(); print('只收到一半的 %d 張都有重抓，沒有存到壞的' % len(cut))
     # NAS 還沒做小圖：看得到的照樣顯示，預先存的不留大圖
     big.append(1); fresh(g, 300); g.wait_for_function(ALL, timeout=9000); g.wait_for_timeout(12000); n = g.evaluate(CNT); print('沒有小圖時只存看得到的 %d 張' % n); assert n < 60
     assert not g.errs, g.errs; b.close()

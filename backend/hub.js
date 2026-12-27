@@ -951,7 +951,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 52 }; },
+    'ping': function () { return { pong: true, version: 55 }; },
     /* ---------- 機票：讀機票雷達的價格紀錄（雷達本身照常每週掃描） ---------- */
     'flights.cities': function (a, who) {
       need_(who, 'viewer');
@@ -1941,6 +1941,32 @@ var HUB_EXPORT = (function () {
       }) };
       try { out.usedGB = Math.round(DriveApp.getStorageUsed() / 1e7) / 100; } catch (e) {}
       return out;
+    },
+
+    /** 小圖做好了沒（擁有者，只讀）：每趟平均抽幾張，只要前 1 KB，看給的是小圖（webp）還是原本的大圖、多久有回應 */
+    'album.thumbs': function (a, who) {
+      need_(who, 'owner');
+      var n = nasImg_(who, { nas: 1 }); if (!n) throw new Error('還沒設定 NAS 照片');
+      var k = Math.min(60, a.n || 30), pg = nasPeople_(n).groups, fm = faceMap_();
+      return { trips: albumIndex_(n).trips.filter(function (t) { return !a.folder || t.folder.indexOf(a.folder) >= 0; }).map(function (t) {
+        var it = nasManifest_(t.folder, n).items.filter(function (x) { return x.fid && x.kind !== 'video'; }), pick = [], r = { name: t.name, photos: it.length, small: 0, big: 0, bad: 0 }, kb = { small: 0, big: 0 };
+        for (var i = 0; i < k && i < it.length; i++) pick.push(it[Math.floor(it.length * i / Math.min(k, it.length))]);
+        /* 認臉進度：看過幾張、每組幾張、有沒有命名（不給名字） */
+        r.read = it.filter(function (x) { return x.nf != null; }).length; var cn = {}; it.forEach(function (x) { (x.pp || []).forEach(function (g) { cn[g] = (cn[g] || 0) + 1; }); });
+        r.groups = pg.filter(function (g) { return cn[g.id]; }).map(function (g) { return cn[g.id] + (fm[g.id] === '×' ? ' 不顯示' : fm[g.id] ? '' : ' 沒命名') + (g.samples.some(function (s) { return s.folder === t.folder; }) ? '' : ' 沒大頭照'); });
+        /* 一次 5 張（跟手機差不多）：有一張連不上整批都會丟錯誤，就一張一張再試，記下連不上幾次 */
+        var ms = [], one = function (l) {
+          var t0 = Date.now(), res = UrlFetchApp.fetchAll(l.map(function (x) { return { url: n.base + '/s/' + x.fid.slice(4).split('/').map(encodeURIComponent).join('/'), headers: { Range: 'bytes=0-1023' }, muteHttpExceptions: true, followRedirects: false }; })); ms.push(Date.now() - t0);
+          res.forEach(function (q) {
+            var h = q.getHeaders(), c = q.getResponseCode(), z = c === 206 || c === 200 ? (/webp/.test(h['Content-Type'] || h['content-type'] || '') ? 'small' : 'big') : 'bad'; r[z]++;
+            var m = /\/(\d+)$/.exec(h['Content-Range'] || h['content-range'] || ''); if (m && kb[z] !== undefined) kb[z] += +m[1] / 1024;
+          });
+        };
+        r.down = 0;
+        for (i = 0; i < pick.length; i += 5) { var part = pick.slice(i, i + 5); try { one(part); } catch (e) { part.forEach(function (x) { try { one([x]); } catch (e2) { r.down++; } }); } }
+        r.msAvg = ms.length ? Math.round(ms.reduce(function (p, q) { return p + q; }, 0) / ms.length) : 0; r.msMax = Math.max.apply(null, ms.concat(0));
+        r.kbSmall = r.small ? Math.round(kb.small / r.small) : 0; r.kbBig = r.big ? Math.round(kb.big / r.big) : 0; return r;
+      }) };
     },
 
     /* ---------- 沒有 NAS 的家人從 App 上傳 ----------
