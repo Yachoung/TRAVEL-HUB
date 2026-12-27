@@ -22,3 +22,4 @@
 .geo{margin-bottom:10px}.geo .vchips{gap:8px}.geo .vchips.sub{margin-top:8px}
 .gst2{max-height:34vh;overflow:auto}#gp .vchips [hidden]{display:none}#gp .vseg{margin:4px 0 0}
 #gp #gq{width:100%;min-height:46px;border:0;border-radius:14px;padding:0 14px;font-size:16px;background:#fff;color:var(--ink);-webkit-appearance:none;appearance:none}.geo{display:flex;flex-direction:column;gap:8px}.geo .vchips.sub{margin:0}.geo .vchips{margin:0}
+.gin{font-size:15px;line-height:1.65;margin:8px 0 0}.gin a{color:var(--sub);font-size:13px;white-space:nowrap}

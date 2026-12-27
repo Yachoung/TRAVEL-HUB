@@ -4,9 +4,9 @@ import subprocess,time,os,atexit,sys
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__)));OUT=sys.argv[1] if len(sys.argv)>1 else None
 sv=subprocess.Popen(['node','backend/tests/server.js'],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=R);atexit.register(sv.kill);time.sleep(1);errs=[];msg=[]
 MOCK="""()=>{const real=TH.api;window.calls=[];const S=(a,n)=>[...Array(n)].map((_,i)=>({id:a+i,name:a+'景點'+(i+1),ja:'',cat:'寺社',area:a,adm:a,lat:34+i/100,lng:135,pop:20-i,desc:'',intro:a+'的景點（範例）',season:'',img:'',wiki:'',status:'未看'}));
-const E=['湖畔起司鍋（範例）','老城咖啡（範例）','山景餐廳（範例）'];TH.api=async(a,x)=>{calls.push(a);if(a==='places.areas')return {areas:[['京都',119],['大阪',34],['札幌',39],['首爾',59],['釜山',51],['曼谷',113],['新加坡',136]].map(q=>({area:q[0],total:q[1]}))};if(a==='places.list')return {places:S(x.area,5)};if(a==='places.hot')return {places:[]};
+const E=['卡貝爾橋（範例）','少女峰車站（範例）','馬特洪峰（範例）'];TH.api=async(a,x)=>{calls.push(a);if(a==='places.areas')return {areas:[['京都',119],['大阪',34],['札幌',39],['首爾',59],['釜山',51],['曼谷',113],['新加坡',136]].map(q=>({area:q[0],total:q[1]}))};if(a==='places.list')return {places:S(x.area,5)};if(a==='places.hot')return {places:[]};
 if(a==='gather.status'){const o={};for(const g of await TH.docs.list('gather'))o[g.id]={n:{eat:38,shop:21,sight:30,hotel:0},fresh:12,week:35,active:g.data.on!==false,last:{at:'2026-12-27',added:{},errors:[]}};return {targets:o}}
-if(a==='gather.view')return {total:3,next:null,items:E.slice(0,x.week?1:3).map((n,i)=>({key:'K'+i,gid:'K'+i,name:n,rating:4.7-i/10,count:2100-i*500,type:'餐廳',area:['琉森','蘇黎世','策馬特'][i],addr:'瑞士（範例地址）',status:'',hours:[],first:TH.dd.today(),fresh:i===0}))};if(/^(places|gather)/.test(a))return {places:[]};return real(a,x)}}"""
+if(a==='gather.view')return {total:3,next:null,items:E.slice(0,x.week?1:3).map((n,i)=>({key:'K'+i,gid:'K'+i,name:n,rating:[4.7,4.6,4.8][i],count:2100-i*500,type:'觀光景點',must:i<2,intro:[{i:'琉森老城區的木造廊橋，建於 14 世紀，橋內掛著描繪城市歷史的三角畫，旁邊是八角形的水塔。（範例）',u:'https://zh.wikipedia.org/wiki/x'},{i:'歐洲海拔最高的火車站，可以看到冰河和周圍的雪山。（範例）',u:'https://zh.wikipedia.org/wiki/y'},null][i],area:['琉森','蘇黎世','策馬特'][i],addr:'瑞士（範例地址）',status:'',hours:[],first:TH.dd.today(),fresh:i===0}))};if(/^(places|gather)/.test(a))return {places:[]};return real(a,x)}}"""
 with sync_playwright() as p:
     g=p.chromium.launch().new_context(viewport={'width':390,'height':844},device_scale_factor=2,service_workers='block',locale='zh-TW',timezone_id='Asia/Taipei').new_page();g.set_default_timeout(7000);g.on('pageerror',lambda e:errs.append(str(e)));g.on('dialog',lambda d:(msg.append(d.message),d.accept()))
     def shot(n):
@@ -26,7 +26,7 @@ with sync_playwright() as p:
     # 州、縣：自動載入、搜尋、可以跟城市混著選
     g.click('[data-tb=s]');g.wait_for_timeout(300);assert '伯恩州' in g.inner_text('#gl2') and '夫裡' not in g.inner_text('#gl2');g.fill('#gq','日內');assert g.locator('#gl2 button:visible').count()==1;g.fill('#gq','');g.click('#gl2 [data-pf=伯恩州]');g.click('#gl2 [data-pf=瓦萊州]');g.wait_for_timeout(200);assert '已選 2 個' in g.inner_text('#gp');shot('c4-canton');g.click('[data-pf=伯恩州]');g.click('[data-pf=瓦萊州]');g.click('#gok');g.wait_for_selector('.gi');g.wait_for_timeout(400)
     assert msg and '日本四國' in msg[-1] and '瑞士' in msg[-1],msg;L=g.evaluate("async()=>(await TH.docs.list('gather')).map(x=>[x.data.name,x.data.on!==false,x.data.areas.length])");assert ['瑞士',True,10] in L and ['日本四國',False,1] in L,L
-    assert '近 7 天新增 35' in g.inner_text('#gs');shot('c5-swiss');g.click('#gw');g.wait_for_timeout(400);assert g.locator('.gi').count()==1
+    assert '近 7 天新增 35' in g.inner_text('#gs');assert '必去' in g.inner_text('.gi') and '維基百科' in g.inner_text('.gi') and '介紹整理中' in g.inner_text('#gl');shot('c5-swiss');g.click('#gw');g.wait_for_timeout(400);assert g.locator('.gi').count()==1
     # 改範圍：改成兩個州
     g.click('#gedit');g.wait_for_timeout(400);g.click('[data-tb=s]');g.click('#gl2 [data-pf=伯恩州]');g.fill('#gt','格林德瓦');g.click('#gok');g.wait_for_timeout(700);L=g.evaluate("async()=>(await TH.docs.list('gather')).find(x=>x.data.country==='瑞士').data");assert L['areas']==['伯恩州','格林德瓦'] and L['name']=='瑞士：伯恩州、格林德瓦',L;shot('c5b-edit')
     # 兩個一起收集時，可以改成只給這裡

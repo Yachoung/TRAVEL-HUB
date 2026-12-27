@@ -6,6 +6,8 @@ function mk(over) {
     if (/serpapi/.test(url)) return ok({ properties: [{ name: '好飯店', overall_rating: 4.4, reviews: 900, rate_per_night: { extracted_lowest: st.price }, gps_coordinates: { latitude: 34.31, longitude: 134.01 } }, { name: '沒價格', overall_rating: 4.4 }] });
     if (/searchText/.test(url)) { const b = JSON.parse(o.payload); st.q.push(b.textQuery); const k = st.q.length; return ok({ places: [{ id: 'P' + k, rating: 4.5, userRatingCount: 500 }, { id: 'P_same', rating: 4.1, userRatingCount: 200 }, { id: 'bad', rating: 3.1, userRatingCount: 900 }, { id: 'closed', rating: 4.9, userRatingCount: 900, businessStatus: 'CLOSED_TEMPORARILY' }] }); }
     if (/searchNearby/.test(url)) return ok({ places: [] });
+    if (/wikipedia/.test(url)) return ok({ query: { pages: /zh\.wiki.*geosearch/.test(url) ? [{ title: '某座城', coordinates: [{ lat: 34, lon: 134 }], extract: '某座城是建於十七世紀的城堡，天守保存完整，登上去可以看到整個城下町和海景，是當地的代表景點。' }] : [] } });
+    if (/generativelanguage/.test(url)) { st.ai = JSON.parse(o.payload).contents[0].parts[0].text; const n = (st.ai.match(/### 景點/g) || []).length; return ok({ candidates: [{ content: { parts: [{ text: JSON.stringify({ a: [...Array(n)].map((_, i) => ({ i, k: i ? -1 : 0, t: i ? '' : '十七世紀的城堡，天守保存完整，登上去可以看到城下町和海景。' })) }) }] } }] }); }
     const id = /places\/([^?]+)/.exec(url)[1]; return ok({ id, displayName: { text: '店 ' + id }, rating: 4.5, userRatingCount: 500, location: { latitude: 34, longitude: 134 } });
   } });
   f.sheets.commands = { rows: [['api', 'args', 'status', 'result', 'time'], ['tick', '{}', '', '', ''], ['ping', '{}', '完成', '', ''], ['tick', '{}', '完成', '', '']] };
@@ -20,13 +22,13 @@ test('只有一個地區：一天 4 輪都給它；兩個就平分；三個各�
   A.equal(run(1).length, 12); const b = run(2); A.equal(b.length, 12); A.equal(b.filter((q) => /瑞士/.test(q)).length, 6); A.equal(run(3).length, 9);
 });
 test('近 7 天新增：算得出來、可以只看這些', () => {
-  const f = mk(); f.call('gather.run', { id: ID }); f.st.day = '2027-01-05'; f.call('gather.run', { id: ID }); const s = f.call('gather.status', {}).targets[ID]; A.equal(s.week, s.fresh); A.ok(s.n.eat > f.call('gather.view', { id: ID, kind: 'eat', week: true }).total);
+  const f = mk(); f.call('gather.run', { id: ID }); f.st.day = '2027-01-05'; f.call('gather.run', { id: ID }); const s = f.call('gather.status', {}).targets[ID]; A.equal(s.week, s.fresh); A.ok(s.n.sight > f.call('gather.view', { id: ID, kind: 'sight', week: true }).total);
 });
 test('每輪換城市；工作表不留 Google 的店名和評分', () => {
   const f = mk(); for (let i = 0; i < 7; i++) f.shell();
-  A.equal(f.st.q.length, 12); A.deepEqual(f.st.q.slice(0, 3), ['日本 松山 名物 鄉土料理', '日本 松山 商店街', '日本 松山 必去景點']); A.match(f.st.q[3], /高松/);
-  const g = f.sheets.gather.rows.filter((r) => r[1] !== 'hotel').slice(1); A.ok(g.length); A.ok(g.every((r) => r[9] === '' && !/店/.test(r.join('|').replace(/商店街/g, '')))); A.ok(!g.some((r) => r[2] === 'bad' || r[2] === 'closed'));
-  const s = f.call('gather.status', {}).targets[ID]; A.equal(s.n.eat, 5);
+  A.equal(f.st.q.length, 12); A.deepEqual(f.st.q.slice(0, 6), ['日本 松山 必去景點', '日本 高松 必去景點', '日本 松山 神社 寺廟', '日本 松山 名物 鄉土料理', '日本 松山 庭園 公園', '日本 松山 商店街']); A.match(f.st.q[6], /高松/); A.equal(f.st.q.filter((q) => /必去/.test(q)).length, 2);
+  const g = f.sheets.gather.rows.filter((r) => r[1] !== 'hotel').slice(1); A.ok(g.length); A.ok(g.every((r) => (r[9] === '' || r[1] === 'sight') && !/店/.test(r.join('|').replace(/商店街/g, '')))); A.ok(!g.some((r) => r[2] === 'bad' || r[2] === 'closed'));
+  const s = f.call('gather.status', {}).targets[ID]; A.equal(s.n.eat, 4);
 });
 test('凌晨 4 點前不跑；出發日到了、關掉就停', () => {
   const f = mk(); f.st.hour = '3'; f.shell(); A.equal(f.st.q.length, 0);
@@ -38,8 +40,13 @@ test('飯店記每次的價格，離出發還久就每 3 天查一次', () => {
   f.st.day = '2026-12-28'; f.shell(); f.shell(); h = f.call('gather.view', { id: ID, kind: 'hotel' }); A.equal(h.items[0].price, 2500); A.equal(h.items[0].hist.length, 2);
 });
 test('看的時候即時查店名；不要的不再出現；手動一天最多 3 次；只能看的人不能改', () => {
-  const f = mk(); f.call('gather.run', { id: ID }); let v = f.call('gather.view', { id: ID, kind: 'eat' }); A.equal(v.items[0].name, '店 P1'); A.equal(v.total, 2);
-  f.call('gather.hide', { id: ID, key: 'P1' }); v = f.call('gather.view', { id: ID, kind: 'eat' }); A.equal(v.total, 1);
+  const f = mk(); f.call('gather.run', { id: ID }); let v = f.call('gather.view', { id: ID, kind: 'sight' }); A.equal(v.items[0].name, '店 P1'); A.equal(v.total, 4);
+  f.call('gather.hide', { id: ID, key: 'P1' }); v = f.call('gather.view', { id: ID, kind: 'sight' }); A.equal(v.total, 3);
   f.call('gather.run', { id: ID }); f.call('gather.run', { id: ID }); A.throws(() => f.call('gather.run', { id: ID }), /3 次/);
   f.sheets.tokens.rows.push(['VW', 'per_x', 'viewer', '', '']); A.throws(() => f.call('gather.hide', { id: ID, key: 'P1' }, 'VW'), /權限/);
+});
+
+test('景點附介紹：來自維基百科、附連結；不是同一個地方就空著，不會一直重找', () => {
+  const f = mk(); f.call('gather.run', { id: ID }); const r = f.call('gather.intro', { id: ID }); A.equal(r.wrote, 1); A.ok(r.looked > 1); A.match(f.st.ai, /某座城/);
+  const v = f.call('gather.view', { id: ID, kind: 'sight' }).items; A.ok(v[0].must); const w = v.find((x) => x.intro && x.intro.i); A.match(w.intro.u, /^https:\/\/zh\.wikipedia\.org\/wiki\//); A.ok(v.some((x) => x.intro && !x.intro.i)); A.equal(f.call('gather.intro', { id: ID }).left, 0);
 });

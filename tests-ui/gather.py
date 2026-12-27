@@ -7,7 +7,7 @@ const names={eat:['讚岐手打烏龍麵（範例）','港邊海鮮食堂（範�
 const http=require('http'),fs=require('fs'),path=require('path');let day='2026-12-25',price=0;const ok=(o)=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify(o)});let q=0;const N={};
 const f=require('./backend/tests/fake.js')({now:(x)=>x==='H'?'5':x==='yyyy-MM'?day.slice(0,7):day,fetch:(url,o)=>{
  if(/serpapi/.test(url))return ok({properties:[['站前飯店（範例）',3280,4.3,1820],['海景溫泉旅館（範例）',5600,4.6,940]].map((h,i)=>({name:h[0],overall_rating:h[2],reviews:h[3],extracted_hotel_class:4-i,rate_per_night:{extracted_lowest:h[1]-price},gps_coordinates:{latitude:34.351+i/200,longitude:134.047}}))});
- if(/searchText/.test(url)){const k=['eat','shop','sight'][q++%3];return ok({places:names[k].map((n,i)=>{const id='P'+k+i;N[id]=n;return{id,rating:4.6-i/10,userRatingCount:1500-i*300}})})}
+ if(/searchText/.test(url)){const Q=JSON.parse(o.payload).textQuery,k=/必去|城區|神社|庭園|公園|美術|展望|觀景|溫泉|老街|歷史/.test(Q)?'sight':/商店|名產|百貨|市場|藥妝|雜貨|購物|伴手|超市|設計/.test(Q)?'shop':'eat';return ok({places:names[k].map((n,i)=>{const id='P'+k+i;N[id]=n;return{id,rating:4.6-i/10,userRatingCount:1500-i*300}})})}
  if(/searchNearby/.test(url))return ok({places:[{displayName:{text:'高松站'},location:{latitude:34.3505,longitude:134.0465}}]});
  const m=/places\/([^?]+)/.exec(url);if(m)return ok({id:m[1],displayName:{text:N[m[1]]},rating:4.6-m[1].slice(-1)/10,userRatingCount:1500-m[1].slice(-1)*300,primaryTypeDisplayName:{text:/eat/.test(m[1])?'餐廳':/shop/.test(m[1])?'商店':'觀光景點'},location:{latitude:34.34,longitude:134.04},formattedAddress:'香川縣高松市（範例地址）',regularOpeningHours:{weekdayDescriptions:['星期一: 10:00–15:00','星期二: 休息']}});
  return ok({})}});
@@ -23,12 +23,12 @@ with sync_playwright() as p:
         w=g.evaluate("()=>[...document.querySelectorAll('#view *')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&r.right>391&&!e.closest('svg,.chips')}).map(e=>e.className+'|'+e.textContent.slice(0,20)).slice(0,4)");assert not w,(n,w)
         g.screenshot(path=O+n+'.png',full_page=full)
     go=lambda h:(g.evaluate("h=>TH.go(h)",h),g.wait_for_timeout(700))
-    go('#/trips/'+T);shot('1trip',True);g.click('[data-gather]');g.wait_for_selector('.gi');g.wait_for_timeout(500);shot('2eat',True);assert '讚岐' in g.inner_text('#gl')
+    go('#/trips/'+T);shot('1trip',True);g.click('[data-gather]');g.wait_for_selector('.gi');g.wait_for_timeout(500);shot('2sight',True);assert '城山天守' in g.inner_text('#gl') and '必去' in g.inner_text('#gl');g.evaluate("id=>TH.api('gather.run',{id})",g.evaluate('location.hash').split('/')[2]);g.click('[data-k=eat]');g.wait_for_selector('.gi');g.wait_for_timeout(500);shot('2eat',True);assert '讚岐' in g.inner_text('#gl')
     g.click('.gi [data-want]');g.wait_for_timeout(400);assert g.evaluate("async()=>(await TH.docs.list('place')).length")==1
     n=g.locator('.gi').count();g.click('.gi >> nth=1 >> [data-no]');g.wait_for_timeout(500);assert g.locator('.gi').count()==n-1
     H=g.evaluate("location.hash");ID=H.split('/')[2]
     day('2026-12-28',400);g.evaluate("id=>TH.api('gather.run',{id})",ID);day('2026-12-31',0);g.evaluate("id=>TH.api('gather.run',{id})",ID);day('2027-01-03',500);g.evaluate("id=>TH.api('gather.run',{id})",ID)
-    go('#/gather/'+ID+'/hotel');g.wait_for_selector('.gh');shot('3hotel',True);assert '便宜' in g.inner_text('#gl') or '最低' in g.inner_text('#gl')
+    go('#/gather/'+ID+'/hotel');g.wait_for_selector('.gh');shot('3hotel',True);assert '便宜' in g.inner_text('#gl') or '最低' in g.inner_text('#gl'),g.inner_text('#view')
     go('#/gather');shot('4home',True);g.click('#gnew');g.wait_for_timeout(300);g.click('[data-rg="北陸"]');g.click('[data-pf="石川"]');g.wait_for_timeout(200);g.screenshot(path=O+'5pick.png');g.click('#gok');g.wait_for_selector('.gi');assert '石川' in g.inner_text('#top')
     g.click('#gt1');g.wait_for_timeout(900);assert '已停止' in g.inner_text('#gs')
     go('#/explore');shot('6explore');assert '每天自動收集' in g.inner_text('#view')

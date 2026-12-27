@@ -974,10 +974,10 @@ var HUB_EXPORT = (function () {
   }
   /** 出發當天起、或關掉就不再收集 */
   function gaActive_(d) { return !d.deleted && d.data.on !== false && (!d.data.start || d.data.start > today_()) && (!d.data.until || d.data.until >= today_()); }
-  function gaPut_(sh, rows, target, kind, key, word, area, score, json) {
+  function gaPut_(sh, rows, target, kind, key, word, area, score, json, top) {
     var t = today_();
     for (var i = 0; i < rows.length; i++) if (rows[i][0] === target && rows[i][1] === kind && rows[i][2] === key) {
-      rows[i][5] = score; rows[i][7] = t; if (json) rows[i][9] = json; sh.getRange(i + 2, 1, 1, GA_COLS).setValues([rows[i]]); return 0;
+      rows[i][5] = score; rows[i][7] = t; if (top) rows[i][3] = word; if (json) rows[i][9] = json; sh.getRange(i + 2, 1, 1, GA_COLS).setValues([rows[i]]); return 0;
     }
     var r = [target, kind, key, word, area, score, t, t, '', json || '']; sh.appendRow(r); rows.push(r); return 1;
   }
@@ -985,22 +985,32 @@ var HUB_EXPORT = (function () {
   function gaRound_(doc) {
     var d = doc.data, p = PropertiesService.getScriptProperties(), nk = 'ga_n_' + doc.id, n = Number(p.getProperty(nk) || 0), sh = gaSheet_(), rows = gaRows_(sh), out = { added: {}, errors: [] };
     var areas = (d.areas || []).filter(Boolean); if (!areas.length) areas = [d.name];
-    var W = GA_WORDS[/日本/.test(d.country || '') ? 'jp' : 'all'], u = usage_()['g.local'], area = areas[n % areas.length], turn = Math.floor(n / areas.length);
-    ['eat', 'shop', 'sight'].forEach(function (k) {
-      var w = W[k][turn % W[k].length];
+    var W = GA_WORDS[/日本/.test(d.country || '') ? 'jp' : 'all'], u = usage_()['g.local'], area = areas[n % areas.length];
+    /* 先把每個地方的「必去景點」抓完，再往下找其他景點，餐廳和購物穿插著找（使用者 2026-12-27） */
+    var tk = 'ga_top_' + doc.id, mk = 'ga_j_' + doc.id, top = JSON.parse(p.getProperty(tk) || '[]'), m = Number(p.getProperty(mk) || 0), jobs = areas.filter(function (x) { return top.indexOf(x) < 0; }).slice(0, 3).map(function (x) { return { k: 'sight', area: x, w: W.sight[0], top: true }; });
+    while (jobs.length < 3) {
+      var q = m % 4, turn = Math.floor(m / (4 * areas.length)), k0 = ['sight', 'eat', 'sight', 'shop'][q], rest = W.sight.length - 1;
+      jobs.push({ k: k0, area: areas[Math.floor(m / 4) % areas.length], w: k0 === 'sight' ? W.sight[1 + (turn * 2 + q / 2) % rest] : W[k0][turn % W[k0].length] }); m++;
+    }
+    var names = {};
+    jobs.forEach(function (o) {
       try {
         if (u.used + 3 > 600) throw new Error('這個月 Google 免費次數快用完，先停到下個月');   // 留 200 次給排行程用
         use_('g.local');
-        var j = gplaces_('places:searchText', { textQuery: [d.country, area, w].filter(Boolean).join(' '), languageCode: 'zh-TW', maxResultCount: 20 }, 'places.id,places.rating,places.userRatingCount,places.businessStatus,places.primaryType');
-        var l = (j.places || []).filter(function (x) { return !/^CLOSED/.test(x.businessStatus || '') && (x.rating || 0) >= 3.8 && (x.userRatingCount || 0) >= 50 && !/lodging|hotel|parking|travel_agency/.test(x.primaryType || ''); })
-          .map(function (x) { return { id: x.id, s: Math.round(x.rating * Math.log(1 + x.userRatingCount) * 10) / 10 }; }).sort(function (a, b) { return b.s - a.s; }).slice(0, 12);
-        out.added[k] = l.reduce(function (c, x) { return c + gaPut_(sh, rows, doc.id, k, x.id, w, area, x.s); }, 0);
+        var j = gplaces_('places:searchText', { textQuery: [d.country, o.area, o.w].filter(function (x, i, l) { return x && l.indexOf(x) === i; }).join(' '), languageCode: 'zh-TW', maxResultCount: 20 }, 'places.id,places.displayName,places.location,places.rating,places.userRatingCount,places.businessStatus,places.primaryType');
+        var l = (j.places || []).filter(function (x) { return !/^CLOSED/.test(x.businessStatus || '') && (x.rating || 0) >= 3.8 && (x.userRatingCount || 0) >= 50 && !/lodging|hotel|parking|travel_agency|tour_operator|tour_agency/.test(x.primaryType || ''); })
+          .map(function (x) { return { id: x.id, s: Math.round(x.rating * Math.log(1 + x.userRatingCount) * 10) / 10, n: (x.displayName || {}).text || '', at: x.location || {} }; }).sort(function (a, b) { return b.s - a.s; }).slice(0, o.top ? 20 : 12);
+        if (o.k === 'sight') l.forEach(function (x) { if (x.n) names['gn_' + x.id] = JSON.stringify({ n: x.n, lat: x.at.latitude, lng: x.at.longitude }); });
+        out.added[o.k] = (out.added[o.k] || 0) + l.reduce(function (c, x) { return c + gaPut_(sh, rows, doc.id, o.k, x.id, o.w, o.area, x.s, '', o.top); }, 0);
+        if (o.top) top.push(o.area);
       } catch (e) { out.errors.push(String(e.message || e)); }
     });
+    if (Object.keys(names).length) try { CacheService.getScriptCache().putAll(names, 21600); } catch (e) {}   // 店名只放 6 小時的暫存，給找維基百科用
+    p.setProperty(tk, JSON.stringify(top)); p.setProperty(mk, String(m));
     var left = d.start ? days_(today_(), d.start) : -1, hk = 'ga_h_' + doc.id, last = p.getProperty(hk) || '';
     if (d.start && d.end && left > 0 && left <= 330 && d.lat != null && (!last || days_(last, today_()) >= (left <= 60 ? 1 : 3))) {
       try {
-        var bs = (d.bases || []).filter(function (b) { return b.lat != null && b.ci && b.co; }), b = bs.length ? bs[n % bs.length] : { lat: d.lat, lng: d.lng, ci: d.start, co: d.end, city: areas[0] };
+        var bs = (d.bases || []).filter(function (b) { return b.lat != null && b.ci && b.co; }), hn = Number(p.getProperty('ga_hn_' + doc.id) || 0), b = bs.length ? bs[hn % bs.length] : { lat: d.lat, lng: d.lng, ci: d.start, co: d.end, city: areas[0] };
         var r = API['hotels.search']({ lat: b.lat, lng: b.lng, city: b.city || area, ci: b.ci, co: b.co, adults: d.adults || 2 }, { role: 'owner' });
         out.added.hotel = r.hotels.filter(function (h) { return h.name && h.price && (h.rating || 0) >= 3.8 && (h.km == null || h.km < 8); }).slice(0, 12).reduce(function (c, h) {
           var old = rows.filter(function (x) { return x[0] === doc.id && x[1] === 'hotel' && x[2] === h.name; })[0], hist = old ? (JSON.parse(old[9] || '{}').hist || []) : [];
@@ -1008,7 +1018,7 @@ var HUB_EXPORT = (function () {
           return c + gaPut_(sh, rows, doc.id, 'hotel', h.name, '', b.city || area, Math.round((h.rating || 0) * Math.log(1 + (h.reviews || 0)) * 10) / 10,
             JSON.stringify({ name: h.name, price: h.price, rating: h.rating, reviews: h.reviews, cls: h.cls, station: h.station, img: h.img, link: h.link, lat: h.lat, lng: h.lng, ci: b.ci, co: b.co, hist: hist }));
         }, 0);
-        p.setProperty(hk, today_());
+        p.setProperty(hk, today_()); p.setProperty('ga_hn_' + doc.id, String(hn + 1));   // 住宿輪流有自己的次數，不跟每天幾輪綁在一起
       } catch (e) { out.errors.push('飯店：' + String(e.message || e)); }
     }
     p.setProperty(nk, String(n + 1)); p.setProperty('ga_d_' + doc.id, today_() + '|' + (gaTimes_(p, doc.id) + 1)); p.setProperty('ga_r_' + doc.id, JSON.stringify({ at: today_(), added: out.added, errors: out.errors.slice(0, 3) }));
@@ -1026,6 +1036,51 @@ var HUB_EXPORT = (function () {
     if (!next) { p.setProperty('ga_all', t); return { done: list.length }; }
     return { target: next.id, r: gaRound_(next) };
   }
+  /** 收集到的景點補介紹：只用維基百科原文（附連結），由 AI 判斷是不是同一個地方、濃縮成中文。一次 6 個；找不到就空著，30 天後再找 */
+  var GA_INTRO = ['下面是幾個景點，和各自附近的維基百科條目。請判斷哪一個條目講的就是這個景點，並用那個條目的內容寫介紹。只回 JSON：{"a":[{"i":0,"k":1,"t":"介紹"}]}',
+    '規則：1. k 是條目編號；沒有一個是同一個地方就寫 -1，t 留空。條目講的是整個城市、行政區、車站或旁邊的別的景點，都算不是。',
+    '2. t 用繁體中文（台灣用語）40～90 字：這是什麼地方、有什麼特色、到現場看什麼。只用條目原文有的內容，不要補充，不要寫票價、時間、交通。'].join('\n');
+  function gaIntro_(only) {
+    var sh = gaSheet_(), rows = gaRows_(sh), live = {}, cache = CacheService.getScriptCache(), t = today_();
+    readDocs_().rows.forEach(function (r) { if (r[1] === 'gather' && !r[5]) { var g = JSON.parse(r[3]); if (gaActive_(g)) live[g.id] = g; } });
+    var todo = rows.map(function (r, i) { return { r: r, i: i, d: live[r[0]] }; }).filter(function (x) {
+      if (!x.d || x.r[1] !== 'sight' || x.r[8] || (only && x.r[0] !== only)) return false; if (!x.r[9]) return true;
+      var j = JSON.parse(x.r[9]); return !j.i && days_(j.at, t) >= 30;
+    }).sort(function (a, b) { return (/^必去/.test(b.r[3]) - /^必去/.test(a.r[3])) || b.r[5] - a.r[5]; }), total = todo.length; todo = todo.slice(0, 6); if (!todo.length) return null;
+    todo.forEach(function (x) {
+      var c = cache.get('gn_' + x.r[2]); if (c) { x.p = JSON.parse(c); return; }
+      use_('g.basic'); var j = gplaces_('places/' + encodeURIComponent(x.r[2]) + '?languageCode=zh-TW', null, 'displayName,location', 'get'); x.p = { n: (j.displayName || {}).text || '', lat: (j.location || {}).latitude, lng: (j.location || {}).longitude };
+    });
+    var req = [], UA = { 'User-Agent': 'TravelHub/1.0 (personal family use; https://github.com/Yachoung/TRAVEL-HUB)' };
+    todo.forEach(function (x) {
+      x.c = []; if (!x.p.n || x.p.lat == null) return;
+      ['zh', /日本/.test(x.d.data.country || '') ? 'ja' : 'en'].forEach(function (lg) {
+        var b = 'https://' + lg + '.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts%7Ccoordinates&exintro=1&explaintext=1&exlimit=max&colimit=max';
+        req.push({ x: x, lg: lg, url: b + '&generator=geosearch&ggsradius=700&ggslimit=8&ggscoord=' + x.p.lat + '%7C' + x.p.lng });
+        req.push({ x: x, lg: lg, far: 15, url: b + '&generator=search&gsrlimit=3&gsrsearch=' + encodeURIComponent(x.p.n) });
+      });
+    });
+    if (req.length) UrlFetchApp.fetchAll(req.map(function (q) { return { url: q.url, muteHttpExceptions: true, headers: UA }; })).forEach(function (r, i) {
+      var q = req[i]; if (r.getResponseCode() !== 200) { q.x.busy = true; return; }
+      ((JSON.parse(r.getContentText()).query || {}).pages || []).forEach(function (g) {
+        var c = (g.coordinates || [])[0]; if (!g.extract || g.extract.length < 40 || (q.far && (!c || km2_(c.lat, c.lon, q.x.p.lat, q.x.p.lng) > q.far))) return;
+        if (!q.x.c.some(function (y) { return y.lg === q.lg && y.t === g.title; })) q.x.c.push({ lg: q.lg, t: g.title, e: g.extract.slice(0, 500), s: sim_(g.title, q.x.p.n) });
+      });
+    });
+    todo.forEach(function (x) { x.c.sort(function (a, b) { return b.s - a.s; }); x.c = x.c.slice(0, 7); });
+    var ask = todo.filter(function (x) { return x.c.length && !x.busy; }), a = {};
+    if (ask.length) {
+      use_('ai.bulk');
+      (gemini_([{ text: GA_INTRO + '\n\n' + ask.map(function (x, k) { return '### 景點 ' + k + '：' + x.p.n + '（' + [x.d.data.country, x.r[4]].join(' ') + '）\n' + x.c.map(function (c, n) { return '[' + n + '] ' + c.t + '：' + c.e; }).join('\n'); }).join('\n\n') }], { fast: true, only: true }).data.a || []).forEach(function (o) { a[Number(o.i)] = o; });
+    }
+    var n = 0;
+    todo.forEach(function (x) {
+      if (x.busy) return; var k = ask.indexOf(x), o = k < 0 ? null : a[k], c = o && x.c[Number(o.k)], tx = c ? trad_(String(o.t || '')).trim().slice(0, 140) : ''; if (k >= 0 && !o) return;
+      x.r[9] = JSON.stringify(tx.length >= 15 ? { i: tx, u: 'https://' + c.lg + '.wikipedia.org/wiki/' + encodeURIComponent(c.t.replace(/ /g, '_')), at: t } : { i: '', at: t }); if (tx.length >= 15) n++;
+      sh.getRange(x.i + 2, 1, 1, GA_COLS).setValues([x.r]);
+    });
+    return { wrote: n, looked: todo.length, left: total - todo.length };
+  }
   /* ---------- 接口 ---------- */
   var API = {
     'ping': function () { return { pong: true, version: 61 }; },
@@ -1035,8 +1090,11 @@ var HUB_EXPORT = (function () {
       var sh = sheet_('commands'), rows = sh.getDataRange().getValues(), me = -1, other = [];
       for (var i = 1; i < rows.length; i++) if (rows[i][0] === 'tick') { if (!rows[i][2] && me < 0) me = i; else other.push(i); }
       other.forEach(function (k) { sh.getRange(k + 1, 3, 1, 3).setValues([['', '', '']]); });
-      return gaDaily_();
+      var r = gaDaily_(); if (!r.target) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
+      return r;
     },
+    /** 補一次景點介紹（測試、剛選好地區時用） */
+    'gather.intro': function (a, who) { need_(who, 'editor'); return gaIntro_(a.id) || { left: 0 }; },
     /** 馬上收集一輪（剛選好地區時）。每個地區一天最多 3 次 */
     'gather.run': function (a, who) {
       need_(who, 'editor');
@@ -1058,7 +1116,7 @@ var HUB_EXPORT = (function () {
       var d = gaDoc_(who, a.id), kind = String(a.kind || 'eat'), from = Math.max(0, Number(a.from) || 0), rows = gaRows_(gaSheet_()).filter(function (r) { return r[0] === d.id && r[1] === kind && !r[8]; });
       if (a.area) rows = rows.filter(function (r) { return r[4] === a.area; });
       if (a.week) rows = rows.filter(function (r) { return days_(gaDate_(r[6]), today_()) < 7; });
-      rows.sort(kind === 'hotel' && a.sort !== 'score' ? function (x, y) { return JSON.parse(x[9]).price - JSON.parse(y[9]).price; } : function (x, y) { return y[5] - x[5]; });
+      rows.sort(kind === 'hotel' && a.sort !== 'score' ? function (x, y) { return JSON.parse(x[9]).price - JSON.parse(y[9]).price; } : function (x, y) { return (/^必去/.test(y[3]) - /^必去/.test(x[3])) || y[5] - x[5]; });
       var page = rows.slice(from, from + 8), out = { total: rows.length, next: from + 8 < rows.length ? from + 8 : null, items: [] }, cache = CacheService.getScriptCache(), need = [];
       if (kind === 'hotel') { out.items = page.map(function (r) { var h = JSON.parse(r[9]); h.key = r[2]; h.area = r[4]; h.last = gaDate_(r[7]); return h; }); return out; }
       var got = {}; page.forEach(function (r) { var c = cache.get('gb_' + r[2]); if (c) got[r[2]] = JSON.parse(c); else need.push(r[2]); });
@@ -1068,7 +1126,7 @@ var HUB_EXPORT = (function () {
           headers: { 'X-Goog-Api-Key': key_('GOOGLE_MAPS_KEY'), 'X-Goog-FieldMask': 'id,displayName,rating,userRatingCount,primaryTypeDisplayName,businessStatus,regularOpeningHours,googleMapsUri,location,priceLevel,formattedAddress' } }; }));
         res.forEach(function (x, i) { if (x.getResponseCode() !== 200) return; var j = JSON.parse(x.getContentText()), q = slimPlace_(j); q.addr = j.formattedAddress || ''; got[need[i]] = q; try { cache.put('gb_' + need[i], JSON.stringify(q), 21600); } catch (e) {} });
       }
-      page.forEach(function (r) { var q = got[r[2]]; if (q && !/^CLOSED_PERM/.test(q.status)) out.items.push(Object.assign({}, q, { key: r[2], word: r[3], area: r[4], first: gaDate_(r[6]), fresh: gaDate_(r[6]) === today_() })); });
+      page.forEach(function (r) { var q = got[r[2]]; if (q && !/^CLOSED_PERM/.test(q.status)) out.items.push(Object.assign({}, q, { key: r[2], word: r[3], area: r[4], must: kind === 'sight' && /^必去/.test(r[3]), intro: kind === 'sight' && r[9] ? JSON.parse(r[9]) : null, first: gaDate_(r[6]), fresh: gaDate_(r[6]) === today_() })); });
       return out;
     },
     'gather.hide': function (a, who) {
