@@ -1267,7 +1267,7 @@ var HUB_EXPORT = (function () {
       if (isFinite(Number(a.lat)) && a.lat) body.locationBias = { circle: { center: { latitude: Number(a.lat), longitude: Number(a.lng) }, radius: 40000 } };
       var j = gplaces_('places:searchText', body, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.primaryTypeDisplayName,places.location,places.businessStatus');
       var out = { places: (j.places || []).map(function (x) { var p = slimPlace_(x); return { gid: p.gid, name: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', lat: p.lat, lng: p.lng, status: p.status }; })
-        .filter(function (p) { return p.lat != null && !/^CLOSED/.test(p.status) && p.count >= 100 && !/restaurant|cafe|lodging|hotel|travel_agency|tour/.test(p.pt); }) };
+        .filter(function (p) { return p.lat != null && !/^CLOSED/.test(p.status) && p.count >= 100 && !/restaurant|cafe|lodging|hotel|travel_agency|tour_operator|tour_agency/.test(p.pt); }) };
       try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
       return out;
     },
