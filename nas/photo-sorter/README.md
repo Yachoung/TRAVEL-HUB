@@ -177,7 +177,7 @@ NAS 上的位置：`/volume1/docker/photo-sorter/`，報告在裡面的 `logs/�
 - 不做：AI 重畫臉、瘦臉、改五官、去痘（小痣會被誤刪，整批跑沒人檢查）。teamLab 等彩色燈光完全不動。
 - 換標準時，已存在的 `_edit` 會重修；換下來的先放 `state/old_edits/<日期>/`，30 天後刪。之後家人放進來的 `_edit` 不會動。
 - 日夜用拍攝時間＋日落判斷（照片有 GPS 用 GPS，沒有用旅程時區）。
-- 每晚最多 400 張。紀錄在 `state/retouch_state.json`，報告 `logs/修圖_最新.txt`。
+- 一天最多 10 小時、8,000 張，而且最晚 20:00 停（留 3 小時做展示版和認臉），沒修到的隔天接著修。紀錄在 `state/retouch_state.json`，報告 `logs/修圖_最新.txt`。
 - 關掉：`config.json` 加 `"enhance": {"enabled": false}`；單次不修：`run.sh --execute --no-enhance`。
 
 ## 展示版＋清單檔（v2.6，每晚修圖後自動跑）
@@ -242,7 +242,7 @@ v1 已用京阪紅葉旅的真實照片（iPhone 16 Pro Max ×3、X-T5 ×3，含
 - 不收：螢幕截圖、LINE／下載的圖、原況照片短片、在住家縣市拍的、旅程已經有的。複製過的記在 `scan/imported.list`，之後被連拍篩選刪掉也不會再回來。
 - `"exclude": ["IMG_1234"]`：不放進 App，檔案留著。
 - 影片：照片上傳後跑 `display_video.py`，轉 1080p H.264＋封面，每晚最多 4 小時，沒做完隔天接著做。第一次會用 pip 把 ffmpeg 裝到 `state/pylib`。報告 `logs/影片_最新.txt`、`logs/手機匯入.txt`、`scan/匯入報告.txt`。
-- 修圖每晚最多 2 小時或 2000 張，沒修到的先展示原圖。
+- 沒修到的照片先展示原圖。
 - 測試：`bash tests/test_phone.sh`（python 要有 Pillow、numpy、opencv、imageio-ffmpeg）。
 
 ## 家人的旅行照片（要本人同意）

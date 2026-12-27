@@ -82,6 +82,14 @@ assert len(ok) == 6 and bad["n"] == 2 and len(list(day2.glob("*_edit.jpg"))) == 
 assert sum("中斷" in x["actions"] for x in r) == 1 and len(json.loads((st2 / "retouch_state.json").read_text(encoding="utf-8"))["done"]) == 6
 assert not [x for x in iso() if x["status"] == "已修圖"] and bad["n"] == 2 and not list(st2.glob("retouch_[jrn]o*"))
 E.enhance = real
+# 收工時間：剩不到 3 小時就不再修（留給展示版和認臉），也不會卡在重開；還夠就照修
+import os, time
+day3 = tmp / "photo" / "測試" / "Day3 12-13 大阪"; day3.mkdir(); st3 = tmp / "state3"; st3.mkdir()
+for i in (1, 2): Image.fromarray(warm).save(day3 / f"12-13_12000{i}_粗勇_IMG_{i}.jpg", quality=95)
+iso3 = lambda: E.run_isolated([day3], {}, st3, tmp, log, tmp / "trips.json")
+os.environ["SORTER_STOP"] = str(time.time() + E.LEAVE_SEC - 60); assert iso3() == [] and not list(day3.glob("*_edit.jpg"))
+os.environ["SORTER_STOP"] = str(time.time() + E.LEAVE_SEC + 600); assert len(iso3()) == 2
+del os.environ["SORTER_STOP"]
 # 大頭照：記憶體不跟著臉變大，亮度結果跟小圖一致
 import resource
 p = np.zeros((106, 2), np.float32)

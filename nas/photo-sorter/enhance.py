@@ -31,6 +31,8 @@ import numpy as np
 
 STANDARD_FILE = Path(__file__).with_name("retouch_standard.json")
 KEEP_OLD_DAYS = 30
+# 一天最多修多久、幾張（12/26 實測每張約 5.7 秒）；收工前留 3 小時給展示版（約 2 小時 20 分）和認臉，剩下的時間轉影片
+MAX_MINUTES, MAX_PER_RUN, LEAVE_SEC = 600, 8000, 3 * 3600
 # 照片沒有 GPS 時，用旅程時區的大概位置算日落
 TZ_PLACE = {"Asia/Tokyo": (35.0, 135.7), "Asia/Taipei": (23.7, 121.0), "Europe/Vienna": (48.2, 16.4), "Asia/Seoul": (37.5, 127.0)}
 
@@ -483,7 +485,7 @@ def _purge(old_root: Path):
 
 def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, execute: bool, log, ps, trips=(), on_row=None) -> list[dict]:
     std = load_standard()
-    cfg = {"max_per_run": 5000, "max_minutes": 300, "quality": 92, **cfg_in}
+    cfg = {"max_per_run": MAX_PER_RUN, "max_minutes": MAX_MINUTES, "quality": 92, **cfg_in}
     by_folder = {t.folder: t for t in trips}
     state_file, old_root = state_dir / "retouch_state.json", state_dir / "old_edits"
     state = _json(state_file, {})
@@ -535,8 +537,8 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     rows = []
     batch = todo[: cfg["max_per_run"]]
     end = time.time() + cfg["max_minutes"] * 60
-    if os.environ.get("SORTER_STOP"):                   # 白天跑的：留半小時做展示版，不拖過 收工時間
-        end = min(end, float(os.environ["SORTER_STOP"]) - 1800)
+    if os.environ.get("SORTER_STOP"):                   # 白天跑的：留時間做展示版和認臉，不拖過收工時間
+        end = min(end, float(os.environ["SORTER_STOP"]) - LEAVE_SEC)
     for i, (p, r, size, old) in enumerate(batch):
         if time.time() > end:                           # 新旅程一次進來很多張：做到時間到，其餘下次接著修
             batch = batch[:i]
@@ -585,7 +587,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
 def run_isolated(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, log, trips_file: Path, chunk=400) -> list[dict]:
     """正式執行用：修圖放在另一個程式裡，一次最多 chunk 張就換新的。萬一被系統停掉，只停那個程式，
     這邊接著重開，做不完也一定會繼續做展示版和報告（12/24 整個停掉，修好的 2,850 張都沒上傳）。"""
-    cfg = {"max_per_run": 5000, "max_minutes": 300, **cfg_in}
+    cfg = {"max_per_run": MAX_PER_RUN, "max_minutes": MAX_MINUTES, **cfg_in}
     end, left, rows, dead = time.time() + cfg["max_minutes"] * 60, cfg["max_per_run"], [], 0
     job, res = state_dir / "retouch_job.json", state_dir / "retouch_rows.jsonl"
     while left > 0 and time.time() < end and dead < 10:
