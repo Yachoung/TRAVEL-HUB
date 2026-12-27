@@ -9,8 +9,8 @@ function setup(nog) {
   if (nog) J['people.json'].groups.forEach((g) => delete g.f);
   const st = { down: false }, f = fake({ fetch: (u) => { const p = decodeURIComponent(u.split('/').slice(6).join('/')); return { getResponseCode: () => (J[p] && !st.down ? 200 : 404), getContentText: () => JSON.stringify(J[p]) }; } });
   f.props.NAS_IMG = 'https://x.ts.net#' + KEY; f.props.NAS_IMG_WHO = 'all';
-  f.sheets.tokens.rows.push(['MOM', 'per_mom', 'viewer', '', '', '佳樺'], ['IPAD', 'per_me', 'editor', '', '', '粗勇'], ['KEY', '', 'editor', '', '', '捷徑']);
-  f.sheets.tokens.rows[1][5] = '依庭';
+  f.sheets.tokens.rows.push(['MOM', 'per_mom', 'viewer', '', '', '樺樺'], ['IPAD', 'per_me', 'editor', '', '', '粗勇'], ['KEY', '', 'editor', '', '', '捷徑']);
+  f.sheets.tokens.rows[1][5] = '庭庭';
   f.sheets.docs.rows.push(['per_me', 'person', '', JSON.stringify({ id: 'per_me', kind: 'person', data: { name: '粗勇', isOwner: true } }), 1, '']);
   const c = (api, a, tk) => f.call(api, { nas: 1, folder: 'K', ...a }, tk), names = (tk, F = 'K') => c('album.people', { folder: F }, tk).groups.map((g) => g.name).join(), trips = (tk) => c('album.trips', {}, tk).trips.map((t) => t.folder).join('');
   return { f, c, names, trips, st };
@@ -20,13 +20,13 @@ test('稱呼：我的媽媽是太太的婆婆，太太的媽媽另外算；各�
   A.equal(c('album.faceName', { gid: 'g1', name: '媽媽' }).name, '媽媽');
   A.equal(names(), '媽媽,'); A.equal(names('ED'), '粗勇的媽媽,');                               // 別人看到的不是「媽媽」
   A.equal(c('album.faceName', { gid: 'g3', name: '媽媽' }, 'ED').name, '媽媽');                  // 太太的媽媽：另一個人
-  A.equal(names(), '媽媽,依庭的媽媽'); A.equal(names('ED'), '粗勇的媽媽,媽媽');
+  A.equal(names(), '媽媽,庭庭的媽媽'); A.equal(names('ED'), '粗勇的媽媽,媽媽');
   A.equal(c('album.faceName', { gid: 'g1', name: '婆婆' }, 'ED').name, '婆婆');                  // 換叫法，不是換人
-  A.equal(names(), '媽媽,依庭的媽媽'); A.equal(names('ED'), '婆婆,媽媽');
+  A.equal(names(), '媽媽,庭庭的媽媽'); A.equal(names('ED'), '婆婆,媽媽');
   A.deepEqual(c('album.manifest', {}, 'ED').items.find((x) => x.id === 'kx').who, ['婆婆', '媽媽']);
-  A.deepEqual(c('album.manifest', {}).items.find((x) => x.id === 'kx').who, ['媽媽', '依庭的媽媽']);
+  A.deepEqual(c('album.manifest', {}).items.find((x) => x.id === 'kx').who, ['媽媽', '庭庭的媽媽']);
   A.equal(c('album.faceCall', { gid: 'g3', name: '岳母' }).name, '岳母'); A.equal(names('ED'), '婆婆,媽媽');
-  A.throws(() => c('album.faceCall', { gid: 'g3', name: '媽媽' }), /已經有/); A.equal(c('album.faceCall', { gid: 'g3', name: '' }).name, '依庭的媽媽');
+  A.throws(() => c('album.faceCall', { gid: 'g3', name: '媽媽' }), /已經有/); A.equal(c('album.faceCall', { gid: 'g3', name: '' }).name, '庭庭的媽媽');
   A.deepEqual(c('album.faceFix', { id: 'k0', names: ['婆婆', '小明'] }, 'ED').who, ['婆婆', '小明']);
   A.deepEqual(c('album.manifest', {}).items.find((x) => x.id === 'k0').who, ['媽媽', '小明']);      // 名字不是稱謂就照用
 });
@@ -52,21 +52,21 @@ for (const nog of [false, true]) test('權限：照片裡有他才看得到那�
   A.throws(() => c('album.facePerson', { gid: 'g1', person: 'per_wife' }, 'ED'), /權限/); A.throws(() => c('album.access', {}, 'ED'), /權限/);
   // 擁有者自己的平板
   A.equal(trips('IPAD'), ''); c('album.faceName', { folder: 'S', gid: 'g2', name: '我', person: 'per_me', self: 1 }); A.equal(trips('IPAD'), 'KS');
-  A.deepEqual(c('album.access', {}).list.map((x) => x.name).sort(), ['佳樺', '依庭']);
+  A.deepEqual(c('album.access', {}).list.map((x) => x.name).sort(), ['庭庭', '樺樺']);
   st.down = true; A.throws(() => trips('MOM'), /連不到/);                                        // NAS 斷線：不能說成沒有權限
 });
 test('家人上傳：分段、NAS 簽章拿檔、進相簿後清掉雲端；別人的看不到也不能蓋掉', () => {
   const files = {}, trash = []; let n = 0; const it = () => ({ hasNext: () => false });
   const folder = { getName: () => 'x', getId: () => 'FD', createFolder: () => folder, getFilesByName: it, createFile: (b) => { const id = 'f' + ++n; files[id] = b; return { getId: () => id, setTrashed() { trash.push(id); } }; } };
   const f = fake({ hubFolder: 'H', drive: { Access: {}, Permission: {}, getFolderById: () => folder, getFileById: (i) => ({ setTrashed() { trash.push(i); }, getBlob: () => ({ getBytes: () => files[i].b }) }) } });
-  f.props.NAS_IMG = 'https://x.ts.net#' + KEY; f.sheets.tokens.rows.push(['MOM', 'per_mom', 'viewer', '', '', '佳樺']);
+  f.props.NAS_IMG = 'https://x.ts.net#' + KEY; f.sheets.tokens.rows.push(['MOM', 'per_mom', 'viewer', '', '', '樺樺']);
   const id = 'b'.repeat(32), up = (i, tk, o) => f.call('up.part', { id, name: 'IMG_1.HEIC', size: 6, mtime: 5, folder: 'K', n: 2, i, sha: sha('p' + i), data: 'p' + i, ...o }, tk || 'MOM');
   A.equal(up(0).status, 'part'); A.equal(up(0).status, 'part'); A.deepEqual(trash, ['f1']);
   A.throws(() => up(1, 'ED'), /不對/); A.throws(() => up(5), /不對/); A.throws(() => up(1, 'MOM', { name: 'a.exe' }), /只能/); A.throws(() => up(1, 'XX'), /權杖/);
   const nas = (op, b, bad, ts) => { ts = ts || Math.floor(Date.now() / 1000); b = JSON.stringify(b || {}); return f.hub.handle({ api: 'up.nas', args: { op, ts, body: b, sig: bad || crypto.createHmac('sha256', KEY).update(op + '|' + ts + '|' + b).digest('hex') } }); };
   A.equal(nas('list').files.length, 0); A.equal(up(1).status, 'ready'); A.equal(up(1).status, 'ready');
   A.throws(() => nas('list', {}, 'bad'), /簽章/); A.throws(() => nas('list', {}, 0, 1000), /簽章/);
-  const l = nas('list').files; A.deepEqual([l[0].by, l[0].name, l[0].sha], ['佳樺', 'IMG_1.HEIC', [sha('p0'), sha('p1')]]); A.equal(nas('get', { id, i: 1 }).data, 'p1');
+  const l = nas('list').files; A.deepEqual([l[0].by, l[0].name, l[0].sha], ['樺樺', 'IMG_1.HEIC', [sha('p0'), sha('p1')]]); A.equal(nas('get', { id, i: 1 }).data, 'p1');
   A.equal(f.call('up.mine', {}, 'MOM').ready, 1); A.equal(f.call('up.mine', {}, 'ED').ready, 0);
   const t0 = trash.length; nas('done', { ids: [id] }); A.equal(trash.length, t0 + 2); A.equal(f.call('up.mine', {}, 'MOM').done, 1); A.equal(nas('list').files.length, 0);
 });

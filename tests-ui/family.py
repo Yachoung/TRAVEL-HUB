@@ -22,7 +22,7 @@ with sync_playwright() as p:
         c=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,service_workers='block',locale='zh-TW',timezone_id='Asia/Taipei',has_touch=True,is_mobile=True);g=c.new_page();g.set_default_timeout(5000);g.errs=[];g.on('pageerror',lambda e:g.errs.append(str(e)))
         g.route('**/x.ts.net/**',lambda r:r.fulfill(body=FA.scene([int(i) for i in re.search(r'/([\d_]+)-(\d+)\.',urllib.parse.unquote(r.request.url))[1].split('_')],int(re.search(r'-(\d+)\.',r.request.url)[1])),content_type='image/svg+xml',headers={'Access-Control-Allow-Origin':'*'}))
         g.goto('http://127.0.0.1:8765/');g.evaluate("async a=>TH.settings.set(a)",dict(backendUrl='http://127.0.0.1:8765/exec',token=tok,myName=name,personId=pid,role=role));return g
-    me=phone('OWN','粗勇','per_me');wife=phone('ED','依庭','per_wife','editor');mom=phone('MOM','媽媽','per_mom','viewer')
+    me=phone('OWN','粗勇','per_me');wife=phone('ED','庭庭','per_wife','editor');mom=phone('MOM','媽媽','per_mom','viewer')
     shot=lambda g,n:(g.wait_for_timeout(450),g.screenshot(path=O+n+'.png'))
     def home(g): g.evaluate("TH.go('#/')");g.wait_for_timeout(150);g.evaluate("TH.go('#/album')");g.wait_for_timeout(900);return g.locator('[data-f]').count()
     def naming(g,f='2026京都大阪'):
@@ -32,7 +32,7 @@ with sync_playwright() as p:
     naming(me);shot(me,'2_naming');
     pics=me.evaluate("[...document.querySelectorAll('.fc img')].map(i=>[i.loading,parseFloat(i.style.height)>0,i.complete&&i.naturalWidth>0])");assert pics and all(x[0]!='lazy' and x[1] and x[2] for x in pics),pics   # iPhone：lazy＋高度 0 永遠不載入
     me.click('[data-g=g1] [data-n="粗勇"]');me.wait_for_timeout(400)
-    me.click('[data-g=g2] [data-n="依庭"]');me.wait_for_timeout(400);me.click('[data-g=g3] [data-new]');me.fill('[data-g=g3] input','媽媽');me.click('[data-g=g3] form button');me.wait_for_timeout(500)
+    me.click('[data-g=g2] [data-n="庭庭"]');me.wait_for_timeout(400);me.click('[data-g=g3] [data-new]');me.fill('[data-g=g3] input','媽媽');me.click('[data-g=g3] form button');me.wait_for_timeout(500)
     me.select_option('[data-g=g3] [data-link]','per_mom');me.wait_for_timeout(500);me.click('[data-g=g4] [data-new]');me.fill('[data-g=g4] input','岳母');me.click('[data-g=g4] form button');me.wait_for_timeout(500);me.evaluate("document.querySelector('.fn-g').scrollIntoView()");shot(me,'3_named')
     me.click('.sheet-x');me.wait_for_timeout(600)
     # 媽媽只看得到有她的兩本；太太全都有

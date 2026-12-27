@@ -18,7 +18,7 @@ def put(name, rel, mtime=None):
 put("xt5_5547.jpg", "粗勇/IMG_5547.jpg")                      # X-T5，EXIF +08:00
 put("xt5_5548.jpg", "IMG_5548.jpg")                           # X-T5，放收件夾最上層（來源用相機型號）
 put("ip_5490.jpg", "粗勇/IMG_5490.jpg")                        # iPhone，EXIF +09:00
-put("ip_5490.jpg", "佳樺/IMG_5490.jpg")                        # 同一張（AirDrop 給別人）→ 這次執行內重複
+put("ip_5490.jpg", "樺樺/IMG_5490.jpg")                        # 同一張（AirDrop 給別人）→ 這次執行內重複
 put("ip_5499.jpg", "雲端/Day7 12-11 大阪 勝尾寺・心齋橋・道頓堀/粗勇/12-11_112250_粗勇_IMG_5499.jpg")  # Cloud Sync 下來的 App 檔名
 put("xt5_7140_noexif.jpg", "勇媽/IMG_7140.jpg", dt.datetime(2026,12,7,9,13,41,tzinfo=JST))   # X-T5 無 EXIF，檔案時間慢 1 小時
 put("ip_4216_noexif.jpg", "IMG_4216.jpg", dt.datetime(2026,12,5,19,14,0,tzinfo=JST))       # iPhone 修過、無 EXIF
