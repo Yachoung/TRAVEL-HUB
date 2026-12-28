@@ -32,7 +32,7 @@
         const s = r.s, x = s.data, i = rt.rows.indexOf(r), pv = i ? rt.rows[i - 1].s.data : DD.startBase(o, day), tk = o.bookings.filter((b) => b.data.ref === s.id), dw = (x.pid && o.dw[x.pid]) || x.dwell;
         const stays = DD.STAYS.some((q) => q[0] === +x.stay) ? DD.STAYS : DD.STAYS.concat([[+x.stay || 0, DD.stayTxt(x.stay)]]);
         return DD.reportHTML(o, s) + (DD.unsure(x) && (o.d.stage !== 'review' || D.located(x)) ? '<div class="note amber sm">' + icon('map-pin', 18) + '<span><b>' + (D.located(x) ? '可能不是正確的地點' : '還沒定位，算不出交通時間') + '</b>' + (x.geoWhy ? '<br><small>' + esc([].concat(x.geoWhy).join('；')) + '</small>' : '') + '</span>' + (o.edit ? '<button data-fix="' + s.id + '">確認位置</button>' : '') + '</div>' : '') +
-          '<p class="ln">' + icon('clock', 18) + esc(DD.hoursLine(s, date)) + '</p>' + TH.plan.crowdHTML(dw, o.d, day, r.arrive, r.leave) +
+          DD.hoursP(s, date) + TH.plan.crowdHTML(dw, o.d, day, r.arrive, r.leave) +
           (o.edit ? '<div class="set"><label><span>停留</span><select data-stay="' + s.id + '">' + stays.map((q) => '<option value="' + q[0] + '"' + (q[0] === +x.stay ? ' selected' : '') + '>' + q[1] + '</option>').join('') + '</select></label><label><span>約好幾點到</span><span class="tmi"><input type="time" data-at="' + s.id + '" value="' + esc(x.arrive || '') + '">' + (x.arrive ? '<button data-atx="' + s.id + '" aria-label="改回自動">' + icon('x', 18) + '</button>' : '') + '</span></label>' +
             (tracks.length ? '<label><span>誰去</span><select data-tr="' + s.id + '"><option value="">大家一起</option>' + tracks.map((q) => '<option value="' + q.id + '"' + (q.id === x.track ? ' selected' : '') + '>' + esc(q.data.name) + '</option>').join('') + '</select></label>' : '') +
             '<label><span>移到</span><select data-mv="' + s.id + '"><option value="">Day ' + day + '</option>' + dayOpts(day) + '<option value="0">待排</option></select></label></div>' +
@@ -47,7 +47,7 @@
 
     if (day > 0 && rt.rows.length) {
       const limits = {}; dy.routes.forEach((r) => (limits[r.id] = DD.limitOf(o, r)));
-      const mine = date ? window.TH_CHECKS.run(D.forChecks(dy, { date, limits, breakfast: o.d.stage !== 'review' && !(day === 1 && !DD.ends(o, 1).start), mealOff: TH.auto.mealOff(o, day), booked: (id) => DD.booked(o, id), open: (s, at) => (!D.located(s.data) || window.TH_TAX.isFest(s.data.name) || (s.data.meal && !s.data.gid) ? false : DD.openOf(o, s, date, at)) })).filter((c) => c.route === rt.name) : [];
+      const mine = date ? window.TH_CHECKS.run(D.forChecks(dy, { date, limits, breakfast: o.d.stage !== 'review' && !(day === 1 && !DD.ends(o, 1).start), mealOff: TH.auto.mealOff(o, day), booked: (id) => DD.booked(o, id), hub: (s) => /move|hotel/.test(TH.look.kind(s.data)), open: (s, at) => (/move|hotel/.test(TH.look.kind(s.data)) || !D.located(s.data) || window.TH_TAX.isFest(s.data.name) || (s.data.meal && !s.data.gid) ? false : DD.openOf(o, s, date, at)) })).filter((c) => c.route === rt.name) : [];
       rt.rows.forEach((r) => { if (window.TH_TAX.isFest(r.s.data.name)) mine.unshift({ level: '提醒', title: '這是活動，要確認日期', stop: r.s.data.name, detail: '不是這幾天就不會有', id: r.s.id }); });
       if (o.d.stage !== 'review') mine.unshift(...DD.tripCheck(o).filter((c) => c.day === day));
       const late = mine.filter((c) => c.title === '會合會遲到').map((c) => c.stop), g = {};

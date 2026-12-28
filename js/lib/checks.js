@@ -35,8 +35,8 @@
               if (to != null && at >= to) add('錯誤', r.name, s.name, '已經關門', o.to + ' 關門');
               else if (to != null && leave > to) add('提醒', r.name, s.name, '待不到預計的時間', o.to + ' 關門，只剩 ' + (to - at) + ' 分');
             }
-          } else if (!s.meet && s.needOpen !== false) add('資料不足', r.name, s.name, '沒有營業時間資料', '出發前請看官網');
-          if (HOLIDAY(day.date) && !s.meet) add('提醒', r.name, s.name, '年末年始可能休息', '出發前請看官網公告');
+          } else if (!s.meet && !s.hub && s.needOpen !== false) add('資料不足', r.name, s.name, '沒有營業時間資料', '出發前請看官網');
+          if (HOLIDAY(day.date) && !s.meet && !s.hub) add('提醒', r.name, s.name, '年末年始可能休息', '出發前請看官網公告');
         }
         if (s.needBook && !s.booked) add('錯誤', r.name, s.name, '還沒預約或買票', '');
         prev = { name: s.name, leave };

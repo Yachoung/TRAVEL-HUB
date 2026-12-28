@@ -27,6 +27,7 @@
   /** 一段移動：1.2 公里內走路，其他搭車 */
   function leg(a, b) {
     const d = km(a, b) * 1.3; // 直線換成實際路程
+    if (d > 260 && [a, b].every((p) => /機場|空港|airport/i.test(p.name || ''))) return { mode: '飛機', min: Math.round(45 + d / 1.3 / 12), steps: 500, km: d };   // 還沒填航班時的估算
     if (d <= 1.2) return { mode: '走路', min: Math.round(d * 14) + 3, steps: Math.round(d * 1350), km: d };
     return { mode: d > 25 ? '電車／巴士（長程）' : '電車／巴士', min: Math.round(18 + Math.min(d, 60) * 2.2 + Math.max(0, d - 60) * 0.7), steps: 900, km: d };   // 60 公里以上當成特急；新幹線會更快，要自己填班次
   }

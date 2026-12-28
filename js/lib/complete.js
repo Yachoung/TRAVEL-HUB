@@ -3,7 +3,7 @@
  *       排不下只「建議」剔除，最繞路的先，指標景點和必去一律不剔除，留給使用者決定；
  *       每天有出門和回到住宿的時間；車程長但走路不多的那天，可以早一點出門、晚一點回來。
  * input：{ days:[{day, start, end, set, base, endBase, edge:第一天或最後一天, bag:換飯店要先去放行李的飯店, weekday, off:['早餐'…], skip, pins:[站]}], stops:[站], limit, leg(a,b), avoid(站,day) }
- *   站：{id, name, lat, lng, stay, steps, icon, periods, arrive:分鐘|null, meal:'午餐'|'', kind}；pins 是不能動的站（照順序、留在那天）
+ *   站：{id, name, lat, lng, stay, steps, icon, periods, arrive:分鐘|null, meal:'午餐'|'', kind, mv:{min, steps, prev:前一站編號, hard:查好的班次, dep:幾點開}＝自己填好的班次}；pins 是不能動的站（照順序、留在那天）
  * 回傳 { days:[{day, items, start, end, over, travel, play, idle, steps, early}], drop:[{id, name, day, save}], stuck:[{day, ids, why}], travel } */
 (function (root) {
   'use strict';
@@ -18,10 +18,10 @@
   }
   /** 把一天走一遍。seq：景點順序（含不能動的） */
   function walk(d, seq, I, start) {
-    const items = [], off = d.off || [], has = {}, end = d.end; let t = start, cur = d.base || null, travel = 0, play = 0, idle = 0, steps = BASE_STEPS, bad = 0, late = 0;
+    const items = [], off = d.off || [], has = {}, end = d.end; let t = start, cur = d.base || null, pid = '', travel = 0, play = 0, idle = 0, steps = BASE_STEPS, bad = 0, late = 0;
     seq.forEach((s) => { if (s.meal) has[s.meal] = 1; });
     const due = { 早餐: !has.早餐 && !off.includes('早餐') && start <= 600, 午餐: !has.午餐 && !off.includes('午餐') && start <= 750, 晚餐: !has.晚餐 && !off.includes('晚餐') && end >= 1110 };
-    const go = (s) => { if (!cur || s.lat == null || cur.lat == null) return { min: 0, steps: 0 }; return I.leg(cur, s); };
+    const go = (s) => { if (s.mv && (s.mv.hard || s.mv.prev === pid)) return { min: s.mv.min, steps: s.mv.steps }; if (!cur || s.lat == null || cur.lat == null) return { min: 0, steps: 0 }; return I.leg(cur, s); };
     const eat = (k, from, at) => { const w = Math.max(0, at - t); idle += w; t += w; items.push({ type: 'meal', meal: k, at: t, leave: t + MEAL[k], near: from, wait: w }); t += MEAL[k]; steps += 300; due[k] = false; };
     if (d.bag && due.早餐) eat('早餐', cur, t);   // 換飯店那天：先在原本的地方吃，再搬
     if (d.bag) { const l = go(d.bag); travel += l.min; steps += l.steps; t += l.min; items.push({ type: 'bag', name: d.bag.name, lat: d.bag.lat, lng: d.bag.lng, at: t, leave: t + 20, leg: l }); t += 20; cur = d.bag; }
@@ -35,11 +35,12 @@
         else if (!s.meal) { travel += l.min; steps += l.steps; t += l.min; if (s.lat != null) cur = s; l = { min: 0, steps: 0 }; eat(k, s, Math.max(t, open)); }
         at = fix ? s.arrive : t + l.min; leave = at + s.stay;
       });
+      if (s.mv && s.mv.dep != null && s.mv.prev !== pid && t > s.mv.dep - 15) late += t - s.mv.dep + 15;   // 前面插了別站：開車前 15 分要到
       travel += l.min; steps += l.steps + (s.steps || 0); t += l.min;
-      if (fix) { if (t > s.arrive) late += t - s.arrive; else idle += s.arrive - t; t = Math.max(t, s.arrive); }
+      if (fix) { if (t > s.arrive) late += t - s.arrive; else if (!(s.mv && s.mv.fly)) idle += s.arrive - t; t = Math.max(t, s.arrive); }
       else { const w = waitOpen(s, d.weekday, t); if (w < 0) bad += 1; else if (w) { idle += w; t += w; } }
       if (I.avoid && !s.pin && I.avoid(s, d.day)) bad += 0.4;
-      items.push({ type: 'stop', id: s.id, name: s.name, at: t, leave: t + s.stay, leg: l, wait: fix ? 0 : t - at > 0 ? t - at : 0, s }); t += s.stay; if (!s.meal && s.kind !== 'move' && s.kind !== 'hotel') play += s.stay; if (s.lat != null) cur = s;
+      items.push({ type: 'stop', id: s.id, name: s.name, at: t, leave: t + s.stay, leg: l, wait: fix ? 0 : t - at > 0 ? t - at : 0, s }); t += s.stay; if (!s.meal && s.kind !== 'move' && s.kind !== 'hotel') play += s.stay; if (s.lat != null) cur = s; pid = s.id;
     });
     const home = d.endBase, back = () => (home && cur && cur !== home && cur.lat != null ? I.leg(cur, home) : { min: 0, steps: 0 });
     if (due.午餐 && t >= 640 && t <= 840) eat('午餐', cur || home, Math.max(t, 690));
@@ -83,19 +84,21 @@
     }
     return D.map((d) => ({ d, seq: P[d.day], r: sim(d, P[d.day], I) }));
   }
-  const over = (x) => x.r.over > 15 || x.r.overSteps > 0;
+  const over = (x) => x.r.over > 15 || x.r.overSteps > 0, most = (n) => (n >= 60 ? Math.floor(n / 60) + ' 小時' + (n % 60 ? ' ' + (n % 60) + ' 分' : '') : n + ' 分');
+  /** 整天都是約好時間的站：拿掉別的景點也沒用，不要因此去刪別天 */
+  const can = (x) => over(x) && x.seq.some((s) => !s.pin);
   function run(I) {
     let free = I.stops.slice(), S = solve(I, free); const drop = [];
     /* 排不下：從塞不下的那幾天找最繞路的（拿掉可以少搭最多車）；那幾天都是指標景點，就從別天找，把位子讓出來 */
-    for (let k = 0; k < I.stops.length && S.some(over); k++) {
+    for (let k = 0; k < I.stops.length && S.some(can); k++) {
       const pick = (L) => { let b = null; L.forEach((x) => x.seq.forEach((s) => { if (s.pin || s.icon) return; const save = x.r.travel - sim(x.d, x.seq.filter((y) => y !== s), I).travel, v = save + s.stay * 0.01; if (!b || v > b.v) b = { v, save, s, day: x.d.day }; })); return b; };
-      const b = pick(S.filter(over)) || pick(S.filter((x) => !over(x))); if (!b) break;
+      const b = pick(S.filter(can)) || pick(S.filter((x) => !over(x))); if (!b) break;
       drop.push({ id: b.s.id, name: b.s.name, day: b.day, save: Math.max(0, Math.round(b.save)), s: b.s }); free = free.filter((s) => s !== b.s); S = solve(I, free);
     }
     /* 拿掉之後如果又有位子，把最不繞路的放回來 */
-    if (!S.some(over)) for (let i = drop.length - 1; i >= 0; i--) { const t = solve(I, free.concat([drop[i].s])); if (!t.some(over)) { free.push(drop[i].s); S = t; drop.splice(i, 1); } }
+    if (!S.some(can)) for (let i = drop.length - 1; i >= 0; i--) { const t = solve(I, free.concat([drop[i].s])); if (!t.some(can)) { free.push(drop[i].s); S = t; drop.splice(i, 1); } }
     const days = S.map((x) => Object.assign({ day: x.d.day, seq: x.seq.map((s) => s.id), closed: x.seq.filter((s) => s.periods && x.r.items.some((q) => q.id === s.id && s.arrive == null && waitOpen(s, x.d.weekday, q.at) < 0)).map((s) => s.id) }, x.r));
-    const stuck = S.filter(over).map((x) => ({ day: x.d.day, ids: x.seq.filter((s) => !s.pin).map((s) => s.id), why: x.r.overSteps ? '步數多 ' + Math.round(x.r.overSteps / 100) * 100 : '會晚 ' + Math.round(x.r.over) + ' 分回來' }));
+    const stuck = S.filter(over).map((x) => ({ day: x.d.day, ids: x.seq.filter((s) => !s.pin).map((s) => s.id), why: x.r.overSteps ? '步數多 ' + Math.round(x.r.overSteps / 100) * 100 : '會晚 ' + most(Math.round(x.r.over)) + '回來' }));
     drop.forEach((d) => delete d.s);
     return { days, drop, stuck, travel: days.reduce((m, d) => m + d.travel, 0) };
   }

@@ -202,6 +202,8 @@
     }
     return { ok, miss };
   };
+  /** 機場、車站、住宿不用查營業時間 */
+  DD.hoursP = (s, date) => (/move|hotel/.test(TH.look.kind(s.data)) ? '' : '<p class="ln">' + icon('clock', 18) + esc(DD.hoursLine(s, date)) + '</p>');
   DD.hoursLine = (s, date) => { const h = s.data.gid && HOURS[s.data.gid], op = h && date && toOpen(h, new Date(date + 'T00:00:00Z').getUTCDay()), c = s.data.hoursChk;
     if (op && op.gone) return 'Google 顯示' + op.gone; if (op) return op.closed.length ? '這天公休' : '這天 ' + op.from + '–' + op.to + (op.gap ? '（中間有休息）' : ''); if (!c || c.date !== date) return '這天的營業時間還沒查'; const n = Math.floor((TH.now() - c.at) / 864e5);
     return (c.bad && c.bad !== '沒有資料' ? '查過：這天' + c.bad : c.bad ? 'Google 沒有營業時間資料' : '查過，這天有開') + '（' + (n ? n + ' 天前' : '今天') + (n >= 7 ? '，該重查了' : '') + '）'; };

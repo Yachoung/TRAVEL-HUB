@@ -52,7 +52,7 @@
     return { date: opt.date, breakfast: !!opt.breakfast, mealOff: opt.mealOff || [],
       meets: d.meets.map((id) => { const r = d.routes.map((x) => x.rows.find((y) => y.s.id === id)).find(Boolean); return { name: r.s.data.name, at: T(r.arrive), routes: d.routes.map((x) => x.name) }; }),
       routes: d.routes.map((r) => ({ name: r.name, baseSteps: r.steps, limit: opt.limits[r.id],
-        stops: r.rows.map((x) => { const o = opt.open(x.s, x.arrive), s = x.s.data; return { id: x.s.id, name: s.name, arrive: T(x.arrive), stay: Number(s.stay) || 0, lat: located(s) ? s.lat : null, geoLevel: s.geoLevel || '', open: o || null, needOpen: o !== false,
+        stops: r.rows.map((x) => { const o = opt.open(x.s, x.arrive), s = x.s.data; return { id: x.s.id, name: s.name, arrive: T(x.arrive), stay: Number(s.stay) || 0, lat: located(s) ? s.lat : null, geoLevel: s.geoLevel || '', open: o || null, needOpen: o !== false, hub: !!(opt.hub && opt.hub(x.s)),
           needBook: !!s.needBook, booked: opt.booked(x.s.id), must: !!s.must, meal: /餐廳|咖啡|居酒屋|酒吧/.test(s.cat || '') || /[早午晚]餐|宵夜/.test(s.name) || Number(s.stay) >= 240, meet: d.meets.indexOf(x.s.id) >= 0 ? s.name : '' }; }),
         legs: r.rows.map((x) => (x.leg ? { min: x.leg.min, steps: 0, last: null } : null)) })) };
   }
