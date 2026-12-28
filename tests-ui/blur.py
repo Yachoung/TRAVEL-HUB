@@ -26,7 +26,7 @@ TR = dict(nas=N, canShare=True, trips=[dict(folder='東京', name='2024 東京',
 SET = "([M,T])=>{TH._f=TH._f||TH.api;const f=TH._f;TH.api=async(a,x)=>a==='album.manifest'?JSON.parse(JSON.stringify(M[x.folder])):a==='album.trips'?T:a==='album.placeNames'?{names:x.pts.map(()=>'')}:f(a,x)}"
 VIS = "()=>[...document.querySelectorAll('.pw-t')].filter(i=>{const r=i.getBoundingClientRect();return r.bottom>60&&r.top<innerHeight-70})"
 FULL = f"()=>{{const l=({VIS})();return l.length>5&&l.every(t=>t.firstChild.naturalWidth)}}"; BL = f"()=>{{const l=({VIS})();return l.length>5&&l.every(t=>t.style.backgroundImage)}}"
-CNT = "async()=>(await (await caches.open('th-photos')).keys()).length"
+CNT = "async()=>(await TH.picBox.urls()).size"
 with sync_playwright() as p:
     b, g = A.start(p, 393, 852); g.set_default_timeout(90000); g.evaluate("TH.picAuto.set(false)"); g.evaluate(SET, [M, TR])
     LAT[0] = 3; g.evaluate("TH.go('#/album/%E6%AD%90%E6%B4%B2')"); g.wait_for_function(BL); g.wait_for_timeout(300); assert not g.evaluate(FULL); g.screenshot(path=O + '1_先看到模糊.png')

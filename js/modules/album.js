@@ -294,9 +294,11 @@
     async on() { const s = await TH.settings.all(); return s.picAuto === undefined ? !s.role : !!s.picAuto; },
     async set(v) { await TH.settings.set({ picAuto: v }); if (v) auto.start(); else if (job) { job.abort(); job = null; auto.state = { run: false, text: '', at: Date.now() }; } },
     async start() {
-      if (job || !window.caches || !(await auto.on())) return; const s = await TH.settings.all(); if (job || !s.backendUrl || !s.token) return;
+      if (job || !TH.picBox || !(await auto.on())) return; const s = await TH.settings.all(); if (job || !s.backendUrl || !s.token) return;
       const ac = job = new AbortController(), st = auto.state = { run: true, text: '準備中' };
       try {
+        if (!(await TH.picBox.move((n, all) => { st.text = '整理手機裡的照片　' + n.toLocaleString() + '／' + all.toLocaleString() + ' 張'; }))) throw 0;   // 先把舊暫存搬好，免得又重抓一次
+        if (ac.signal.aborted) return;
         const tr = (await saved.get('trips')) || got(await TH.api('album.trips', { nas: 1 })), have = await TH.pic.urls(); let bad = 0;
         for (const t of tr.trips.slice().sort((a, b) => (a.start < b.start ? 1 : -1))) {
           if (ac.signal.aborted || TH.pic.isFull() || have.size >= MAXPIC) break;
@@ -310,7 +312,7 @@
       if (job !== ac) return; st.run = false; st.at = Date.now(); job = null;
     },
   };
-  setTimeout(() => auto.start().catch(() => {}), 8000);
+  setTimeout(() => auto.start().catch(() => {}).then(() => TH.picBox && TH.picBox.move()), 8000);   // 沒開「先存照片」的人也要搬
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !job && Date.now() - (auto.state.at || Date.now()) > 216e5) auto.start().catch(() => {}); });   // 放在背景很久才回來：再看有沒有新照片
 
   /* 分享網址：不用加入、不用設定後端 */

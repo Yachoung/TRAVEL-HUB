@@ -23,8 +23,8 @@ def data(n):
     return dict(trip=dict(id='k', name='K', folder='K', start='2026-12-05', end='2026-12-05'), days=[dict(date='2026-12-05', folder='Day1')], items=it, canDownload=True, canShare=True, pending=0, nas=N)
 SET = "M=>{TH._f=TH._f||TH.api;const f=TH._f;TH.api=async(a,x)=>a==='album.manifest'?JSON.parse(JSON.stringify(M)):f(a,x)}"
 ALL = "()=>{const l=[...document.querySelectorAll('.pw-t img')].filter(i=>{const r=i.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight});return l.length>5&&l.every(i=>i.complete&&i.naturalWidth)}"
-CNT = "async()=>(await (await caches.open('th-photos')).keys()).length"
-def fresh(g, n): g.evaluate("TH.go('#/me')"); g.wait_for_timeout(300); g.evaluate("caches.delete('th-photos')"); g.reload(); req.clear(); g.evaluate(SET, data(n)); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t')
+CNT = "async()=>(await TH.picBox.urls()).size"
+def fresh(g, n): g.evaluate("TH.go('#/me')"); g.wait_for_timeout(300); g.evaluate("TH.picBox.clear()"); g.reload(); req.clear(); g.evaluate(SET, data(n)); g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t')
 with sync_playwright() as p:
     b, g = A.start(p, 393, 852)
     fresh(g, 1200); t = time.time()
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     # 只收到一半（下半截會是灰的）：不存，重抓一次就好
     half.append(1); fresh(g, 60); t = time.time()
     while g.evaluate(CNT) < 60 and time.time() - t < 60: g.wait_for_timeout(500)
-    sz = g.evaluate("async()=>{const c=await caches.open('th-photos'),o=[];for(const k of await c.keys())o.push((await (await c.match(k)).blob()).size);return o}"); assert len(sz) == 60 and set(sz) == {len(A.PIC[0])}, (len(sz), set(sz)); half.clear(); print('只收到一半的 %d 張都有重抓，沒有存到壞的' % len(cut))
+    sz = g.evaluate("async()=>{const o=[];for(const k of await TH.picBox.urls())o.push((await TH.picBox.get(k)).b.size);return o}"); assert len(sz) == 60 and set(sz) == {len(A.PIC[0])}, (len(sz), set(sz)); half.clear(); print('只收到一半的 %d 張都有重抓，沒有存到壞的' % len(cut))
     # NAS 還沒做小圖：看得到的照樣顯示，預先存的不留大圖
     big.append(1); fresh(g, 300); g.wait_for_function(ALL, timeout=9000); g.wait_for_timeout(12000); n = g.evaluate(CNT); print('沒有小圖時只存看得到的 %d 張' % n); assert n < 60
     assert not g.errs, g.errs; b.close()

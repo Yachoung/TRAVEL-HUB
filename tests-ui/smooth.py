@@ -31,7 +31,7 @@ await S('stop',{day:1,order:1,name:'甲地',cat:'景點',lat:34.67,lng:135.5,sta
     g.locator('.list-item:has-text("小華") [data-m]').click();g.click('#m_del');g.wait_for_timeout(600);assert '小華' not in g.inner_text('#view');g.click('#undo [data-b=undo]');g.wait_for_timeout(600);assert '小華' in g.inner_text('#view')
     # 刪整趟：說清楚會少什麼、可以復原、之後找得回來，還要能同步
     said.clear();g.click('#del');g.wait_for_timeout(900);assert '1 個行程' in said[0] and '1 筆帳' in said[0],said;g.click('#undo [data-b=undo]');g.wait_for_timeout(700);assert g.inner_text('#title')=='測試旅'
-    g.click('#del');g.wait_for_timeout(900);g.evaluate("()=>TH.sync.run()");g.click('#undo [data-b=x]');g.click('#binT');g.click('.sheet-card .mini');g.wait_for_timeout(700);g.evaluate("()=>TH.sync.run()");assert g.inner_text('#title')=='測試旅'
+    g.click('#del');g.wait_for_timeout(900);g.evaluate("()=>TH.sync.run()");g.click('#undo [data-b=x]');g.click('#binT');g.click('.sheet-card .mini');g.wait_for_timeout(700);g.evaluate("()=>TH.sync.run()");g.wait_for_function("document.querySelector('#title').textContent==='測試旅'",timeout=5000)
     assert not g.evaluate("async id=>{const r=await (await fetch('/_docs')).json();return !!r.find(d=>d.id===id).deleted}",T),'雲端沒有放回來'
     # 重排：先問、可以回來
     g.evaluate("""()=>{const real=TH.api,P=[1,2,3,4].map(i=>({id:'Q'+i,name:'景點'+i,cat:'景點',area:'大阪',lat:34.67+i*.003,lng:135.5,pop:30-i,status:''}));TH.api=async(a,x)=>a==='places.areas'?{areas:[{area:'大阪',total:4}]}:a==='places.list'?{places:P}:/^places/.test(a)?{places:[],eat:[],shop:[],guides:{}}:real(a,x)}""")
