@@ -1,0 +1,530 @@
+{
+ "items": [
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "少爺糰子",
+   "local": "坊っちゃん団子",
+   "why": "松山的代表點心，三色小糰子串成一串，外面包抹茶、蛋和紅豆口味的豆沙",
+   "where": "",
+   "made": "松山市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E5%9D%8A%E3%81%A3%E3%81%A1%E3%82%83%E3%82%93%E5%9B%A3%E5%AD%90"
+    },
+    {
+     "name": "維基導遊（英文）",
+     "url": "https://en.wikivoyage.org/wiki/Matsuyama#Eat"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "蛋糕捲「タルト」",
+   "local": "タルト",
+   "why": "長崎蛋糕捲紅豆餡的松山傳統點心，跟西式水果塔不一樣",
+   "where": "",
+   "made": "松山市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E3%82%BF%E3%83%AB%E3%83%88_%28%E9%83%B7%E5%9C%9F%E8%8F%93%E5%AD%90%29"
+    },
+    {
+     "name": "維基導遊（英文）",
+     "url": "https://en.wikivoyage.org/wiki/Matsuyama#Eat"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "薄墨羊羹",
+   "local": "薄墨羊羹",
+   "why": "紅豆羊羹加抹茶粉調成深色，裡面有白豇豆，松山老牌點心",
+   "where": "",
+   "made": "松山市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E8%96%84%E5%A2%A8%E7%BE%8A%E7%BE%B9"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "醬油餅",
+   "local": "醤油餅",
+   "why": "米粉加醬油和砂糖揉好再蒸的鹹甜小點",
+   "where": "",
+   "made": "松山市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E9%86%A4%E6%B2%B9%E9%A4%85"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "母惠夢",
+   "local": "母恵夢",
+   "why": "奶香小饅頭，愛媛的老牌乳菓",
+   "where": "",
+   "made": "東溫市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E6%AF%8D%E6%81%B5%E5%A4%A2"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "志久禮",
+   "local": "志ぐれ",
+   "why": "大洲的紅豆蒸糕，口感彈牙、甜度適中，江戶時代傳下來",
+   "where": "",
+   "made": "大洲市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E5%BF%97%E3%81%90%E3%82%8C"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "零食",
+   "name": "別子飴",
+   "local": "別子飴",
+   "why": "一顆一種口味的牛奶糖，有橘子、草莓、茶、咖啡、花生",
+   "where": "",
+   "made": "新居濱市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E5%88%A5%E5%AD%90%E9%A3%B4"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "特色產品",
+   "name": "伊予柑",
+   "local": "イヨカン",
+   "why": "果汁多、香氣濃、味道甜的愛媛柑橘",
+   "where": "",
+   "made": "",
+   "k": [
+    "fruit"
+   ],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E3%82%A4%E3%83%A8%E3%82%AB%E3%83%B3"
+    },
+    {
+     "name": "維基導遊（英文）",
+     "url": "https://en.wikivoyage.org/wiki/Matsuyama#Eat"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "手工藝品",
+   "name": "砥部燒",
+   "local": "砥部焼",
+   "why": "厚實白瓷配藍色手繪圖案，比一般瓷器耐用，不容易缺角",
+   "where": "道後溫泉商店街",
+   "made": "砥部町",
+   "k": [],
+   "pick": "小碟",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E7%A0%A5%E9%83%A8%E7%84%BC"
+    },
+    {
+     "name": "維基導遊（英文）",
+     "url": "https://en.wikivoyage.org/wiki/Matsuyama#Buy"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "松山",
+   "cat": "手工藝品",
+   "name": "伊予絣",
+   "local": "伊予絣",
+   "why": "藍染棉線織出圖案的棉布，日本三大絣之一",
+   "where": "道後溫泉商店街",
+   "made": "松山市",
+   "k": [],
+   "pick": "零錢包",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E4%BC%8A%E4%BA%88%E7%B5%A3"
+    },
+    {
+     "name": "維基導遊（英文）",
+     "url": "https://en.wikivoyage.org/wiki/Matsuyama#Buy"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "零食",
+   "name": "灸饅頭",
+   "local": "灸まん",
+   "why": "金刀比羅宮參拜伴手禮的代表，也是香川代表性的土產點心",
+   "where": "琴平町的灸まん本舗石段や",
+   "made": "琴平町",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E7%81%B8%E3%81%BE%E3%82%93"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "零食",
+   "name": "名物竈饅頭",
+   "local": "名物かまど",
+   "why": "跟灸饅頭並列的香川代表點心",
+   "where": "車站、百貨公司、機場",
+   "made": "坂出市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E5%90%8D%E7%89%A9%E3%81%8B%E3%81%BE%E3%81%A9"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "零食",
+   "name": "加美代飴",
+   "local": "加美代飴",
+   "why": "金刀比羅宮參道上賣的扇形糖",
+   "where": "金刀比羅宮參道",
+   "made": "琴平町",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E5%8A%A0%E7%BE%8E%E4%BB%A3%E9%A3%B4"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "零食",
+   "name": "觀音寺饅頭",
+   "local": "観音寺",
+   "why": "白榮堂做的香川老牌點心",
+   "where": "",
+   "made": "觀音寺市",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E8%A6%B3%E9%9F%B3%E5%AF%BA_%28%E9%8A%98%E8%8F%93%29"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "特色產品",
+   "name": "和三盆糖",
+   "local": "和三盆",
+   "why": "細緻、入口就化的傳統砂糖，幾乎都產自香川和德島",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E5%92%8C%E4%B8%89%E7%9B%86"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "手工藝品",
+   "name": "丸龜團扇",
+   "local": "丸亀うちわ",
+   "why": "丸龜市做的團扇，跟金刀比羅宮參拜紀念品有淵源",
+   "where": "",
+   "made": "丸龜市",
+   "k": [],
+   "pick": "扇子",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E4%B8%B8%E4%BA%80%E3%81%86%E3%81%A1%E3%82%8F"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "高松",
+   "cat": "手工藝品",
+   "name": "香川漆器",
+   "local": "香川漆器",
+   "why": "香川傳統漆器，也叫高松漆器",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "筷子",
+   "src": [
+    {
+     "name": "維基百科（日文）",
+     "url": "https://ja.wikipedia.org/wiki/%E9%A6%99%E5%B7%9D%E6%BC%86%E5%99%A8"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "日本全國",
+   "cat": "當地品牌",
+   "name": "Evisu",
+   "local": "エヴィスジーンズ",
+   "why": "做牛仔褲和丹寧服飾的日本設計品牌",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Evisu"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "日本全國",
+   "cat": "當地品牌",
+   "name": "鬼塚虎",
+   "local": "オニツカタイガー",
+   "why": "Asics 旗下的日本時尚品牌，前身是鬼塚公司",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Onitsuka_Tiger"
+    }
+   ]
+  },
+  {
+   "country": "日本",
+   "city": "日本全國",
+   "cat": "當地品牌",
+   "name": "Hysteric Glamour",
+   "local": "Hysteric Glamour",
+   "why": "1984 年創立的服飾品牌，以大量圖案的衣服出名",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Hysteric_Glamour"
+    }
+   ]
+  },
+  {
+   "country": "奧地利",
+   "city": "奧地利全國",
+   "cat": "零食",
+   "name": "莫札特巧克力球",
+   "local": "Mozartkugel",
+   "why": "開心果杏仁膏和牛軋醬，外面裹黑巧克力的小圓球",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Mozartkugel"
+    }
+   ]
+  },
+  {
+   "country": "奧地利",
+   "city": "奧地利全國",
+   "cat": "零食",
+   "name": "那不勒斯威化餅",
+   "local": "Neapolitan wafer",
+   "why": "榛果可可夾心威化餅，1898 年由 Manner 做出來",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Neapolitan_wafer"
+    }
+   ]
+  },
+  {
+   "country": "奧地利",
+   "city": "奧地利全國",
+   "cat": "零食",
+   "name": "香草新月餅乾",
+   "local": "Vanillekipferl",
+   "why": "彎月形的小餅乾，傳統用核桃做，也有杏仁或榛果的",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Vanillekipferl"
+    }
+   ]
+  },
+  {
+   "country": "奧地利",
+   "city": "奧地利全國",
+   "cat": "當地品牌",
+   "name": "Manner",
+   "local": "Manner",
+   "why": "1890 年創立的奧地利點心老牌",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Manner_%28confectionery%29"
+    }
+   ]
+  },
+  {
+   "country": "韓國",
+   "city": "韓國全國",
+   "cat": "特色產品",
+   "name": "人蔘茶、人蔘膏",
+   "local": "Ginseng",
+   "why": "韓國特產人蔘做成的茶和蔘膏",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基導遊（英文）",
+     "url": "https://en.wikivoyage.org/wiki/South_Korea"
+    }
+   ]
+  },
+  {
+   "country": "韓國",
+   "city": "韓國全國",
+   "cat": "當地品牌",
+   "name": "Stylenanda",
+   "local": "스타일난다",
+   "why": "韓國彩妝和服飾品牌，2004 年創立",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Stylenanda"
+    }
+   ]
+  },
+  {
+   "country": "韓國",
+   "city": "韓國全國",
+   "cat": "當地品牌",
+   "name": "Musinsa",
+   "local": "무신사",
+   "why": "韓國大型線上服飾平台，也有自己的休閒服品牌",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Musinsa"
+    }
+   ]
+  },
+  {
+   "country": "韓國",
+   "city": "韓國全國",
+   "cat": "當地品牌",
+   "name": "Ader Error",
+   "local": "Adererror",
+   "why": "2014 年創立的設計師品牌，服飾和配件",
+   "where": "",
+   "made": "",
+   "k": [],
+   "pick": "",
+   "src": [
+    {
+     "name": "維基百科（英文）",
+     "url": "https://en.wikipedia.org/wiki/Adererror"
+    }
+   ]
+  }
+ ]
+}
