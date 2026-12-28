@@ -95,9 +95,9 @@
 
   /* 依階段：最上面一個主要按鈕，其他放成小方塊 */
   function tools(t) {
-    const s = t.data.stage || 'idea', id = t.id, T = { today: ['calendar-days', '今天', '#/today/' + id], before: ['luggage', '行前準備', '#/before/' + id], plan: ['map', '排行程', '#/plan/' + id], money: ['wallet', '預算記帳', '#/budget/' + id], gift: ['gift', '伴手禮', '#/explore/gift'], guide: ['compass', '引導規劃', '#/plan/' + id + '/wizard'], watch: ['plane', '便宜機票', '#/watch'], find: ['map-pin', '找景點', '#/explore'], album: ['image', '相簿', '#/album'], book: ['pencil', '手繪手帳', '#/journal/' + id] };
-    const FL = { today: 'calendar', before: 'suitcase', plan: 'map', money: 'wallet', gift: 'gift', guide: 'compass', watch: 'plane', find: 'pin', album: 'camera', book: 'notebook' };
-    const [main, rest] = { idea: ['guide', ['watch', 'find', 'money']], plan: ['plan', ['before', 'today', 'book', 'money', 'gift', 'guide']], book: ['before', ['plan', 'today', 'book', 'money', 'gift', 'find']], travel: ['today', t.data.start && t.data.start > TH.dd.today() ? ['before', 'plan', 'book', 'money', 'gift', 'album'] : ['plan', 'book', 'money', 'gift', 'album', 'before']], review: ['album', ['book', 'plan', 'money', 'gift']] }[s] || ['plan', ['money']];
+    const s = t.data.stage || 'idea', id = t.id, T = { today: ['calendar-days', '今天', '#/today/' + id], before: ['luggage', '行前準備', '#/before/' + id], plan: ['map', '排行程', '#/plan/' + id], money: ['wallet', '記帳', '#/budget/' + id], cost: ['receipt-text', '預估花費', '#/cost/' + id], hotel: ['hotel', '選飯店', '#/hotels/' + id + '/0'], gift: ['gift', '伴手禮', '#/explore/gift'], guide: ['compass', '引導規劃', '#/plan/' + id + '/wizard'], watch: ['plane', '便宜機票', '#/watch'], find: ['map-pin', '找景點', '#/explore'], album: ['image', '相簿', '#/album'], book: ['pencil', '手繪手帳', '#/journal/' + id] };
+    const FL = { today: 'calendar', before: 'suitcase', plan: 'map', money: 'wallet', cost: 'wallet', hotel: 'suitcase', gift: 'gift', guide: 'compass', watch: 'plane', find: 'pin', album: 'camera', book: 'notebook' };
+    const [main, rest] = { idea: ['guide', ['watch', 'find', 'money']], plan: ['plan', ['cost', 'before', 'today', 'book', 'money', 'gift']], book: ['before', ['plan', 'cost', 'today', 'book', 'money', 'gift']], travel: ['today', t.data.start && t.data.start > TH.dd.today() ? ['before', 'plan', 'book', 'money', 'gift', 'album'] : ['plan', 'book', 'money', 'gift', 'album', 'before']], review: ['album', ['book', 'plan', 'money', 'gift']] }[s] || ['plan', ['money']];
     return '<button class="vbtn main" data-go="' + T[main][2] + '">' + icon(T[main][0], 20) + { guide: '開始引導規劃', plan: '繼續排行程', before: '看行前準備', today: '打開今天', album: '看相簿' }[main] + '</button><div class="tiles">' + rest.map((k) => '<button data-go="' + T[k][2] + '">' + window.TH_FLAT.svg(FL[k], 34) + T[k][1] + '</button>').join('') + '</div>';
   }
 
@@ -108,7 +108,7 @@
     const L = [
       { t: '挑景點，排成每天的行程', ok: n > 0, s: n ? '排了 ' + n + ' 個地方，還可以再調整' : '用勾的選景點，程式幫你分天排好', go: n ? '#/plan/' + id : '#/plan/' + id + '/wizard' },
       { t: '訂機票', ok: !lack.includes('機票'), fl: !lack.includes('機票'), s: lack.includes('機票') ? '還沒訂也能先排行程，填了時間會再檢查一次' : TH.flight.txt(d) || '訂好了，還沒填時間。按這裡補', go: '#/before/' + id + '/book', no: TH_PREP.home(d) },
-      { t: '訂住宿', ok: !lack.includes('住宿'), s: lack.includes('住宿') ? '可以從離景點近的開始找' : '有了', go: '#/before/' + id + '/book' },
+      { t: '訂住宿', ok: !lack.includes('住宿'), s: lack.includes('住宿') ? '看候選清單，比位置和價格' : '有了，還可以比價或更換', go: '#/plan/' + id + '/stays' },
       { t: '訂門票、餐廳', ok: need.length > 0 && !left.length, s: left.length ? '還有 ' + left.length + ' 個沒訂' : need.length ? '都訂好了' : '在行程卡按「要預約或買票」，就會提醒你', go: need.length ? '#/before/' + id + '/book' : '#/plan/' + id, soft: !need.length },
       { t: '出發前準備', ok: false, s: '待辦、行李清單、天氣、存到手機', go: '#/before/' + id, soft: true },
     ].filter((q) => !q.no), i = L.findIndex((q) => !q.ok && !q.soft), cur = i < 0 ? L.findIndex((q) => !q.ok) : i;
@@ -136,7 +136,7 @@
     const maps = !mp.any || !mp.miss.length ? '' : '<button class="vcard pad lnb" id="tmap" style="background:#fff;padding:14px 16px">' + icon('map', 22) + '<span class="grow"><b>' + (mp.miss.length ? '下載詳細地圖' : '詳細地圖都存好了') + '</b><br><small class="muted">' + (mp.miss.length ? '出發前再下載，已存 ' + (mp.total - mp.miss.length) + ' / ' + mp.total + ' 個地方' : mp.total + ' 個地方，沒網路也看得到') + '</small></span>' + icon(mp.miss.length ? 'download' : 'check', 20) + '</button>';
     view.innerHTML = '<div class="v2 trip"><div class="hero"><img src="' + TH.look.cover(d, o.stops) + '" alt=""><div class="ht"><span class="hp">' + esc(stageName(d.stage)) + '</span><button class="hp" id="edit">' + icon('pencil', 16) + '修改</button></div><div class="hb"><div class="l">' + esc([d.country, d.city].filter(Boolean).join('，')) + '<h1 class="serif">' + esc(TH.look.name(d.name)[0]) + '</h1>' + (TH.look.name(d.name)[1] ? esc(TH.look.name(d.name)[1]) + '，' : '') + esc(d.start ? d.start.replace(/-/g, '/') + (d.end ? ' – ' + d.end.slice(5).replace('-', '/') : '') : '日期未定') + (countdown(d) ? '，' + esc(countdown(d)) : '') + '</div></div></div>' +
       (todo.length && d.stage !== 'review' ? '<button class="note amber" data-go="#/before/' + id + '/book">' + icon('ticket', 22) + '<span><b>' + todo.length + ' 個要先訂</b><br>' + esc(todo.map((x) => x.data.name).join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : '') +
-      TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + maps + '</div>' + (st.role === 'viewer' ? '' : steps(o)) + (await TH.gather.card(t)) + days + TH.extras.missedCard(miss) +
+      (TH.hotels ? TH.hotels.askCard(o) : '') + TH.extras.badCard(o) + '<div class="tl2">' + tools(t) + maps + '</div>' + (st.role === 'viewer' ? '' : steps(o)) + (await TH.gather.card(t)) + days + TH.extras.missedCard(miss) +
       (d.appUrl ? '<a class="vcard pad lnb" href="' + esc(d.appUrl) + '" target="_blank" rel="noopener">' + icon('external-link', 20) + '打開這趟的旅行 App' + icon('chevron-right', 20) + '</a>' : '') +
       (/^https:\/\//.test(d.docUrl || '') ? '<a class="vcard pad lnb" href="' + esc(d.docUrl) + '" target="_blank" rel="noopener">' + icon('file-text', 20) + '<span class="grow">原始行程檔<br><small class="muted">' + esc(d.docName || '') + '</small></span>' + icon('chevron-right', 20) + '</a>' : '') +
       '<section><h2 class="sec">成員</h2><div class="vcard pad">' + (notIn ? '<div class="row fresh" style="padding:8px 10px;border-radius:10px;margin-bottom:8px"><span class="grow small">你還不是這趟的成員</span><button class="btn small" id="joinMe">我也參加</button></div>' : '') + (members.map((m) =>
@@ -146,6 +146,7 @@
         '<button class="btn sec small" data-m="' + esc(m.id) + '">修改</button></div>').join('') || '<div class="muted">還沒有成員</div>') +
       '<div style="margin-top:10px"><button class="btn sec small" id="addM">＋ 加成員</button></div></div></section>' +
       '<button class="vbtn ghost bad" id="del">刪除這趟旅程</button></div>';
+    if (TH.hotels) TH.hotels.askBind(view, () => TH.render());
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { TH.from = /^#\/(explore|watch|album)/.test(b.dataset.go) ? id : ''; if (b.dataset.fl) return TH.flight.open(o, () => TH.render()); TH.go(b.dataset.go); }));
     if (TH.$('#tmap', view)) TH.$('#tmap', view).onclick = () => TH.tmap.sheet(o, null, () => TH.render());
     TH.$('#edit', view).onclick = () => editTrip(t);

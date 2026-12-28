@@ -18,7 +18,7 @@
 
     let h = '<div class="v2 plan"><div class="dtabs"><button data-day="0" aria-pressed="' + (day === 0) + '">待排 ' + wait.length + '</button>' + Array.from({ length: o.n }, (_, i) => '<button data-day="' + (i + 1) + '" aria-pressed="' + (day === i + 1) + '">Day ' + (i + 1) + '</button>').join('') + '</div>';
     if (o.edit && o.d.stage !== 'review') h += '<button class="vcard pad autob" id="auto_go">' + icon('sparkles', 22) + '<span class="grow"><b>幫我排好整趟</b><small>自動分天、排順序，補三餐和休息</small></span>' + icon('chevron-right', 20) + '</button>' + ((await TH.auto.canUndo(tripId)) ? '<button class="vbtn ghost" id="auto_undo">' + (await TH.auto.undoName(tripId)) + '</button>' : '');
-    let rows = [];
+    h += '<div data-cstrip="' + tripId + '"></div>'; let rows = [];
     if (day === 0) {
       if (wait.some((s) => D.located(s.data))) h += '<button class="vbtn soft" id="wmap">' + icon('map', 20) + '在地圖上看</button>';
       h += '<p class="cap">還沒排進哪一天的地方。</p>' + (wait.length ? wait.map((s) => '<div class="vcard pad wt"><b>' + esc(s.data.name) + '</b><span class="tgs">' + (DD.unsure(s.data) ? '<span class="vt amber">位置待確認</span>' : '') + (s.data.must ? '<span class="vt must">必去</span>' : '') + '<span class="vt">' + esc(window.TH_TAX.catOf(s.data.cat, s.data.name)) + '</span>' + (s.data.area ? '<span class="vt">' + esc(s.data.area) + '</span>' : '') + '</span>' + (o.edit ? '<div class="btw"><select data-mv="' + s.id + '" aria-label="排到哪天"><option value="">排到哪天</option>' + dayOpts(0) + '</select><button class="icb s" data-rm="' + s.id + '" aria-label="移除">' + icon('trash-2', 20) + '</button></div>' : '') + '</div>').join('') : '<div class="vcard pad mid"><p class="cap">都排好了</p></div>');
@@ -63,12 +63,13 @@
 
     /* ---------- 操作 ---------- */
     const rm = view.querySelector('.rmap'); if (rm) { view.querySelector('.rmo').onclick = () => TH.tmap.trip(o, day); TH.tmap.mini(rm, TH.tmap.groupsOf(o).find((g) => g.day === day)); }
+    if (o.d.stage !== 'review') TH.cost.strip(view.querySelector('[data-cstrip]'), tripId);
     const on = (q, f, ev) => view.querySelectorAll(q).forEach((b) => (b[ev || 'onclick'] = () => f(b)));
     const mealOf = (s) => { const r = rt && rt.rows.find((q) => q.s.id === s.id); return r ? TH.auto.mealOf(s.data, r.arrive) : ''; };
     const edit = (opt) => TH.edit.open(o, day, tracks.length ? rt.id : '', again, opt), seen = () => (day > 0 && rt ? TH.edit.watch(o, day, tracks.length ? rt.id : '', again) : async () => {});
     on('[data-ins]', (b) => edit({ insert: +b.dataset.ins })); on('[data-ed]', () => edit());
     const move = async (s, to) => { const w = seen(); if (to !== s.data.day && s.data.day) await TH.auto.skipMeal(o, s.data.day, mealOf(s)); const p = { day: to, order: to ? nextOrder(to) : 0, track: '' }; if (s.data.arrive && to !== s.data.day) p.arrive = ''; await save(s, p); st.open = ''; await again(); w(s.data.name + (to ? ' 移到 Day ' + to : ' 放回待排')); TH.toast(to ? '已移到 Day ' + to : '已放回待排'); };
-    on('[data-day]', (b) => { st.day = +b.dataset.day; st.open = ''; st.route = ''; again(); }); DD.bindTimeline(view, st, again);
+    on('[data-go]', (b) => TH.go(b.dataset.go)); on('[data-day]', (b) => { st.day = +b.dataset.day; st.open = ''; st.route = ''; again(); }); DD.bindTimeline(view, st, again);
     on('[data-stay]', async (b) => { const w = seen(); await save(stop(b.dataset.stay), { stay: +b.value, stayLocked: true }); await again(); w('停留時間改好了'); }, 'onchange');
     on('[data-at]', async (b) => { if (b.value === (stop(b.dataset.at).data.arrive || '')) return; await save(stop(b.dataset.at), { arrive: b.value }); again(); }, 'onblur');
     on('[data-atx]', async (b) => { await save(stop(b.dataset.atx), { arrive: '' }); again(); });

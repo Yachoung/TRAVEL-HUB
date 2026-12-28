@@ -11,7 +11,7 @@
   const { esc } = TH;
   const CURS = ['TWD', 'JPY', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY', 'GBP', 'CHF', 'CZK', 'HUF', 'DKK', 'SEK', 'NOK', 'PLN', 'ISK', 'TRY'];
   const CUR_NAME = { TWD: '台幣', JPY: '日圓', KRW: '韓元', THB: '泰銖', USD: '美元', EUR: '歐元', SGD: '新幣', MYR: '馬幣', VND: '越南盾', PHP: '披索', HKD: '港幣', CNY: '人民幣', GBP: '英鎊', CHF: '瑞士法郎', CZK: '捷克克朗', HUF: '匈牙利福林', DKK: '丹麥克朗', SEK: '瑞典克朗', NOK: '挪威克朗', PLN: '波蘭茲羅提', ISK: '冰島克朗', TRY: '土耳其里拉' };
-  const CATS = [['flight', '✈️ 機票'], ['hotel', '🏨 住宿'], ['transit', '🚃 交通'], ['ticket', '🎫 門票・體驗'], ['food', '🍜 餐飲'], ['shop', '🛍️ 購物'], ['other', '📌 其他']];
+  const CATS = [['flight', '✈️ 機票'], ['hotel', '🏨 住宿'], ['home', '🚕 台灣機場來回'], ['port', '🚌 當地機場來回'], ['transit', '🚃 交通'], ['ticket', '🎫 門票・體驗'], ['food', '🍜 餐飲'], ['shop', '🛍️ 購物'], ['other', '📌 其他']];
   const CATN = Object.fromEntries(CATS);
   const FUND = 'fund';
   const ntd = (n) => 'NT$' + Math.round(n || 0).toLocaleString();
@@ -105,7 +105,7 @@
     h += '<h2>大項（機票、住宿、交通票…）</h2>';
     h += S.planned.map((e) => '<div class="card bline"><div class="grow"><b>' + esc(CATN[e.data.cat] || '') + ' ' + esc(e.data.title) + '</b><div class="small muted">預估 ' + fmt(e.data.amt, e.data.cur) + (e.data.per === 'group' ? '（全部）' : ' × ' + S.n + ' 人') + ' ≈ ' + ntd(S.estOf(e)) + '</div></div>' +
       '<div class="bbtns"><button class="btn small" data-paye="' + e.id + '">✅ 已下單・記帳</button><button class="btn sec small" data-edite="' + e.id + '">改</button></div></div>').join('');
-    h += '<div class="chips">' + CATS.slice(0, 3).map((c) => '<button data-newp="' + c[0] + '">＋ ' + c[1] + '</button>').join('') + '<button data-newp="other">＋ 其他</button></div>';
+    h += '<div class="chips">' + CATS.filter((c) => /^(flight|hotel|transit)$/.test(c[0])).map((c) => '<button data-newp="' + c[0] + '">＋ ' + c[1] + '</button>').join('') + '<button data-newp="other">＋ 其他</button></div>';
 
     // 行程裡的費用
     h += '<h2>行程裡的門票・餐費</h2>';
@@ -278,5 +278,5 @@
   /** 今天頁直接記一筆：分類先選餐飲，幣別用這趟的 */
   const CUR = { 日本: 'JPY', 韓國: 'KRW', 泰國: 'THB', 越南: 'VND', 新加坡: 'SGD', 馬來西亞: 'MYR', 菲律賓: 'PHP', 香港: 'HKD', 奧地利: 'EUR', 德國: 'EUR', 法國: 'EUR', 義大利: 'EUR', 捷克: 'CZK' };
   async function quick(tripId) { const S = await load(tripId); if (!S.trip) return; const last = S.paid[0], c = Object.keys(CUR).find((k) => String(S.trip.data.country || '').includes(k)); payForm(tripId, S, { cur: last ? last.data.cur : CUR[c] || 'TWD', cat: 'food' }); }
-  TH.budget = { settle, exportCsv, quick }; // 測試用
+  TH.budget = { settle, exportCsv, quick, rates }; // 測試用
 })();

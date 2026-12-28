@@ -6,6 +6,7 @@ function mk(o) {
   const f = fake({ now: (x) => (x === 'H' ? '9' : x === 'yyyy-MM' ? st.day.slice(0, 7) : /HH/.test(x) ? st.day + ' 09:00' : st.day), cache: {}, fetch: (u, q) => {
     if (/account\.json/.test(u)) return ok({ total_searches_left: st.left });
     if (/searchNearby/.test(u)) { const b = JSON.parse(q.payload), big = b.rankPreference === 'POPULARITY'; if (o.noStation) return { getResponseCode: () => 500, getContentText: () => '{}' }; return ok({ places: big ? [{ displayName: { text: '高松站' }, location: { latitude: 34.3506, longitude: 134.0467 }, primaryType: 'train_station' }] : [{ displayName: { text: '片原町' }, location: { latitude: 34.3445, longitude: 134.0535 }, primaryType: 'train_station' }, { displayName: { text: '兵庫町バス停' }, location: { latitude: 34.3455, longitude: 134.048 }, primaryType: 'transit_station' }] }); }
+    if (/searchText/.test(u)) return ok({ places: o.city === undefined ? [] : [{ formattedAddress: o.city, location: { latitude: 48.2, longitude: 16.37 }, types: ['locality'] }] });
     const p = Object.fromEntries(u.split('?')[1].split('&').map((x) => x.split('=').map(decodeURIComponent))); st.serp.push(p); st.left--;
     if (p.property_token) return ok({ name: '甲', address: '路 1', typical_price_range: { extracted_lowest: 1800, extracted_highest: 3200 }, featured_prices: [{ source: 'Booking.com', link: 'https://b.example/x?ci=1', rate_per_night: { extracted_lowest: 2100 }, total_rate: { extracted_lowest: 8400, extracted_before_taxes_fees: 7600 }, free_cancellation: true, free_cancellation_until_date: 'Apr 3', rooms: [{ name: 'Twin', num_guests: 2, total_rate: { extracted_lowest: 8400 }, rates: [{ beds: '2 single beds' }] }] }], prices: [{ source: 'Booking.com', link: 'https://b.example/y', total_rate: { extracted_lowest: 8400 } }, { source: '官網', official: true, link: 'http://insecure', total_rate: { extracted_lowest: 8000 } }], amenities_detailed: { groups: [{ title: '房間', list: [{ title: '洗衣機', available: true }, { title: '廚房', available: false }] }] }, reviews_breakdown: [{ name: 'Noise', description: '隔音', total_mentioned: 10, positive: 2, negative: 7 }] });
     return ok(o.serp(p, H, st));
@@ -14,12 +15,12 @@ function mk(o) {
 }
 const q = { lat: 34.3505, lng: 134.0469, city: '高松', country: '日本', ci: '2027-04-06', co: '2027-04-10', adults: 2 }, KEY = '2027-04-06|2027-04-10|高松';
 test('查不到就換一種問法；抓到同名的別的城市也算沒查到；同樣的不重複扣', () => {
-  const f = mk({ serp: (p, H) => (/hotels/.test(p.q) ? { properties: [H('甲', 34.349, 134.047, 2000)] } : /日本/.test(p.q) ? { properties: [H('台北松山', 25.05, 121.57, 900)] } : { error: "Google Hotels hasn't returned any results for this query." }) });
+  const f = mk({ serp: (p, H) => (/日本/.test(p.q) ? { properties: [H('甲', 34.349, 134.047, 2000)] } : /hotels/.test(p.q) ? { properties: [H('台北松山', 25.05, 121.57, 900)] } : { error: "Google Hotels hasn't returned any results for this query." }) });
   const r = f.call('hotels.search', q); A.equal(r.hotels.length, 1); A.equal(r.hotels[0].name, '甲'); A.equal(r.hotels[0].rating, 4.3); A.equal(r.used, 2); A.equal(r.hub, '高松站'); A.equal(r.hotels[0].big.name, '高松站'); A.ok(!r.stations.some((s) => /バス/.test(s.name))); const n = f.st.serp.length; A.ok(f.call('hotels.search', q).cached); A.equal(f.st.serp.length, n);
 });
 test('車站查不到還是找得到飯店；日期不對要說清楚；條件會送到 Google', () => {
-  const f = mk({ noStation: 1, serp: (p, H) => ({ properties: [H('Hotel Wien', 48.2, 16.37, 4000)] }) }), w = { lat: 48.2, lng: 16.37, city: '維也納', country: '奧地利', ci: '2027-05-01', co: '2027-05-04', pmax: 5000, rating: 4, cls: 3, cancel: true };
-  A.equal(f.call('hotels.search', w).hotels[0].station, null); const p = f.st.serp[0]; A.equal(p.max_price, '5000'); A.equal(p.rating, '8'); A.equal(p.hotel_class, '3,4,5'); A.equal(p.free_cancellation, 'true');
+  const f = mk({ noStation: 1, city: 'Vienna, Austria', serp: (p, H) => ({ properties: [H('Hotel Wien', 48.2, 16.37, 4000)] }) }), w = { lat: 48.2, lng: 16.37, city: '維也納', country: '奧地利', ci: '2027-05-01', co: '2027-05-04', pmax: 5000, rating: 4, cls: 3, cancel: true };
+  A.equal(f.call('hotels.search', w).hotels[0].station, null); const p = f.st.serp[0]; A.equal(p.q, 'hotels in Vienna, Austria'); A.equal(p.max_price, '5000'); A.equal(p.rating, '8'); A.equal(p.hotel_class, '3,4,5'); A.equal(p.free_cancellation, 'true');
   A.throws(() => f.call('hotels.search', Object.assign({}, w, { co: '2027-05-01' })), /日期/); A.throws(() => f.call('hotels.search', Object.assign({}, w, { ci: '2026-01-01' })), /過了/); A.throws(() => f.call('hotels.search', Object.assign({}, w, { lat: null })), /位置/);
 });
 test('存起來、記價格、沒結果不蓋掉上次的、正在用的會留著、詳情存回候選', () => {

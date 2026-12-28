@@ -38,8 +38,8 @@
       h += '<div style="margin-top:8px">' + c.opts.map((x) =>
         '<a class="opt" href="' + esc(gf(c, x, n)) + '" target="_blank" rel="noopener"><span><b>' + trip(x) + '</b><br><span class="small muted">玩 ' + days(x) + ' 天・' + n + ' 人共 ' + money(x.total) + '</span></span>' +
         '<span><b>' + money(x.pp) + '</b> ›</span></a>' +
-        '<div style="text-align:right;margin:-2px 0 8px"><button class="btn small" data-cf="' + esc(keyOf(c)) + '|' + x.out + '|' + x.ret + '|' + n + '">🔍 確認真實價格・找賣家</button></div>').join('') +
-        '<p class="small muted" style="margin:8px 0 0">點日期會開 Google Flights；按「確認真實價格」會在 App 裡查真實航班和各網站售價（每次用 1～3 次查價次數）。</p></div>';
+        '<div style="text-align:right;margin:-2px 0 8px"><button class="btn small" data-cf="' + esc(keyOf(c)) + '|' + x.out + '|' + x.ret + '|' + n + '">查真的票價、去哪裡買</button></div>').join('') +
+        '<p class="small muted" style="margin:8px 0 0">上面的價格是參考價，不一定買得到。按「查真的票價」會查到實際航班，再直接打開賣票的網站（每次用 1～3 次查價次數）。</p></div>';
     }
     return h + '</div>';
   }
@@ -96,15 +96,16 @@
   async function render(view) {
     const s = await TH.settings.all();
     if (!mode) mode = (await TH.meta.get('fare:mode')) || 'trip';
-    const tabs = '<div class="v2 fare"><div class="vseg" style="grid-template-columns:1fr 1fr">' + [['trip', '小旅行', '每週自動看直飛'], ['find', '找目的地', '歐洲、美加、可轉機']].map((x) => '<button data-md="' + x[0] + '" aria-pressed="' + (mode === x[0]) + '"><b>' + x[1] + '</b><small>' + x[2] + '</small></button>').join('') + '</div></div>';
+    const tabs = '<div class="v2 fare"><div class="vseg" style="grid-template-columns:repeat(3,1fr)">' + [['trip', '小旅行', '直飛機票'], ['find', '找目的地', '可轉機'], ['hotel', '飯店', '房價和候選']].map((x) => '<button data-md="' + x[0] + '" aria-pressed="' + (mode === x[0]) + '"><b>' + x[1] + '</b><small>' + x[2] + '</small></button>').join('') + '</div></div>';
     const tabBind = () => view.querySelectorAll('[data-md]').forEach((b) => (b.onclick = () => { mode = b.dataset.md; TH.meta.set('fare:mode', mode); render(view); }));
+    if (mode === 'hotel' && s.backendUrl) return TH.hotels.tab(view, tabs, tabBind);
     if (mode === 'find' && s.backendUrl) return find(view, s, tabs, tabBind);
     let h = tabs;
     if (!s.backendUrl) {
       h += '<div class="card"><div class="muted">要先到「我 › 雲端同步」設定後端，這裡才會直接顯示各城市的價格。</div></div>';
     } else if (!F && !err) {
       h += '<div class="card"><div class="muted">讀取價格中…</div></div>';
-      view.innerHTML = h + hotelHTML(s); tabBind();
+      view.innerHTML = h; tabBind();
       try { F = await TH.api('flights.cities'); } catch (e) { err = e.message; }
       return render(view);
     } else if (err) {
@@ -116,16 +117,16 @@
       const list = on.filter((c) => c.best && ok(c))
         .sort((a, b) => (ORDER[a.level] - ORDER[b.level]) || (a.best.pp / a.median - b.best.pp / b.median));
       const chip = (k, v, t) => '<button data-f="' + k + '" data-v="' + esc(v) + '" aria-pressed="' + (flt[k] === v) + '">' + esc(t) + '</button>';
-      h += '<div class="v2 fare"><div class="vcard pad btw"><span class="grow"><b>每週自動追蹤</b><small>' + (wk ? '每週一更新 ' + on.length + ' 條航線，一個月約用 ' + R.month(on.length) + ' 次' : '已關閉，次數都留給「找目的地」') + '</small></span><button class="sw" id="w_sw" role="switch" aria-checked="' + wk + '" aria-label="每週自動追蹤"' + (ed ? '' : ' disabled') + '><i></i></button></div>' +
+      h += '<div class="v2 fare"><div class="vcard pad btw"><span class="grow"><b>每週自動追蹤</b><small>' + (wk ? '每週一更新 ' + on.length + ' 條航線，一個月約用 ' + R.month(on.length) + ' 次' : '暫停中，次數留給飯店和「找目的地」') + '</small></span><button class="sw" id="w_sw" role="switch" aria-checked="' + wk + '" aria-label="每週自動追蹤"' + (ed ? '' : ' disabled') + '><i></i></button></div>' +
         (froms.length > 1 ? '<div class="vchips">' + chip('from', '', '全部出發地') + froms.map((x) => chip('from', x, P.HOME[x] || x)).join('') + '</div>' : '') + (lands.length > 1 ? '<div class="vchips">' + chip('ct', '', '全部國家') + lands.map((x) => chip('ct', x, x)).join('') + '</div>' : '') +
         (ed ? '<button class="vbtn soft" id="w_mng">' + ic('sliders-horizontal', 20) + '管理航線（' + on.length + ' / ' + (F.max || R.MAX) + '）</button>' : '') + '</div>';
       h += '<div class="row small muted" style="margin:0 2px 8px"><span class="grow">最近更新 ' + esc((F.updated || '').slice(5, 16)) + '</span><button class="btn sec small" id="w_reload">重新整理</button></div>';
       h += list.length ? list.map((c) => cityCard(c, s.radarUrl)).join('') : '<div class="card muted">還沒有價格資料。</div>';
       const none = on.filter((c) => !c.best && ok(c)).map((c) => (P.HOME[c.from || 'KHH']) + '－' + c.name);
       if (none.length) h += '<p class="small muted">還沒有價格（剛加入，或這段期間沒有直飛）：' + none.map(esc).join('、') + '</p>';
-      h += '<p class="small muted">價格是 Google 價格日曆的參考價，實際以購買網站為準。「一年一遇」要累積 4 週以上的紀錄才會出現。</p>';
+      h += '<p class="small muted">這裡都是 Google 的參考價，點開城市按「查真的票價」才是買得到的價格。「一年一遇」要累積 4 週以上的紀錄才會出現。</p>';
     }
-    view.innerHTML = h + hotelHTML(s); tabBind();
+    view.innerHTML = h; tabBind();
     view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { flt[b.dataset.f] = b.dataset.v; render(view); }));
     const sw = TH.$('#w_sw', view), mg = TH.$('#w_mng', view); if (mg) mg.onclick = () => manage(() => render(view));
     if (sw) sw.onclick = async () => { const to = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true; try { F.set = await TH.api('fares.set', { set: { weekly: to } }); TH.toast(to ? '打開了，下週一開始更新' : '關閉了。之前的價格還看得到', 3000); } catch (e) { TH.toast('沒有成功：' + e.message, 3500); } render(view); };
@@ -218,13 +219,6 @@
       inp('r_w', '桃園每人省多少才提醒我', set.gapWarn) + inp('r_g', '桃園每人省多少才建議改桃園', set.gapGo) + inp('r_c', '去桃園的交通費（每人來回）', set.ground) + '<p class="cap">比價時會先扣掉交通費。</p>' + (ed ? '<button class="vbtn main" id="r_ok">儲存</button>' : '') + '</div>');
     c.querySelectorAll('[data-av]').forEach((b) => (b.onclick = () => { const k = b.dataset.av, on = !S.avoid.includes(k); S.avoid = on ? S.avoid.concat(k) : S.avoid.filter((x) => x !== k); b.setAttribute('aria-checked', on); }));
     const ok = TH.$('#r_ok', c); if (ok) ok.onclick = async () => { ok.disabled = true; try { const r = await TH.api('fares.set', { set: { avoid: S.avoid, gapWarn: TH.$('#r_w', c).value, gapGo: TH.$('#r_g', c).value, ground: TH.$('#r_c', c).value } }); FS = r; if (F) F.set = r; TH.sheet.close(); done(); } catch (e) { ok.disabled = false; TH.toast('沒有成功：' + e.message, 3500); } };
-  }
-
-  function hotelHTML(s) {
-    return '<h2>住宿</h2><div class="card"><div class="title">住宿價格追蹤</div>' +
-      '<div class="muted">目標價格、開業或翻新 ' + esc(s.hotelYears) + ' 年內、離車站距離、一星差評重點、Airbnb。' +
-      '訂好機票後，機票追蹤會自動切換成住宿追蹤，輪流使用額度。</div>' +
-      '<div class="small" style="margin-top:6px;color:var(--sub)">開發中</div></div>';
   }
 
   TH.register({ id: 'watch', title: '價格追蹤', tab: '追蹤', icon: '✈️', render });
