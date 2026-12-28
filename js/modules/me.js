@@ -41,7 +41,7 @@
       (s.radarUrl ? '<button class="btn sec" id="s_shareradar">分享便宜機票雷達</button>' : '') + '</div>' +
       '</div>' +
       '<button class="btn sec block" id="s_art" style="margin-top:12px">手繪素材庫</button><div style="text-align:center;margin:24px 0 8px"><button class="lnk muted" id="s_admin" style="color:var(--sub)">🔧 管理員設定</button></div>' +
-      '<p class="muted small" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
+      '<p class="muted small" id="s_ver" style="text-align:center">旅遊整合 v' + TH.VERSION + '</p>';
 
     TH.$('#s_save', view).onclick = async () => {
       await TH.settings.set({ myName: TH.$('#s_name', view).value.trim(), stepLimit: Number(TH.$('#s_steps', view).value) || 18000, stepMin: Math.max(0, Number(TH.$('#s_min', view).value) || 0), hotelYears: Number(TH.$('#s_years', view).value) || 5 });
@@ -56,6 +56,8 @@
       au.checked = await TH.picAuto.on(); say(); au.onchange = async () => { await TH.picAuto.set(au.checked); say(); };
     }
     px.onclick = async () => { if (!confirm('清除這支裝置的照片暫存？\n\n照片不會被刪除，下次看相簿會重新下載。')) return; px.disabled = true; try { await TH.picAuto.set(false); await TH.pic.forget(); if (au) au.checked = false; TH.toast('已清除照片暫存，「先存照片」也關掉了', 4000); } catch (e) { TH.toast('清除失敗：' + e.message, 4000); } pics(); };
+    /* 按版本號：看這次打開花多久（量真的手機用） */
+    TH.$('#s_ver', view).onclick = () => { const s = (x) => (x / 1000).toFixed(1) + ' 秒', p = performance.getEntriesByType('paint').pop(), n = performance.getEntriesByType('navigation')[0]; TH.toast('這次打開：拿到網頁 ' + s(n ? n.responseEnd : 0) + '、看到畫面 ' + s(p ? p.startTime : 0) + '、程式開始 ' + s(TH.t0 || 0) + '、可以操作 ' + s(TH.t1 || 0), 9000); };
     const sy = TH.$('#s_sync', view);
     if (sy) sy.onclick = async () => { try { const r = await TH.sync.run(); TH.toast(r.busy ? '正在同步，請稍等' : r.skipped ? '現在沒有網路，連上後會自動同步' : (r.failed ? r.failed + ' 筆沒有上傳。' : '同步完成：') + '上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); TH.render(); } catch (e) { TH.toast('同步失敗：' + e.message, 4000); } };
     const jg = TH.$('#j_go2', view);

@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.49.1';
+  TH.VERSION = '0.49.2';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -301,6 +301,7 @@
     TH._day = new Date().toDateString();
     TH.setTitle(m.title, null);
     try { await m.render(view, parts.slice(1)); } catch (e) { console.error(e); view.innerHTML = '<div class="empty">畫面出錯：' + TH.esc(e.message) + '</div>'; }
+    delete view.dataset.snap;   // 開 App 先放的上次首頁（index.html）已經換掉
     /* 舊頁面畫得慢（例如正在同步），畫完時已經換到別頁而且那頁先畫好了 → 會被蓋掉，重畫現在這頁 */
     if (no === rNo && TH.from && /^(explore|watch|album)$/.test(parts[0]) && document.getElementById('back').hidden) TH.setTitle(document.getElementById('title').textContent, '#/trips/' + TH.from);   // 從旅程點進來的，按返回回到那趟
     if (no === rNo) rDone = no; else if (at !== location.hash && rDone === rNo) return TH.render();

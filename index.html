@@ -27,6 +27,20 @@
 </header>
 <main id="view" tabindex="-1"></main>
 <nav id="tabs" aria-label="主選單"></nav>
+<script>
+/* 先畫上次的首頁，程式載好再換成最新的，打開才不會整片空白（使用者 2026-12-29）。存檔在 js/app.js */
+(function () {
+  try {
+    if (!/^(#\/?(trips\/?)?)?$/.test(location.hash)) return;
+    var s = JSON.parse(localStorage.getItem('th-home') || 'null'), v = document.getElementById('view'); if (!s || !s.h) return;
+    document.getElementById('title').textContent = s.n; document.getElementById('tabs').innerHTML = s.t; v.innerHTML = s.h; v.dataset.snap = '1';
+    v.addEventListener('click', function (e) {   /* 程式還沒好就先按了：記下來，好了馬上做 */
+      if (!v.dataset.snap) return; var b = e.target.closest('[data-id],[data-map],[id]'); if (!b || b === v) return;
+      if (b.dataset.id) location.hash = '#/trips/' + b.dataset.id; else window.TH_TAP = b.hasAttribute('data-map') ? '[data-map]' : '#' + b.id;
+    }, true);
+  } catch (e) { /* 沒有就等程式畫 */ }
+})();
+</script>
 <div id="sheet" class="sheet" hidden><div class="sheet-card" role="dialog" aria-modal="true"></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
