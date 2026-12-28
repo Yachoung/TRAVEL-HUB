@@ -408,7 +408,6 @@
   const plain = () => Date.now() < plainTo;
   const picKey = (u) => { const m = /\/([sml])\/\d+\/[^/]+\/(.+)$/.exec(u); return m && m[1] !== 'l' ? 'https://photo.local/' + m[1] + '/' + m[2] : ''; };
   const box = () => (boxP = boxP || (window.caches ? caches.open(PICS).catch(() => null) : Promise.resolve(null)));
-  const nap = (ms) => new Promise((r) => setTimeout(r, ms));
   const naps = new Set(), rest = (ms) => new Promise((r) => { const f = () => { clearTimeout(t); naps.delete(f); r(); }, t = setTimeout(f, ms); naps.add(f); });   // 等著重試的：網路回來、切回 App 就不等了，馬上試
   const seen = () => (document.hidden ? new Promise((r) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }) : null);
   function keep(key, b) { if (!key || key.indexOf('/s/') < 0) return; mem.delete(key); mem.set(key, b); if (mem.size > 500) mem.delete(mem.keys().next().value); }   // 剛看過的小圖留在記憶體，重畫、切回來馬上有
@@ -467,13 +466,14 @@
       const have = (bg && bg.have) || new Set((await c.keys()).map((k) => k.url)), left = new Map();
       refs.forEach((r, i) => { if (!isNas(r)) return; const u = TH.photoUrl(r, w), key = picKey(u); if (key && !have.has(new URL(key).href)) left.set(i, [u, key, i]); });
       const pick = () => { const n = refs.length, a = at ? at() : 0; for (let d = 0; d < n; d++) for (const i of [a + d, a - d]) if (left.has(i)) { const x = left.get(i); left.delete(i); return x; } return null; };
+      const hold = (ms) => new Promise((r) => { const f = () => { clearTimeout(k); signal.removeEventListener('abort', f); r(); }, k = setTimeout(f, ms); signal.addEventListener('abort', f); if (signal.aborted) f(); });   // 離開相簿就不再等：以前重試最多等一分鐘，這段時間「先存照片」會停住
       const one = async () => {
         while (!signal.aborted) {
           if (!left.size) { if (!later.length || turn++ > 60) return; const l = later; later = []; l.forEach((x) => left.set(x[2], x)); }   // 沒抓到的最後再試一輪
-          if (plain() || (bg && front)) { await nap(bg ? 1500 : 5000); continue; }
+          if (plain() || (bg && front)) { await hold(bg ? 1500 : 5000); continue; }
           if (bg && full) return;
           await seen(); if (signal.aborted) return; const x = pick(); if (!x) return;
-          try { if (!(await c.match(x[1]))) await grab(x[0], x[1], c, signal, true); if (bg) { have.add(new URL(x[1]).href); bg.tick(); } bad = 0; } catch (e) { if (signal.aborted) return; if (e.status !== 404) later.push(x); await nap(Math.min(60000, 3000 * 2 ** Math.min(5, bad++ / 5 | 0))); }   // 斷線就等一下再接著存，不放棄整本
+          try { if (!(await c.match(x[1]))) await grab(x[0], x[1], c, signal, true); if (bg) { have.add(new URL(x[1]).href); bg.tick(); } bad = 0; } catch (e) { if (signal.aborted) return; if (e.status !== 404) later.push(x); await hold(Math.min(60000, 3000 * 2 ** Math.min(5, bad++ / 5 | 0))); }   // 斷線就等一下再接著存，不放棄整本
         }
       };
       await Promise.all([one(), one(), one(), one()]); } finally { if (!bg) front--; }

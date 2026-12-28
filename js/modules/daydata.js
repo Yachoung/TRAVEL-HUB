@@ -1,7 +1,7 @@
 /* 今天頁、排行程共用：讀一天的資料、畫時間軸、票券、回報 */
 (function () {
   'use strict';
-  const { esc, icon } = TH, D = window.TH_DAY, X = window.TH_TAX;
+  const { esc, icon } = TH, D = window.TH_DAY;
   const DD = (TH.dd = {});
   const STAYS = [[30, '30 分'], [45, '45 分'], [60, '1 小時'], [90, '90 分'], [120, '2 小時'], [150, '150 分'], [180, '3 小時'], [240, '4 小時'], [300, '半天'], [420, '整天']];
   DD.STAYS = STAYS;

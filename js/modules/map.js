@@ -32,7 +32,9 @@
     /* 每次開首頁都重算一遍，旅程多了會很慢（64 趟約 5 秒，2026-12-28 審查 B2）：資料沒變就用上次的 */
     const D = await load(), sp = await TH.meta.get('foot:spots'), sig = [TH.VERSION, D.today, (sp || {}).at || 0].concat(['trips', 'stops', 'places', 'visits', 'members'].map((k) => D[k].length + ':' + hash(D[k].map((d) => d.id + d.v + d.updated).join()))).join('|');
     const hit = await TH.meta.get('foot:card'); if (hit && hit.sig === sig) return hit.h;
-    const h = cardOf(F.collect(D)); await TH.meta.set('foot:card', { sig, h }); return h;
+    /* 改了一個景點就要重畫，但每個座標在哪一國不用重算 */
+    if (hit && hit.at && hit.ver === TH.VERSION && !F.memo.size) hit.at.forEach((x) => F.memo.set(x[0], x[1]));
+    const h = cardOf(F.collect(D)); await TH.meta.set('foot:card', { sig, h, ver: TH.VERSION, at: [...F.memo].slice(-20000) }); return h;
   };
   const hash = (s) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
   const cardOf = (r) => {

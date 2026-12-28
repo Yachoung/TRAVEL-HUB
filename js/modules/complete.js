@@ -5,7 +5,6 @@
   'use strict';
   const { esc, icon } = TH, D = window.TH_DAY, C = window.TH_COMPLETE, F = window.TH_FILL, X = window.TH_TAX, DD = TH.dd, A = (TH.auto = {}), W = {}, G = {};
   const MEALS = ['早餐', '午餐', '晚餐'], r5 = (n) => Math.round(n / 5) * 5, hm = DD.stayTxt;
-  const gurl = (p) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.name) + (p.gid ? '&query_place_id=' + encodeURIComponent(p.gid) : '');
   /** 這一站是哪一餐（咖啡甜點不算正餐） */
   A.mealOf = (x, at) => { if (x.meal) return x.meal; const m = /(早餐|午餐|晚餐)/.exec(x.name || ''); if (m) return m[1]; if (TH.look.kind(x) !== 'food' || X.catOf(x.cat, x.name) === '咖啡甜點' || at == null) return ''; return at < 630 ? '早餐' : at < 900 ? '午餐' : at >= 990 ? '晚餐' : ''; };
   A.mealOff = (o, day) => ((o.d.plan && o.d.plan.mealOff) || {})[day] || [];

@@ -37,7 +37,9 @@ await S('stop',{day:1,order:1,name:'甲地',cat:'景點',lat:34.67,lng:135.5,sta
     g.evaluate("""()=>{const real=TH.api,P=[1,2,3,4].map(i=>({id:'Q'+i,name:'景點'+i,cat:'景點',area:'大阪',lat:34.67+i*.003,lng:135.5,pop:30-i,status:''}));TH.api=async(a,x)=>a==='places.areas'?{areas:[{area:'大阪',total:4}]}:a==='places.list'?{places:P}:/^places/.test(a)?{places:[],eat:[],shop:[],guides:{}}:real(a,x)}""")
     go('#/plan/'+T+'/wizard',900);g.click('#w_next');g.wait_for_timeout(500);g.click('#w_none');g.click('#undo [data-b=undo]');g.wait_for_timeout(200);assert g.inner_text('.row b')=='4'
     g.locator('[data-k]').nth(3).click();g.wait_for_timeout(200);assert g.evaluate("async T=>Object.values((await TH.meta.get('wiz:'+T)).picked).filter(Boolean).length",T)==3
+    g.evaluate("async id=>{const p=(await TH.docs.get(id)).data.plan;await TH.docs.patch(id,{plan:{...p,bases:[{...p.base,from:1,to:1},{name:'京都宿',lat:35.0,lng:135.76,from:2,to:3}],times:{2:{start:'08:10',end:'20:30'}},mealOff:{2:['午餐']}}})}",T)
     g.click('#w_next');g.wait_for_timeout(300);said.clear();g.click('#w_next');g.wait_for_selector('#auto_undo',timeout=20000);assert '重排' in said[0]
+    pl=g.evaluate("id=>TH.docs.get(id).then(x=>x.data.plan)",T);print('重排後留著：',[x['name'] for x in pl['bases']],pl['times'].get('2'),pl['mealOff']);assert len(pl['bases'])==2 and pl['times']['2']=={'start':'08:10','end':'20:30'} and pl['mealOff']=={'2':['午餐']}   # 使用者 12/28：重新引導要保留
     note="async T=>(await TH.docs.list('stop',{trip:T})).map(s=>s.data.note||'').filter(Boolean).join()+(await TH.docs.list('stop',{trip:T})).length"
     assert '我的備註' not in g.evaluate(note,T);assert '重排之前' in g.inner_text('#auto_undo');g.click('#auto_undo');g.wait_for_timeout(1200);assert g.evaluate(note,T)=='我的備註1',g.evaluate(note,T)
     # 相簿：篩選馬上開（後端要 3 秒）、第二次大頭照也馬上有

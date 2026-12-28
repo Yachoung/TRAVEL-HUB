@@ -12,7 +12,6 @@
   /* 停留時間、步數只讀分類總表（規則書 4-4） */
   const X = window.TH_TAX, cat2 = (x) => X.catOf(x.cat, x.name);
   const stayOf = (x) => X.stay(cat2(x)), insideOf = (x) => X.steps(cat2(x));
-  const DAY_START = 9 * 60 + 30;          // 09:30 出門
   const FULL_DAY = 8 * 60;                // 整天可用 8 小時（含交通）
   const FIRST_DAY = 3.5 * 60, LAST_DAY = 2.5 * 60;
   const BASE_STEPS = 1500;                // 飯店、吃飯等零碎步數
@@ -292,7 +291,6 @@
         if (!r) { box.innerHTML = ''; return; }
         const pax = q.adults + q.children;
         let list = r.hotels.filter((h) => h.lat != null);
-        const why = {};
         list = list.filter((h) => {
           const am = h.amen.join('|');
           if (q.walk && (!h.station || h.station.min > q.walk)) return false;
@@ -437,13 +435,6 @@
     return Math.min(240, Math.max(20, Math.round(mid / 15) * 15));
   }
   TH.dwellStay = dwellStay;
-  function dwellZh(dw) {
-    const f = (m) => (m >= 60 ? (m % 60 ? (m / 60).toFixed(1).replace(/\.0$/, '') : m / 60) + ' 小時' : m + ' 分');
-    if (dw.min == null) return dw.text;
-    if (!dw.min) return '最多 ' + f(dw.max);
-    return dw.min === dw.max ? f(dw.min) : f(dw.min) + '～' + f(dw.max);
-  }
-  TH.dwellZh = dwellZh;
 
   /** 人潮：用 Google 每小時人潮（0～100）看抵達到離開這段時間擠不擠，擠的話建議同一天比較空的時段 */
   function crowdHTML(dw, trip, day, arrive, leave) {

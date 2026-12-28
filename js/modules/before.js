@@ -1,7 +1,7 @@
 /* 模組：行前。#/before/<旅程編號>[/book|todo|list|weather|sos|check] */
 (function () {
   'use strict';
-  const { esc, icon } = TH, D = window.TH_DAY, DD = TH.dd, P = window.TH_PREP, C = window.TH_CTRY;
+  const { esc, icon } = TH, DD = TH.dd, P = window.TH_PREP, C = window.TH_CTRY;
   const wd = (d) => (d ? P.md(d) + '（' + '日一二三四五六'[new Date(d + 'T00:00:00').getDay()] + '）' : '');
 
   /** 離線準備：真的去看手機裡有沒有，不是只記「按過」 */

@@ -1,7 +1,7 @@
 /* 填航班時間的表單，和填完之後的檢查。規則在 js/lib/flight.js */
 (function () {
   'use strict';
-  const { esc, icon } = TH, DD = TH.dd, F = window.TH_FLIGHT, D = window.TH_DAY, A = (TH.flight = {});
+  const { esc } = TH, DD = TH.dd, F = window.TH_FLIGHT, A = (TH.flight = {});
   A.txt = (d) => { const f = d.flight || {}; return [f.in && '第一天 ' + f.in + ' 到', f.out && '最後一天 ' + f.out + ' 飛'].filter(Boolean).join('，'); };
   A.fields = (f) => '<div class="grid2"><label class="f"><span>第一天幾點到當地</span><input type="time" id="fl_in" value="' + esc((f || {}).in || '') + '"></label><label class="f"><span>最後一天幾點起飛</span><input type="time" id="fl_out" value="' + esc((f || {}).out || '') + '"></label></div>';
   /** 存航班，順便更新第一天開始和最後一天結束的時間 */

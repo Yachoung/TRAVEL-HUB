@@ -16,7 +16,7 @@
   /* 簡化輪廓分不出來的小地方，直接用範圍指定：[西, 南, 東, 北, 編號]（直島、豐島屬於香川縣；舊輕井澤屬於長野縣） */
   const FIX = { W: [[103.6, 1.2, 104.1, 1.48, 'SGP'], [113.83, 22.15, 114.45, 22.56, 'HKG'], [113.52, 22.1, 113.6, 22.22, 'MAC'], [-161, 18, -154, 23, 'USA']], J: [[133.94, 34.42, 134.12, 34.505, 'JP-37'], [138.53, 36.3, 138.65, 36.39, 'JP-20']], T: [] };
   /** 這個位置在哪一塊。海邊、小島可能因為輪廓簡化落在外面 → 找最近的，太遠就回空字串 */
-  function at(k, lat, lng) {
+  function find(k, lat, lng) {
     if (lat == null || lng == null || lat === '' || !isFinite(lat) || !isFinite(lng)) return '';
     const fx = FIX[k].find((b) => lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3]); if (fx) return fx[4];
     const m = G[k], [x, y] = xy(m, +lat, +lng); let hit = '', best = k === 'W' ? 2.5 : 22;
@@ -24,6 +24,8 @@
     m.r.forEach((q) => q[2].forEach((r) => { for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) { const dx = r[i] - r[j], dy = r[i + 1] - r[j + 1], t = Math.max(0, Math.min(1, ((x - r[j]) * dx + (y - r[j + 1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - r[j] - t * dx, y - r[j + 1] - t * dy); if (d < best) { best = d; hit = q[0]; } } }));
     return hit;
   }
+  /* 同一個座標的答案不會變：算過就記著（首頁小地圖以前每次都全部重算，審查 B2） */
+  const memo = new Map(), at = (k, lat, lng) => { const q = k + lat + ',' + lng; let v = memo.get(q); if (v === undefined) memo.set(q, (v = find(k, lat, lng))); return v; };
   /* 隔著海、離很遠的國土分開塗：只去過西馬，東馬（在婆羅洲）不塗（使用者 2026-12-27 以為是印尼）。part＝最近的是第幾塊輪廓 */
   const SEP = ['MYS'], part = (id, lat, lng) => { const [x, y] = xy(G.W, +lat, +lng); let k = 0, best = 1e9; G.W.r.find((q) => q[0] === id)[2].forEach((r, n) => { if (inRing(r, x, y)) { best = -1; k = n; } for (let i = 0; i < r.length; i += 2) { const d = Math.hypot(r[i] - x, r[i + 1] - y); if (d < best) { best = d; k = n; } } }); return k; };
   /* 北海道分成 14 區；縣的數量還是算 1 個。舊紀錄只寫「北海道」的留 JP-01（列得出來，不塗色） */
@@ -96,6 +98,6 @@
     if (!opt.year && !opt.who) docs.places.forEach((p) => { const d = p.data, c = d.lat != null ? at('W', d.lat, d.lng) : countries(d.country)[0]; put('W', c, 'want', { name: d.name }); for (const k in SUB) if (c === SUB[k]) put(k, d.lat != null ? at(k, d.lat, d.lng) : regions(k, d.city)[0], 'want', { name: d.name }); });
     return out;
   }
-  const api = { G, SUB, at, xy, name, countries, regions, collect, size, inRing, fromPhotos, prefs, HK, setCity, city, cityName, C: null };
+  const api = { G, SUB, memo, at, xy, name, countries, regions, collect, size, inRing, fromPhotos, prefs, HK, setCity, city, cityName, C: null };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_FOOT = api;
 })(typeof window !== 'undefined' ? window : this);

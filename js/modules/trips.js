@@ -6,7 +6,6 @@
     ['idea', '構想'], ['plan', '規劃中'], ['book', '訂票中'], ['travel', '旅行中'], ['review', '回顧'],
   ];
   const stageName = (k) => (STAGES.find((s) => s[0] === k) || STAGES[0])[1];
-  const stageIdx = (k) => Math.max(0, STAGES.findIndex((s) => s[0] === k));
 
   function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 86400000); }
   function countdown(t) {
@@ -118,7 +117,7 @@
   async function detail(view, id) {
     const t = await TH.docs.get(id);
     if (!t || t.deleted) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
-    const d = t.data, idx = stageIdx(d.stage);
+    const d = t.data;
     TH.setTitle(d.name, '#/trips');
     const members = await TH.docs.list('member', { trip: id, asc: true });
     const st = await TH.settings.all();
