@@ -116,6 +116,7 @@
     } catch (e) { err = e.message; }
     const fresh = await DD.load(o.id), miss = await DD.prefetch(fresh);
     if (m.left != null && m.left <= 7) for (let i = 1; i <= o.n; i++) try { await DD.wx(fresh, DD.dateIso(o.d, i)); } catch (e) { /* 天氣沒有就算了 */ }
+    try { for (const c of String(o.d.country || '').split(/[、,，]/).filter(Boolean)) { await TH.meta.set('sp:cities', { at: TH.now(), v: (await TH.api('sp.cities', {})).cities }); await TH.meta.set('sp:' + c, { at: TH.now(), v: (await TH.api('sp.list', { country: c })).items }); } } catch (e) { /* 名產庫沒抓到不影響離線包 */ }
     if (navigator.storage && navigator.storage.persist) try { await navigator.storage.persist(); } catch (e) { /* 有些手機不支援 */ }
     if (!err) await TH.meta.set('pack:' + o.id, TH.now());
     const p = await pack(fresh); TH.toast(err ? '同步失敗：' + err : miss ? miss + ' 張票面沒下載到，再按一次' : p.ok ? '都存到手機了' : packTxt(p), 3500); TH.render();

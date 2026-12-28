@@ -39,7 +39,7 @@
     if (rt.rows.length) h += '<section><h2 class="sec">' + (isToday ? '今天' : '這天') + '怎麼走</h2>' + DD.timeline(o, dy, rt, st.open, (r) => {
       const x = r.s.data, i = rt.rows.indexOf(r), pv = i ? rt.rows[i - 1].s.data : DD.startBase(o, day), tk = o.bookings.filter((b) => b.data.ref === r.s.id);
       return DD.reportHTML(o, r.s) + DD.hoursP(r.s, date) + tk.map((b) => '<button class="lnb" data-tk="' + b.id + '">' + icon('ticket', 18) + esc(b.data.name) + icon('chevron-right', 18) + '</button>').join('') +
-        '<div class="act3"><a target="_blank" rel="noopener" href="' + esc(DD.nav(x, pv, DD.isWalk(r.leg))) + '">' + icon('navigation', 20) + '導航</a><button data-gr="' + r.s.id + '">' + icon('star', 20) + '評論</button><button data-rp="' + r.s.id + '">' + icon('flag', 20) + '回報</button></div>'; }) + '</section>';
+        '<div class="act3"><a target="_blank" rel="noopener" href="' + esc(DD.nav(x, pv, DD.isWalk(r.leg))) + '">' + icon('navigation', 20) + '導航</a><button data-gr="' + r.s.id + '">' + icon('star', 20) + '評論</button><button data-rp="' + r.s.id + '">' + icon('flag', 20) + '回報</button>' + (D.located(x) ? '<button data-near="' + r.s.id + '">' + icon('utensils', 20) + '附近找店</button>' : '') + '</div>'; }) + '</section>';
     h += '<div class="tiles"><button data-plan>' + icon('shuffle', 24) + '改行程</button><button data-hotel>' + icon('hotel', 24) + '回住宿</button><button data-money>' + icon('receipt-text', 24) + (o.edit ? '記一筆' : '看帳目') + '</button></div></div>';
     view.innerHTML = h;
     const on = (q, f) => view.querySelectorAll(q).forEach((b) => (b.onclick = () => f(b))), stop = (id) => o.stops.find((s) => s.id === id), bk = (id) => o.bookings.find((b) => b.id === id);
@@ -47,6 +47,7 @@
     on('[data-plan]', () => TH.go('#/plan/' + o.id + '/' + day)); on('[data-money]', () => (o.edit ? TH.budget.quick(o.id) : TH.go('#/budget/' + o.id)));
     on('[data-tk]', (b) => DD.ticketView(o, bk(b.dataset.tk))); on('[data-addtk]', () => DD.ticketEdit(o, null, { useDate: date }));
     on('[data-gr]', (b) => { const s = stop(b.dataset.gr); TH.gplace(s.data, o.edit ? (gid) => TH.docs.save('stop', Object.assign({}, s.data, { gid }), { id: s.id, trip: o.id }) : null); }); on('[data-rp]', (b) => DD.report(o, stop(b.dataset.rp)));
+    on('[data-near]', (b) => TH.plan.findFood(o.id, day, stop(b.dataset.near).data));
     const taxi = (x) => TH.sheet.open('<div class="v2 taxi"><p class="cap">給司機看</p>' + (/日本/.test(o.d.country || '') ? '<p class="say">ここまでお願いします</p>' : '') + '<h1>' + esc(x.ja || x.name) + '</h1>' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.name) + '</p>' : '') + '<a class="vbtn main" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&query_place_id=' + encodeURIComponent(x.gid) : '') + '">' + icon('map-pin', 20) + '打開地圖和地址</a></div>');
     on('[data-taxi]', (b) => taxi(stop(b.dataset.taxi).data)); on('[data-hotel]', () => { const b = DD.nights(o, day) || DD.startBase(o, day); if (b) taxi(b); else TH.toast('還沒設定住宿'); });
     const cur = view.querySelector('.days [aria-pressed=true]'); if (cur) cur.parentNode.scrollLeft = cur.offsetLeft - 150;

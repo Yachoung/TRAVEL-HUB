@@ -1467,7 +1467,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 73 }; },
+    'ping': function () { return { pong: true, version: 74 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1857,7 +1857,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       use_('g.nearby');
       var types = a.types || ['restaurant'];
       var j = gplaces_('places:searchNearby', {
-        includedPrimaryTypes: types, maxResultCount: Math.min(20, a.max || 15), rankPreference: 'POPULARITY', languageCode: 'zh-TW',
+        includedPrimaryTypes: types, maxResultCount: Math.min(20, a.max || 15), rankPreference: a.near ? 'DISTANCE' : 'POPULARITY', languageCode: 'zh-TW',
         locationRestriction: { circle: { center: { latitude: Number(a.lat), longitude: Number(a.lng) }, radius: Math.min(3000, a.radius || 800) } }
       }, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryTypeDisplayName,places.priceLevel,places.location,places.businessStatus,places.currentOpeningHours.openNow,places.googleMapsUri');
       var list = (j.places || []).map(slimPlace_).filter(function (p) { return p.status !== 'CLOSED_PERMANENTLY'; });
