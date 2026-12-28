@@ -208,14 +208,16 @@
 
   /** 編號裡有建立時間（ULID）：近 7 天加進來的 */
   const born = (id) => [...String(id).split('_').pop().slice(0, 10)].reduce((t, c) => t * 32 + '0123456789ABCDEFGHJKMNPQRSTVWXYZ'.indexOf(c), 0), isNew = (id) => TH.now() - born(id) < 7 * 864e5;
+  let whereOf = () => '', noAdd = false;
   async function list(view) {
     const all = await TH.docs.list('place');
     const areas = [...new Set(all.map((p) => p.data.city).filter(Boolean))];
     const flat = all.map((p) => Object.assign({}, p.data, { _p: p, _new: isNew(p.id) })), shownOf = () => flat.filter((d) => (!filter.area || d.city === filter.area) && pass(filter, d, facts(d))).map((d) => d._p);
+    whereOf = await TH.fit.where(); const canEd = await TH.dd.canEdit(); noAdd = !canEd;
     const nw = flat.filter((d) => d._new).length, on = (await TH.docs.list('gather')).filter((g) => TH.gather.live(g.data)), hub = await TH.settings.get('backendUrl'); if (!nw) filter.fresh = false;
     view.innerHTML = segHTML() + (hub ? auto(on) : '') + (areas.length ? '<div class="chips scroll"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' + (nw ? '<button data-new class="' + (filter.fresh ? 'cur' : '') + '">近 7 天新增 ' + nw + '</button>' : '') +
         areas.map((a) => '<button data-a="' + esc(a) + '" class="' + (filter.area === a ? 'cur' : '') + '">' + esc(a) + '</button>').join('') + '</div>' : '') +
-      (all.length ? '<div class="v2 xl">' + bar(filter, '搜尋名稱、地區、標籤') + '<span class="cap xn" id="x_n"></span><div class="plist" id="x_l"></div></div>' :
+      (all.length ? '<div class="v2 xl">' + bar(filter, '搜尋名稱、地區、標籤') + (canEd ? '<button class="vbtn soft" id="x_fit" style="margin:10px 0 2px">' + TH.icon('calendar-days', 20) + '把收藏排進行程</button>' : '') + '<span class="cap xn" id="x_n"></span><div class="plist" id="x_l"></div></div>' :
         '<div class="empty"><div class="big">📌</div><p>口袋名單是空的</p><p class="muted">在 IG、脆、FB 看到想去的店或景點，按「＋ 收藏」把網址和截圖存進來。</p></div>') +
       '<button class="btn fab" id="add">＋ 收藏</button>';
     const fill = () => { const L = shownOf(), box = TH.$('#x_l', view); if (!box) return; TH.$('#x_n', view).textContent = L.length + ' 個收藏'; if (L.length) pour(box, L, card); else { if (watch) watch.disconnect(); box.innerHTML = '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
@@ -224,11 +226,11 @@
     autoBind(view); const nb = view.querySelector('[data-new]'); if (nb) nb.onclick = () => { filter.fresh = !filter.fresh; list(view); };
     view.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => { filter.area = b.dataset.a; list(view); }));
     const lb = TH.$('#x_l', view); if (lb) lb.onclick = async (e) => {
-      const b = e.target.closest('[data-edit],[data-loc],[data-share],[data-ok],[data-del]'); if (!b) return; const v = b.dataset;
-      if (v.edit) return edit(await TH.docs.get(v.edit)); if (v.loc) return locate(await TH.docs.get(v.loc)); if (v.share) { e.preventDefault(); return sharePlace(await TH.docs.get(v.share)); }
+      const b = e.target.closest('[data-edit],[data-loc],[data-share],[data-ok],[data-del],[data-fit]'); if (!b) return; const v = b.dataset; if (v.fit) return TH.fit.start(v.fit);
+      if (v.edit) { e.preventDefault(); return edit(await TH.docs.get(v.edit)); } if (v.loc) return locate(await TH.docs.get(v.loc)); if (v.share) { e.preventDefault(); return sharePlace(await TH.docs.get(v.share)); }
       if (v.ok) { await TH.docs.patch(v.ok, { status: '已確認' }); return list(view); } if (confirm('刪除這筆收藏？')) { await TH.docs.remove(v.del); list(view); }
     };
-    TH.$('#add', view).onclick = () => edit();
+    TH.$('#add', view).onclick = () => edit(); const fb = TH.$('#x_fit', view); if (fb) fb.onclick = () => TH.fit.start();
     bindSeg(view);
   }
 
@@ -240,7 +242,8 @@
       '<div class="pt">' + (img || sc ? '<img class="th" src="' + esc(img || sc) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : TH.look.thumb(d, 24)) + '<div class="grow"><small>' + esc([d.type, d.city, d.area].filter(Boolean).join('，')) + (isNew(p.id) ? ' <span class="vt amber">新增</span>' : '') + '</small><b>' + esc(d.name) + '</b></div></div>' +
       (d.note ? '<p class="nt">' + esc(d.note) + '</p>' : '') + tags(d, facts(d)) + (more.length ? '<div class="tgs">' + more.map((x) => '<span class="vt">' + esc(x) + '</span>').join('') + '</div>' : '') +
       ((d.shots || []).length > 1 ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
-      '<div class="pa">' + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<button data-edit="' + esc(p.id) + '">' + ic('pencil', 18) + '修改</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs">' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
+      (whereOf(p) ? '<p class="cap ftw">' + ic('check', 16) + '已在 ' + esc(whereOf(p)) + '</p>' : '') +
+      '<div class="pa">' + (d.gid || d.lat != null ? (noAdd || !TH.fit.can(d) || whereOf(p).startsWith('Day') ? '' : '<button data-fit="' + esc(p.id) + '">' + ic('calendar-days', 18) + '加進行程</button>') : '') + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><a href="#" data-edit="' + esc(p.id) + '">修改</a>' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
       TH.quickSearch(d.name, d.city).filter((x) => !(d.gid && /地圖/.test(x[0]))).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '<a href="#" data-share="' + esc(p.id) + '">分享</a></div></details></div></div>';
   }
 

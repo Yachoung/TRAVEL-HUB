@@ -130,9 +130,9 @@
   const undoKey = (id) => 'autoUndo:' + id;
   A.canUndo = async (id) => { const u = await TH.meta.get(undoKey(id)); return !!u && TH.now() - u.at < 7 * 864e5; };
   /* 引導規劃整趟重排：排之前記一份，排完記下新加了哪些 */
-  A.mark = (id, plan, stops) => TH.meta.set(undoKey(id), { at: TH.now(), redo: true, plan, stops: stops.map((s) => ({ id: s.id, data: s.data })) });
+  A.mark = (id, plan, stops, name) => TH.meta.set(undoKey(id), { at: TH.now(), redo: true, name: name || '', plan, stops: stops.map((s) => ({ id: s.id, data: s.data })) });
   A.made = async (id, old) => { const u = await TH.meta.get(undoKey(id)), was = new Set(old.map((s) => s.id)); if (!u) return; u.made = (await TH.docs.list('stop', { trip: id })).filter((s) => !was.has(s.id)).map((s) => s.id); await TH.meta.set(undoKey(id), u); };
-  A.undoName = async (id) => { const u = await TH.meta.get(undoKey(id)); return u && u.redo ? '回到重排之前' : '回到補滿之前'; };
+  A.undoName = async (id) => { const u = await TH.meta.get(undoKey(id)); return u && u.name ? u.name : u && u.redo ? '回到重排之前' : '回到補滿之前'; };
   A.undo = async function (id) {
     const u = await TH.meta.get(undoKey(id)); if (!u) return; const old = new Set(u.stops.map((s) => s.id));
     for (const s of await TH.docs.list('stop', { trip: id })) if (!old.has(s.id) && (s.data.auto || (u.made || []).includes(s.id))) await TH.docs.remove(s.id);   // 自己後來加的留著

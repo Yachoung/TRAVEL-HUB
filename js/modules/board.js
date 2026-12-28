@@ -104,7 +104,7 @@
     const click = (id, f) => { const b = view.querySelector('#' + id); if (b) b.onclick = () => f(b); };
     /* 以前這裡有四個長得很像的按鈕，合成一個，按了再選（使用者 12/27） */
     click('more1', () => {
-      const M = [['add', 'map-pin', '景點', '從待排、收藏挑，或打名稱找', () => addStop(o, day, tracks.length ? rt.id : '', again)], ['tea', 'coffee', '休息站', '附近評價好的咖啡、甜點', () => TH.fill.tea(o, day, rt, again, 'eat')], ['buy', 'gift', '順路購物', '商店街、當地名產', () => TH.fill.tea(o, day, rt, again, 'shop')], ['fill', 'sparkles', '不知道加什麼，幫我挑', '看哪裡有空檔，列建議給你勾', () => TH.fill.open(o, day, rt, again)]];
+      const M = [['fitin', 'sparkles', '收藏排進來', '自動找哪一天最順路，放不下就給建議', () => { TH.sheet.close(); TH.go('#/plan/' + tripId + '/fit'); }], ['add', 'map-pin', '景點', '從待排、收藏挑，或打名稱找', () => addStop(o, day, tracks.length ? rt.id : '', again)], ['tea', 'coffee', '休息站', '附近評價好的咖啡、甜點', () => TH.fill.tea(o, day, rt, again, 'eat')], ['buy', 'gift', '順路購物', '商店街、當地名產', () => TH.fill.tea(o, day, rt, again, 'shop')], ['fill', 'sparkles', '不知道加什麼，幫我挑', '看哪裡有空檔，列建議給你勾', () => TH.fill.open(o, day, rt, again)]];
       const c = TH.sheet.open('<div class="v2"><h1 class="serif">加到 Day ' + day + '</h1><div class="vcard rows">' + M.map((m) => '<button class="tk" id="' + m[0] + '"><span class="bx">' + icon(m[1], 22) + '</span><span class="grow"><b>' + m[2] + '</b><small>' + m[3] + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') + '</div></div>');
       M.forEach((m) => { TH.$('#' + m[0], c).onclick = m[4]; });
     });

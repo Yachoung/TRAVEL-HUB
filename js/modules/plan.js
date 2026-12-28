@@ -547,7 +547,7 @@
 
   TH.register({
     id: 'plan', title: '行程規劃', tab: null, parent: 'trips',
-    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : args[1] === 'stays' ? TH.stays.page(view, args[0]) : TH.board(view, args[0], args[1])),
+    render: (view, args) => (args[1] === 'wizard' ? wizard(view, args[0], args[2]) : args[1] === 'fit' ? TH.fit.page(view, args[0], args[2]) : args[1] === 'stays' ? TH.stays.page(view, args[0]) : TH.board(view, args[0], args[1])),
   });
   /** 幫第 i 處住宿找飯店 */
   const hotelFor = async (tripId, i) => { const t = await TH.docs.get(tripId), b = ((t.data.plan || {}).bases || [])[i]; W[tripId] = { step: 3, areas: (t.data.plan && t.data.plan.areas) || [], picked: {}, base: b && !b.guess ? { name: b.name, lat: b.lat, lng: b.lng, hotel: true } : null, lib: {}, stay: b ? i : null }; TH.go('#/plan/' + tripId + '/wizard/3'); };
