@@ -27,3 +27,13 @@ test('places.enrich：中文直接用、日文請 AI 翻、忙線的不記成做
   A.match(sh.rows[1][21], /^甲園是位於/); A.match(sh.rows[2][21], /札幌的寺院/); A.match(sh.rows[2][22], /紅葉 10 月/); A.match(sh.rows[2][22], /櫻花 4 月下旬/);
   down = false; f.call('places.enrich', { ms: 60 }); A.match(sh.rows[3][21], /丙公園/); A.match(f.call('places.list', { area: '札幌' }).places[0].intro, /寺院/); A.throws(() => f.call('places.enrich', {}, 'ED'));
 });
+test('places.enrich：AI 照抄日文就再翻一次，還是日文就空白；同名頁不用；寺廟不寫滑雪', () => {
+  let n = 0; const ai = (a) => ok({ candidates: [{ content: { parts: [{ text: JSON.stringify({ a }) }] } }] });
+  const { f, sh } = mk([row('1', '甲寺', '甲寺', '佛寺', '札幌'), row('2', '乙岳', '乙岳', '山', '札幌'), row('3', '丙のもり', '丙のもり', '公園', '札幌'), row('4', '丁山', '丁山', '山', '札幌')], (u) => {
+    if (/generativelanguage/.test(u)) { n++; return ai(n === 1 ? [{ i: 0, t: '甲寺は札幌市にある寺院です。' }, { i: 1, t: '丙のもり是札幌的大公園。' }, { i: 2, t: '丁山は札幌市にある山です。' }] : [{ i: 0, t: '甲寺是位於札幌市的寺院。' }, { i: 2, t: '丁山は札幌にあります。' }]); }
+    if (/%E4%B9%99/.test(u)) return ok({ query: { pages: [{ pageprops: { disambiguation: '' }, extract: '乙岳は日本各地にある山の総称である。以下の山などがある。一覧。' }] } });
+    return ok({ query: { pages: [{ extract: 'これは札幌市にある場所である。近くにスキー場があり、多くの人が訪れる。' }] } });
+  });
+  const r = f.call('places.enrich', { ms: 60 }); A.equal(r.left, 0); A.equal(n, 2);
+  A.equal(sh.rows[1][21], '甲寺是位於札幌市的寺院。'); A.equal(sh.rows[2][21], ''); A.match(sh.rows[3][21], /丙のもり是/); A.equal(sh.rows[4][21], ''); A.equal(sh.rows[1][22], '');
+});
