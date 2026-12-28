@@ -7,6 +7,7 @@
   const book = (o) => (id, x) => DD.booked(o, id) || !!x.needBook || !!x.locked;
   /** 換成改過的內容再算一次。list 只有看得到的那條路線 */
   const swap = (o, day, list, start) => { const ids = new Set(list.map((s) => s.id)), p = Object.assign({}, o.d.plan); if (start) p.times = Object.assign({}, p.times, { [day]: Object.assign({}, (p.times || {})[day], { start }) }); return Object.assign({}, o, { d: Object.assign({}, o.d, { plan: p }), stops: o.stops.filter((s) => s.data.day !== day && !ids.has(s.id)).concat(list.map((s, i) => ({ id: s.id, data: Object.assign({}, s.data, { day, order: i + 1 }) }))) }); };
+  W.swap = swap;
   /** 一天的數字：交通、費用、全天、結束、玩、步數 */
   W.sum = function (o, day, rtId) {
     const rt = DD.myRoute(o, DD.day(o, day), rtId); let at = DD.ends(o, day).start; const legs = rt.rows.map((r) => { const x = r.s.data, k = D.located(at) && D.located(x) ? TH.plan.km(at, x) * 1.3 : 0; if (D.located(x)) at = x; return r.leg && Object.assign({}, r.leg, { km: r.leg.km || k }); }); if (rt.back) legs.push(rt.back);

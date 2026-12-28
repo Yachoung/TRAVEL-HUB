@@ -14,7 +14,7 @@
     const prev = {}, before = {}; was.forEach((s, i) => { prev[s.id] = i ? was[i - 1].id : ''; before[s.id] = s.data; }); const from = firstDiff(was, now), dropped = [], meals = {};
     const list = now.map((s, i) => {
       const x = Object.assign({}, s.data), p = i ? now[i - 1].id : ''; if (i < from && !(s.id in prev && prev[s.id] !== p)) return { id: s.id, data: x };
-      if (x.move && x.move.min && prev[s.id] !== undefined && prev[s.id] !== p) { if (x.move.note || !/走路/.test(x.move.mode || '')) dropped.push({ id: s.id, name: x.name, note: [x.move.mode, x.move.note].filter(Boolean).join('，') }); delete x.move; }
+      if (x.move && x.move.min && !s.keep && prev[s.id] !== undefined && prev[s.id] !== p) { if (x.move.note || !/走路/.test(x.move.mode || '')) dropped.push({ id: s.id, name: x.name, note: [x.move.mode, x.move.note].filter(Boolean).join('，') }); delete x.move; }
       const timed = x.move && /\d{1,2}:\d{2}/.test(x.move.note || '');
       if (x.arrive && !book(s.id, x) && !timed) { if (/餐廳|居酒屋/.test(x.cat || '') || x.meal) meals[s.id] = x.arrive; x.arrive = ''; if (x.autoAt) x.autoAt = ''; }
       return { id: s.id, data: x };
