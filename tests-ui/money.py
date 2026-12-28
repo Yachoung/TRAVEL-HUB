@@ -22,9 +22,9 @@ with sync_playwright() as p:
     assert sorted(tx()['pre'])==sorted([['我','太太',9800],['媽媽','太太',9800]]);assert '高雄高松來回機票' not in g.evaluate("()=>[...document.querySelectorAll('.pd')].map(b=>b.parentNode.innerText).join()")
     assert g.evaluate("async t=>(await TH.cost.calc(await TH.dd.load(t))).by.flight.sum",A)==39300
     # 飯店、包車：全部一起分
-    g.locator('.cl',has_text='示範飯店').locator('.pd').click();g.wait_for_timeout(300);assert g.input_value('#e_a')=='15600';chip('太太');save()
+    g.locator('.cl',has_text='示範飯店').locator('.pd').click();g.wait_for_timeout(300);assert g.input_value('#e_a')=='31200';chip('太太');save()
     g.locator('.cl',has_text='包車').locator('.pd').click();g.wait_for_timeout(300);chip('我');save();t=T();assert '示範飯店' in t and '小美 自己付' in t,t;shot('m2')
-    x=dict((a,v) for a,b,v in tx()['pre']);assert x=={'我':9800+3900-1200,'媽媽':9800+3900+400,'小美':3900+400},x
+    x=dict((a,v) for a,b,v in tx()['pre']);assert x=={'我':9800+7800-1200,'媽媽':9800+7800+400,'小美':7800+400},x
     # 全部轉好 → 出發前結清；之後改價只算差額
     while g.locator('[data-rp]').count():g.locator('[data-rp]').first.click();g.wait_for_timeout(250);g.click('#r_s');g.wait_for_timeout(500)
     assert '都結清了' in T() and tx()['pre']==[] and tx()['all']==[]

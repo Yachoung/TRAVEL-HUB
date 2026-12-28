@@ -18,3 +18,19 @@ test('花費：房價全部人、門票乘人數、沒價格不當 0、免費的
 test('一日券：取代包含的車、比得出划不划算', () => { const o = base(); o.legs = [1, 2, 3].map((i) => ({ id: 'l' + i, day: 1, name: 'n' + i, mode: '巴士', min: 9, km: 5 })); o.passes = [{ id: 'p', name: '券', amt: 700, cur: 'JPY', per: 'person', legs: ['l1', 'l2', 'l3'] }]; A.equal(C.passes(o)[0].save, 200); A.equal(C.build(o).by.city.sum, 280); });
 test('價格變動：改行程、價格變、匯率分開', () => { const a = { h: ['甲', 4000, 'TWD', 4000], t: ['城', 500, 'JPY', 100], x: ['塔', 100, 'JPY', 20] }, b = { h: ['乙', 5000, 'TWD', 5000], t: ['城', 600, 'JPY', 120], n: ['新', 300, 'TWD', 300] }, d = C.diff(a, b); A.equal(d.trip.length, 3); A.equal(d.trip.find((x) => x.how === 'swap').d, 1000); A.equal(d.price[0].d, 20); A.equal(d.now - d.was, 1300); A.deepEqual(C.diff({ t: ['城', 500, 'JPY', 100] }, { t: ['城', 500, 'JPY', 105] }), { was: 100, now: 105, trip: [], price: [], fx: 5 }); });
 test('太久沒查的要提醒', () => { A.ok(C.old({ at: '2026-01-01', st: 'ok' }, '2026-12-28')); A.ok(!C.old({ at: '2026-12-01', st: 'ok' }, '2026-12-28', '2027-04-03')); A.ok(C.old({ at: '2026-12-01', st: 'ok' }, '2027-03-20', '2027-04-03')); });
+
+/* 12/28 四國 4 人模擬抓到的 */
+const TC = require('../../js/lib/costs.js'), AS = require('node:assert'), O4 = (x) => Object.assign({ n: 4, fx: { TWD: 1, JPY: 0.21 }, abroad: false, days: 2, stays: [], legs: [], stops: [], plans: [], paid: [], passes: [], foodDay: null, est: () => null }, x);
+require('node:test')('訂了又換飯店：新的要算進來，舊的要提醒退款', () => {
+  const st = [{ name: '乙飯店', from: 1, to: 2, h: { total: 9000 } }], paid = [{ id: 'a', title: '甲飯店，2 晚', cat: 'hotel', twd: 8000, ref: 'hotel:1', est: { key: 'hotel:1', name: '甲飯店，2 晚', hotel: '甲飯店', twd: 7800, cat: 'hotel' } }];
+  let R = TC.build(O4({ stays: st, paid })); AS.equal(R.sum, 17000); AS.deepEqual(R.moved.map((m) => [m.was, m.now, m.twd]), [['甲飯店', '乙飯店', 8000]]);
+  R = TC.build(O4({ stays: [{ name: '甲飯店', from: 1, to: 2, h: { total: 7800 } }], paid })); AS.equal(R.sum, 8000); AS.equal(R.moved.length, 0);
+});
+require('node:test')('旅途中付的餐費從每天餐飲扣，不重複加；花超過才會增加', () => {
+  const f = (t) => TC.build(O4({ foodDay: { amt: 1000, cur: 'TWD' }, paid: t.map((v, i) => ({ id: 'f' + i, title: '餐', cat: 'food', twd: v })) }));
+  AS.equal(f([]).sum, 8000); AS.equal(f([3000]).sum, 8000); AS.equal(f([3000, 6000]).sum, 9000); const P = TC.report(f([3000])); AS.deepEqual([P.est, P.act], [8000, 3000]);
+});
+require('node:test')('報表：一次買兩段車票只扣一次；沒預估到的另外標', () => {
+  const g = (id, a) => ({ id, day: 1, name: id, mode: '特急', km: 60, set: true, fare: { amt: a, cur: 'JPY' } }), R = TC.build(O4({ legs: [g('去', 1000), g('回', 1000)], paid: [{ id: 'x', title: '來回車票', cat: 'transit', twd: 1600, est: { key: 'leg:去', keys: ['leg:去', 'leg:回'], name: '去、回', twd: 1680, cat: 'long' } }, { id: 'y', title: '伴手禮', cat: 'shop', twd: 500 }] })), P = TC.report(R);
+  AS.equal(R.sum, 2100); AS.equal(P.open, 0); AS.deepEqual([P.est, P.act], [1680, 2100]); AS.equal(P.cats.find((c) => c.cat === 'other').rows[0].est, null);
+});

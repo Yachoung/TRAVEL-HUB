@@ -38,3 +38,5 @@ test('自動追蹤：開關沒開、還沒三天、日期改了、已付清、�
   const row = f.sheets.docs.rows[1], d = JSON.parse(row[3]); d.data.start = '2027-04-10'; row[3] = JSON.stringify(d); f.st.day = '2027-01-10'; A.equal(go().hotel, undefined);
   d.data.start = '2027-04-03'; d.data.plan.bases[0].h = { paid: 1 }; row[3] = JSON.stringify(d); A.equal(go().hotel, undefined);
 });
+
+require('node:test')('4 個人住雙人房要 2 間，3 個人也是 2 間；整套公寓看睡幾個人', () => { const H = require('../../js/lib/hotels.js'), A = require('node:assert'); A.equal(H.rooms(4, 2, { type: 'hotel' }), 2); A.equal(H.rooms(3, 2, { type: 'hotel' }), 2); A.equal(H.rooms(2, 2, {}), 1); A.equal(H.rooms(4, 2, { type: 'home', sleeps: 6 }), 1); });

@@ -24,7 +24,7 @@
     (f.need || []).forEach((k) => { if (!has(h, k)) out.push(NEED[k]); }); return out;
   }
   /** 條件跟上次查的比：放寬到 Google 沒給過的範圍，才需要重查 */
-  const stale = (f, q) => !q || (f.city || '') !== (q.city || '') || (f.kind !== q.kind && q.kind !== 'both') || (!f.pmax && !!q.pmax) || (q.pmax && f.pmax > q.pmax) || (q.pmin || 0) > (f.pmin || 0) || (q.rating || 0) > (f.rating || 0) || (q.cls || 0) > (f.cls || 0) || (!!q.cancel && !f.cancel);
+  const stale = (f, q) => !q || (f.city || '') !== (q.city || '') || (f.kind !== q.kind && q.kind !== 'both') || (!f.pmax && !!q.pmax) || (q.pmax && f.pmax > q.pmax) || (q.pmin || 0) > (f.pmin || 0) || (q.rating || 0) > (f.rating || 0) || (q.cls || 0) > (f.cls || 0) || (!!f.per && !!q.adults && f.per !== q.adults) || (!!q.cancel && !f.cancel);
   const med = (L) => { const s = L.filter((x) => x > 0).sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) / 2)] : 0; };
   const clamp = (x) => Math.max(0, Math.min(1, x)), say = (km) => (km < 1 ? Math.max(50, Math.round(km * 20) * 50) + ' 公尺' : Math.round(km * 10) / 10 + ' 公里');
   /** 推薦分數 0～100：交通 35、價格 25、評價 20、設備和條件 20。缺資料的那一項不算，用其他項的比例。回 {n, why:[優點], but:[要注意]} */
@@ -58,7 +58,9 @@
       ['Agoda', 'https://www.agoda.com/zh-tw/search?textToSearch=' + n + '&checkIn=' + q.ci + '&checkOut=' + q.co + '&los=' + nt + '&adults=' + ad + '&children=' + ch + '&rooms=1']].concat(type(h) === 'home' ? [['Airbnb', 'https://www.airbnb.com.tw/s/' + encodeURIComponent(q.city || '') + '/homes?checkin=' + q.ci + '&checkout=' + q.co + '&adults=' + ad]] : []);
   }
   /** 存進行程的精簡資料 */
-  const snap = (h, q, at) => { const f = ((h.d && h.d.offers) || []).filter((o) => o.tot), o = f[0]; return { price: h.price || null, total: (o && o.tot) || h.total || null, cls: h.cls || null, rating: h.rating || null, reviews: h.reviews || 0, img: h.img || '', type: type(h), token: h.token || '', big: h.big || null, station: h.station || null, amen: Object.keys(NEED).filter((k) => has(h, k)), by: o ? o.s : '', url: o ? o.url : '', free: o ? o.free : '', at: at || '', en: h.name, ci: q.ci, co: q.co }; };
-  const api = { DEF, KIND, NEAR, DIST, NEED, TYPE, type, has, dist, free, fails, stale, score, pick, trend, tax, links, snap, say, med };
+  /** 一共要幾間：整套公寓看它睡幾個人，其他照「一間住幾位」 */
+  const rooms = (n, per, h) => Math.max(1, Math.ceil(n / Math.max(1, (h && (h.type === 'home' || type(h) === 'home') && +h.sleeps) || per || 2)));
+  const snap = (h, q, at) => { const f = ((h.d && h.d.offers) || []).filter((o) => o.tot), o = f[0]; return { price: h.price || null, total: (o && o.tot) || h.total || null, cls: h.cls || null, rating: h.rating || null, reviews: h.reviews || 0, img: h.img || '', type: type(h), token: h.token || '', big: h.big || null, station: h.station || null, amen: Object.keys(NEED).filter((k) => has(h, k)), by: o ? o.s : '', url: o ? o.url : '', free: o ? o.free : '', at: at || '', en: h.name, sleeps: h.sleeps || 0, ci: q.ci, co: q.co }; };
+  const api = { DEF, KIND, NEAR, DIST, NEED, TYPE, type, has, dist, free, fails, stale, score, pick, trend, tax, links, snap, rooms, say, med };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_HOTEL = api;
 })(typeof window !== 'undefined' ? window : globalThis);
