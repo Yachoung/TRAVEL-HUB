@@ -81,7 +81,7 @@
             appUrl: TH.$('#f_app', card) ? TH.$('#f_app', card).value.trim() : d.appUrl || '',
           });
           document.getElementById('toast').classList.remove('show');
-          const saved = await TH.docs.save('trip', data, { id: doc && doc.id });
+          const saved = await TH.docs.saveForm('trip', doc, data);
           if (!doc) {
             const me = (await TH.settings.get('myName')) || '我';
             const limit = await TH.settings.get('stepLimit');
@@ -179,10 +179,10 @@
         TH.$('#m_save', card).onclick = async () => {
           const name = TH.$('#m_name', card).value.trim(); if (!name) return TH.toast('請輸入名字');
           const role = TH.$('#m_role', card).value;
-          await TH.docs.save('member', Object.assign({}, d, {
+          await TH.docs.saveForm('member', doc, Object.assign({}, d, {
             name, stepLimit: Number(TH.$('#m_steps', card).value) || 18000,
             role: d.role === 'owner' ? 'owner' : role === 'virtual' ? 'viewer' : role, virtual: role === 'virtual',
-          }), { id: doc && doc.id, trip: tripId });
+          }), { trip: tripId });
           TH.sheet.close(); TH.render();
         };
         const del = TH.$('#m_del', card);

@@ -114,7 +114,7 @@
     TH.setTitle('影片・文章重點', '#/explore/video');
     const d = doc.data, P = d.places || [], cands = CAND[id] || [];
     const save = () => TH.docs.save('source', d, { id, trip: null });
-    let h = '<div class="card">' + (d.thumb ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener"><img src="' + esc(d.thumb) + '" alt="影片縮圖" style="width:100%;border-radius:10px"></a>' : '') +
+    let h = '<div class="card">' + (d.thumb ? '<a href="' + esc(TH.href(d.url)) + '" target="_blank" rel="noopener"><img src="' + esc(d.thumb) + '" alt="影片縮圖" style="width:100%;border-radius:10px"></a>' : '') +
       '<div class="title" style="margin-top:8px">' + esc(d.title || '影片') + '</div><div class="small muted">' + esc([d.channel, d.country, d.city].filter(Boolean).join('・')) + '</div>' +
       (d.summary ? '<p style="margin:8px 0 0">' + esc(d.summary) + '</p>' : '') + '</div>';
     const F = d.from || [], noVideo = F.length && !F.some((x) => /影片/.test(x));

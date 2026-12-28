@@ -243,7 +243,7 @@
       (d.note ? '<p class="nt">' + esc(d.note) + '</p>' : '') + tags(d, facts(d)) + (more.length ? '<div class="tgs">' + more.map((x) => '<span class="vt">' + esc(x) + '</span>').join('') + '</div>' : '') +
       ((d.shots || []).length > 1 ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="收藏截圖">').join('') + '</div>' : '') +
       (whereOf(p) ? '<p class="cap ftw">' + ic('check', 16) + '已在 ' + esc(whereOf(p)) + '</p>' : '') +
-      '<div class="pa">' + (d.gid || d.lat != null ? (noAdd || !TH.fit.can(d) || whereOf(p).startsWith('Day') ? '' : '<button data-fit="' + esc(p.id) + '">' + ic('calendar-days', 18) + '加進行程</button>') : '') + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><a href="#" data-edit="' + esc(p.id) + '">修改</a>' + (d.url ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
+      '<div class="pa">' + (d.gid || d.lat != null ? (noAdd || !TH.fit.can(d) || whereOf(p).startsWith('Day') ? '' : '<button data-fit="' + esc(p.id) + '">' + ic('calendar-days', 18) + '加進行程</button>') : '') + (d.gid ? '<a href="' + esc(mapsLink(d)) + '" target="_blank" rel="noopener">' + ic('map-pin', 18) + '地圖</a>' : '<button class="hot" data-loc="' + esc(p.id) + '">' + ic('map-pin', 18) + '幫它定位</button>') + '<details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><a href="#" data-edit="' + esc(p.id) + '">修改</a>' + (d.url ? '<a href="' + esc(TH.href(d.url)) + '" target="_blank" rel="noopener">原貼文（' + esc(platformOf(d.url)) + '）</a>' : '') +
       TH.quickSearch(d.name, d.city).filter((x) => !(d.gid && /地圖/.test(x[0]))).map((x) => '<a href="' + esc(x[1]) + '" target="_blank" rel="noopener">' + x[0] + '</a>').join('') + '<a href="#" data-share="' + esc(p.id) + '">分享</a></div></details></div></div>';
   }
 
@@ -287,11 +287,11 @@
     if (!other) return false;
     if (!confirm('「' + other.data.name + '」已經在口袋名單裡了。\n要把這筆的筆記、截圖、費用合併過去嗎？（按取消會留兩筆）')) return false;
     const o = other.data, uniq = (a) => [...new Set(a.filter(Boolean))];
-    await TH.docs.save('place', Object.assign({}, o, {
+    await TH.docs.saveForm('place', other, Object.assign({}, o, {
       note: uniq([o.note, data.note]).join('\n'), shots: uniq((o.shots || []).concat(data.shots || [])).slice(0, 3),
       costs: (o.costs || []).concat((data.costs || []).filter((c) => !(o.costs || []).some((x) => x.label === c.label && x.amt === c.amt))),
       tags: uniq((o.tags || []).concat(data.tags || [])), url: o.url || data.url || '', img: o.img || data.img || '', status: '已確認',
-    }), { id: other.id, trip: null });
+    }), { trip: null });
     if (selfId) await TH.docs.remove(selfId);
     TH.toast('已合併到「' + o.name + '」');
     return true;
@@ -306,8 +306,8 @@
       try {
         candList(box, await gsearch(TH.$('#l_q', c).value.trim()), async (x) => {
           if (await mergeIfDup(x.gid, doc.id, d)) { TH.sheet.close(); return TH.render(); }
-          await TH.docs.save('place', Object.assign({}, d, pickData(x), { country: d.country || x.country, city: d.city || x.city, area: d.area || x.area,
-            name: /^（待確認）/.test(d.name) ? x.gname : d.name, status: '已確認' }), { id: doc.id, trip: null });
+          await TH.docs.saveForm('place', doc, Object.assign({}, d, pickData(x), { country: d.country || x.country, city: d.city || x.city, area: d.area || x.area,
+            name: /^（待確認）/.test(d.name) ? x.gname : d.name, status: '已確認' }), { trip: null });
           TH.sheet.close(); TH.toast('已定位'); TH.render();
         }, d.gid);
       } catch (e) { box.innerHTML = '<p class="small">搜尋失敗：' + esc(e.message) + '</p>'; }
@@ -460,7 +460,7 @@
             if (!doc) await TH.meta.set(DRAFT, null);
             TH.sheet._onClose = null; TH.sheet.close(); return TH.render();
           }
-          await TH.docs.save('place', Object.assign({}, d, {
+          await TH.docs.saveForm('place', doc, Object.assign({}, d, {
             name: name || geo.gname || '（待確認）' + platformOf(url) + ' 收藏', url, platform: url ? platformOf(url) : (d.platform || ''),
             country: $('country').value.trim(), city: $('city').value.trim(), area: $('area').value.trim(),
             type: $('type').value, chain: $('chain').value.trim(),
@@ -469,7 +469,7 @@
             status: name || geo.gid ? (geo.gid ? '已確認' : (d.status || '已確認')) : '待確認',
             lat: geo.lat != null ? geo.lat : null, lng: geo.lng != null ? geo.lng : null,
             gid: geo.gid || '', gname: geo.gname || '', geoAt: geo.geoAt || 0, geoSrc: geo.geoSrc || '',
-          }), { id: doc && doc.id, trip: null });
+          }), { trip: null });
           if (!doc) await TH.meta.set(DRAFT, null);
           TH.sheet.close(); TH.toast('已收藏'); TH.render();
         };
@@ -494,7 +494,7 @@
         try { r = await TH.api('places.dwell', { gid: p.data.gid, name: [p.data.ja || p.data.gname || p.data.name, p.data.city].filter(Boolean).join(' '), gl: GL[p.data.country] || '', lat: p.data.lat, lng: p.data.lng }); }
         catch (e) { if (/上限|額度/.test(e.message)) break; r = null; }
         const cur = await TH.docs.get(p.id); if (!cur) continue;
-        await TH.docs.save('place', Object.assign({}, cur.data, { dwell: r && (r.text || r.busy) ? { text: r.text || '', min: r.min, max: r.max, busy: r.busy || null, v: 2 } : (cur.data.dwell || null), dwellTry2: TH.now() }), { id: p.id, trip: null });
+        await TH.docs.patch(p.id, { dwell: r && (r.text || r.busy) ? { text: r.text || '', min: r.min, max: r.max, busy: r.busy || null, v: 2 } : (cur.data.dwell || null), dwellTry2: TH.now() });
         if (r && (r.text || r.busy)) got++;
       }
     } finally { sweeping = false; }

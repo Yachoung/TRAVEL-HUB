@@ -1,6 +1,6 @@
 /* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
  * 每次改版要把 CACHE 的版本號加 1。 */
-const CACHE = 'travelhub-v84';
+const CACHE = 'travelhub-v86';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'css/art.css', 'css/map.css', 'manifest.webmanifest',
   'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/art.js', 'js/lib/flat.js', 'js/lib/dayplan.js', 'js/lib/fill.js', 'js/lib/complete.js', 'js/lib/maptiles.js', 'js/lib/edit.js', 'js/lib/bases.js', 'js/lib/checks.js', 'js/lib/geo.js', 'js/lib/flight.js', 'js/lib/airports.js', 'js/lib/fares.js', 'js/lib/hotels.js', 'js/lib/costs.js', 'js/lib/split.js', 'js/modules/hotels.js', 'js/modules/costs.js', 'js/modules/flight.js', 'js/lib/footprint.js', 'js/lib/geo_city.js', 'js/lib/geo_states.js', 'js/lib/tripcheck.js', 'js/lib/prep.js', 'js/lib/countries.js',
@@ -13,6 +13,7 @@ const SHELL = [
   'img/art/beer.webp', 'img/art/bg-alps-valley.webp', 'img/art/bg-asakusa.webp', 'img/art/bg-bamboo.webp', 'img/art/bg-gion.webp', 'img/art/bg-hoi-an.webp', 'img/art/bg-lake-chapel.webp', 'img/art/bg-lake-town.webp', 'img/art/bg-maple-garden.webp', 'img/art/bg-maple-pavilion.webp', 'img/art/bg-old-town-clock.webp', 'img/art/bg-osaka-castle.webp', 'img/art/bg-pine-isles.webp', 'img/art/bg-red-roofs.webp', 'img/art/bg-river.webp', 'img/art/bg-seoul-palace.webp', 'img/art/bg-seto-castle.webp', 'img/art/bg-snow-town.webp', 'img/art/boat.webp', 'img/art/bus.webp', 'img/art/carriage.webp', 'img/art/castle-tower.webp', 'img/art/castle.webp', 'img/art/church-lake.webp', 'img/art/church-twin.webp', 'img/art/church-white.webp', 'img/art/clock-tower.webp', 'img/art/croquette.webp', 'img/art/cruise.webp', 'img/art/curry.webp', 'img/art/dango.webp', 'img/art/daruma.webp', 'img/art/donburi.webp', 'img/art/duck-brown.webp', 'img/art/duck.webp', 'img/art/financier-set.webp', 'img/art/financier.webp', 'img/art/fried-fish.webp', 'img/art/gate.webp', 'img/art/gift-bag.webp', 'img/art/ginkgo.webp', 'img/art/gold-lantern.webp', 'img/art/gyoza.webp', 'img/art/hall.webp', 'img/art/horse.webp', 'img/art/hotel.webp', 'img/art/karaage.webp', 'img/art/kyoto-tower.webp', 'img/art/latte.webp', 'img/art/maple-leaf.webp', 'img/art/matcha-ice.webp', 'img/art/neuschwanstein.webp', 'img/art/okonomiyaki.webp', 'img/art/onsen.webp', 'img/art/pagoda.webp', 'img/art/plane.webp', 'img/art/pretzel.webp', 'img/art/ramen.webp', 'img/art/sakura.webp', 'img/art/sandwich.webp', 'img/art/shinkansen.webp', 'img/art/shrine-stage.webp', 'img/art/stone-lantern.webp', 'img/art/stone-pagoda.webp', 'img/art/strawberry.webp', 'img/art/street-lamp.webp', 'img/art/suitcase.webp', 'img/art/tahoto.webp', 'img/art/tiramisu.webp', 'img/art/toast.webp', 'img/art/tomato.webp', 'img/art/torii.webp', 'img/art/train-red.webp', 'img/art/tram.webp',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
+const OWN = new Set(SHELL.map((x) => new URL(x, self.location.href).href));
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
@@ -24,6 +25,8 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || u.origin !== location.origin) return; // 後端接口、外部網站不處理
   e.respondWith(caches.open(CACHE).then(async (c) => {
     const hit = await c.match(e.request, { ignoreSearch: true });
+    /* 清單裡的檔案整組一起換（上面 install），平常不重抓：以前每次打開都抓一遍，還會把新檔混進舊版（2026-12-28 審查 B3）。所以改版一定要把 CACHE 加 1 */
+    if (hit && OWN.has(u.origin + u.pathname)) return hit;
     const net = fetch(e.request).then((r) => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
     return hit || net;
   }));

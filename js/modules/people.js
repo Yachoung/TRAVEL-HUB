@@ -38,7 +38,7 @@
   }
 
   async function invite(p) {
-    await TH.docs.save('person', Object.assign({}, p.data, { invitedAt: Date.now() }), { id: p.id, trip: null });
+    await TH.docs.patch(p.id, { invitedAt: Date.now() });
     try { await TH.sync.run(); } catch (e) {}
     TH.invite(null, await TH.docs.get(p.id));
   }
@@ -52,7 +52,7 @@
       (doc ? '<button class="btn sec block" id="pp_off" style="margin-top:8px;color:var(--bad)">停用並移除 ' + esc(d.name) + '</button>' : ''));
     TH.$('#pp_ok', c).onclick = async () => {
       const name = TH.$('#pp_n', c).value.trim(); if (!name) return TH.toast('請輸入名字');
-      const saved = await TH.docs.save('person', Object.assign({}, d, { name, role: TH.$('#pp_r', c).value }), { id: doc && doc.id, trip: null });
+      const saved = await TH.docs.saveForm('person', doc, Object.assign({}, d, { name, role: TH.$('#pp_r', c).value }), { trip: null });
       TH.sheet.close();
       if (!doc) invite(saved); else TH.render();
     };

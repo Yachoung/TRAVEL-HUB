@@ -371,7 +371,7 @@
           /* 只換住宿：行程不重排，每天的交通從新住宿重新算 */
           const t2 = await TH.docs.get(tripId);
           if (ST) { const p2 = JSON.parse(JSON.stringify(t2.data.plan || {})), was = JSON.parse(JSON.stringify(p2.bases)); p2.bases[w.stay] = Object.assign({}, p2.bases[w.stay], w.base, { guess: !!w.base.guess }); TH.stays.write(p2, p2.bases); await TH.docs.patch(tripId, { plan: p2 }); await TH.stays.bags(tripId, was, p2.bases); TH.toast('已改住宿：' + w.base.name); delete W[tripId]; TH.go('#/plan/' + tripId + '/stays'); return; }
-          await TH.docs.save('trip', Object.assign({}, t2.data, { plan: Object.assign({}, t2.data.plan || {}, { base: w.base, areas: w.areas }) }), { id: tripId });
+          await TH.docs.patch(tripId, { plan: Object.assign({}, t2.data.plan || {}, { base: w.base, areas: w.areas }) });
           TH.toast('已改住宿：' + w.base.name);
           delete W[tripId]; TH.go('#/plan/' + tripId); return;
         }
@@ -479,7 +479,9 @@
       for (let j = 0; j < r.days[i].length; j++) await TH.docs.save('stop', Object.assign({}, r.days[i][j], { day: i + 1, order: j + 1 + kept.filter((k) => k.data.day === i + 1).length }), { trip: t.id });
     }
     for (let j = 0; j < r.rest.length; j++) await TH.docs.save('stop', Object.assign({}, r.rest[j], { day: 0, order: j + 1 }), { trip: t.id });
-    await TH.docs.save('trip', Object.assign({}, d, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: { areas: w.areas, base: w.base, generated: TH.now(), limit, times: tm, picked: Object.keys(w.picked).filter((k) => w.picked[k]) } }), { id: t.id });
+    /* 重排時留著：分段住宿、自訂的出門和回來時間、不要的餐（使用者 2026-12-28） */
+    const keep = window.TH_BASES.carry(d.plan, w.base, n, tm);
+    await TH.docs.patch(t.id, { stage: d.stage === 'idea' ? 'plan' : d.stage, plan: Object.assign({ areas: w.areas, base: w.base, generated: TH.now(), limit, picked: Object.keys(w.picked).filter((k) => w.picked[k]) }, keep) });
     TH.toast('正在景點附近找休息站和當地的店…', 8000);
     if (TH.fill) await TH.fill.auto(t.id);
     if (old.length) await TH.auto.made(t.id, old);
@@ -536,7 +538,7 @@
           const arr = list.slice();
           const doc = await TH.docs.save('stop', { name: p.name, cat: '餐廳', lat: p.lat, lng: p.lng, stay: 60, gid: p.gid, geoLevel: '精準', track: track || '', day, order: 0, source: 'google' }, { trip: tripId });
           arr.splice(after_ + 1, 0, doc);
-          for (let k = 0; k < arr.length; k++) await TH.docs.save('stop', Object.assign({}, arr[k].data, { order: k + 1 }), { id: arr[k].id, trip: tripId });
+          for (let k = 0; k < arr.length; k++) await TH.docs.patch(arr[k].id, { order: k + 1 });
           TH.sheet.close(); TH.toast('已加入'); TH.render();
         }));
         box.querySelectorAll('[data-info]').forEach((b) => (b.onclick = () => TH.gplace(Object.assign({}, r.places[+b.dataset.info]))));

@@ -29,7 +29,14 @@
   const n = (r, st) => F.prefs(r, st);   // 北海道分區，但只算 1 個都道府縣
   /** 首頁的小卡片：還沒有任何紀錄就不顯示 */
   M.card = async function () {
-    const r = F.collect(await load()), c = n(r.W, 'been'); if (!c) return '';
+    /* 每次開首頁都重算一遍，旅程多了會很慢（64 趟約 5 秒，2026-12-28 審查 B2）：資料沒變就用上次的 */
+    const D = await load(), sp = await TH.meta.get('foot:spots'), sig = [TH.VERSION, D.today, (sp || {}).at || 0].concat(['trips', 'stops', 'places', 'visits', 'members'].map((k) => D[k].length + ':' + hash(D[k].map((d) => d.id + d.v + d.updated).join()))).join('|');
+    const hit = await TH.meta.get('foot:card'); if (hit && hit.sig === sig) return hit.h;
+    const h = cardOf(F.collect(D)); await TH.meta.set('foot:card', { sig, h }); return h;
+  };
+  const hash = (s) => { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return h; };
+  const cardOf = (r) => {
+    const c = n(r.W, 'been'); if (!c) return '';
     return '<button class="vcard fcard" data-map>' + svg('W', r.W, { label: '世界地圖，去過 ' + c + ' 個國家' }) + '<span class="btw"><span><b>我去過哪裡</b><small>' + c + ' 個國家' + (n(r.J, 'been') ? '，日本 ' + n(r.J, 'been') + ' 個都道府縣' : '') + '</small></span>' + icon('chevron-right', 20) + '</span></button>';
   };
   /* 市區町村輪廓（壓縮後約 160 KB）：打開日本地圖才載入，之後離線也有 */

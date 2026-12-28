@@ -12,7 +12,7 @@
     TH.setTitle('排行程', '#/trips/' + tripId);
     if (!o.stops.length) { view.innerHTML = '<div class="empty"><p>還沒有行程</p>' + (o.edit ? '<button class="btn" id="go">開始引導規劃</button>' : '') + '</div>'; const g = TH.$('#go', view); if (g) g.onclick = () => TH.go('#/plan/' + tripId + '/wizard'); return; }
     const day = st.day, date = DD.dateIso(o.d, day), wait = o.stops.filter((s) => !s.data.day || s.data.day > o.n), dy = DD.day(o, day), rt = DD.myRoute(o, dy, st.route), tracks = o.tracks.filter((x) => x.data.day === day);
-    const save = (s, p) => TH.docs.save('stop', Object.assign({}, s.data, p), { id: s.id, trip: tripId }), stop = (id) => o.stops.find((s) => s.id === id);
+    const save = (s, p) => TH.docs.patch(s.id, p), stop = (id) => o.stops.find((s) => s.id === id);
     const dayList = (k) => o.stops.filter((s) => s.data.day === k).sort((a, b) => a.data.order - b.data.order), nextOrder = (k) => Math.max(0, ...dayList(k).map((s) => s.data.order || 0)) + 1;
     const dayOpts = (cur) => Array.from({ length: o.n }, (_, i) => i + 1).filter((k) => k !== cur).map((k) => '<option value="' + k + '">Day ' + k + '　' + TH.plan.dateOf(o.d, k) + '</option>').join('');
 
@@ -137,7 +137,7 @@
     const put = async (data, id) => {
       const list = o.stops.filter((s) => s.data.day === day).sort((a, b) => a.data.order - b.data.order), order = Math.max(0, ...list.map((s) => s.data.order || 0)) + 1;
       const doc = await TH.docs.save('stop', Object.assign({}, data, { day, order, track }), { id, trip: o.id });
-      if (before) { const ids = list.map((s) => s.id).filter((x) => x !== doc.id); ids.splice(ids.indexOf(before.id), 0, doc.id); for (let k = 0; k < ids.length; k++) { const s = await TH.docs.get(ids[k]); if (s.data.order !== k + 1) await TH.docs.save('stop', Object.assign({}, s.data, { order: k + 1 }), { id: s.id, trip: o.id }); } }
+      if (before) { const ids = list.map((s) => s.id).filter((x) => x !== doc.id); ids.splice(ids.indexOf(before.id), 0, doc.id); for (let k = 0; k < ids.length; k++) { const s = await TH.docs.get(ids[k]); if (s.data.order !== k + 1) await TH.docs.patch(s.id, { order: k + 1 }); } }
       TH.sheet.close(); TH.toast('已加入'); done();
     };
     const row = (k, i, a, b) => '<button class="tk" data-k="' + k + '" data-i="' + i + '"><span class="grow"><b>' + esc(a) + '</b><small>' + esc(b) + '</small></span>' + icon('plus', 20) + '</button>';
@@ -161,8 +161,8 @@
   /* ---------- 確認位置 ---------- */
   function fixGeo(o, s, done) {
     const x = s.data, card = TH.sheet.open('<div class="v2"><h1 class="serif">' + esc(x.name) + '</h1><p class="cap">' + esc([].concat(x.geoWhy || '選正確的位置').join('；')) + '</p>' + (D.located(x) ? '<a class="vbtn soft" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + x.lat + ',' + x.lng + (x.gid ? '&query_place_id=' + encodeURIComponent(x.gid) : '') + '">' + icon('map', 20) + '看目前存的位置</a><button class="vbtn main" id="g_ok">位置是對的</button>' : '') + '<label class="f"><span>用別的名稱找</span><input type="text" id="g_q" value="' + esc(x.ja || x.name) + '"></label><button class="vbtn soft" id="g_go">' + icon('map-pin', 20) + '在地圖上找</button><div id="g_l"></div></div>');
-    const put = async (p) => { await TH.docs.save('stop', Object.assign({}, x, p), { id: s.id, trip: o.id }); TH.sheet.close(); TH.toast('位置已確認'); done(); };
-    const ok = TH.$('#g_ok', card); if (ok) ok.onclick = async () => { const pl = x.pid && (await TH.docs.get(x.pid)); if (pl && !pl.deleted) await TH.docs.save('place', Object.assign({}, pl.data, { geoLevel: '精準', geoSrc: '手動', geoWhy: '' }), { id: pl.id }); put({ geoLevel: '精準', geoSrc: '手動', geoWhy: '' }); };
+    const put = async (p) => { await TH.docs.patch(s.id, p); TH.sheet.close(); TH.toast('位置已確認'); done(); };
+    const ok = TH.$('#g_ok', card); if (ok) ok.onclick = async () => { const pl = x.pid && (await TH.docs.get(x.pid)); if (pl && !pl.deleted) await TH.docs.patch(pl.id, { geoLevel: '精準', geoSrc: '手動', geoWhy: '' }); put({ geoLevel: '精準', geoSrc: '手動', geoWhy: '' }); };
     TH.$('#g_go', card).onclick = async () => { const l = TH.$('#g_l', card); l.innerHTML = '<p class="cap">查詢中</p>'; try { const r = await TH.geoSearch(TH.$('#g_q', card).value.trim()); l.innerHTML = r.length ? '<div class="vcard rows">' + r.map((g, i) => '<button class="tk" data-i="' + i + '"><span class="grow"><b>' + esc(g.name || '這裡') + '</b><small>' + esc(g.label) + '</small></span></button>').join('') + '</div>' : '<p class="cap">找不到，換個寫法試試</p>'; l.querySelectorAll('[data-i]').forEach((b) => (b.onclick = () => { const g = r[+b.dataset.i]; put({ lat: g.lat, lng: g.lng, gid: '', rt: null, geoLevel: '精準', geoSrc: '手動', geoWhy: '' }); })); } catch (e) { l.innerHTML = '<p class="cap">查詢失敗：' + esc(e.message) + '</p>'; } };
   }
 
@@ -175,10 +175,10 @@
     box.oninput = (e) => { if (e.target.dataset.n) rows[+e.target.dataset.n].name = e.target.value; };
     box.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.d) { const r = rows.splice(+b.dataset.d, 1)[0]; if (r.id) drop.push(r.id); rows[0].m = rows[0].m.concat(r.m); } else rows.forEach((r, i) => { r.m = r.m.filter((x) => x !== b.dataset.m); if (i === +b.dataset.r) r.m.push(b.dataset.m); }); draw(); };
     TH.$('#s_a', card).onclick = () => { rows.push({ name: 'ABCDEFGH'[rows.length] + ' 路線', m: [] }); draw(); };
-    const toShared = async (ids) => { for (const s of o.stops) if (ids.includes(s.data.track)) await TH.docs.save('stop', Object.assign({}, s.data, { track: '' }), { id: s.id, trip: o.id }); for (const id of ids) await TH.docs.remove(id); };
+    const toShared = async (ids) => { for (const s of o.stops) if (ids.includes(s.data.track)) await TH.docs.patch(s.id, { track: '' }); for (const id of ids) await TH.docs.remove(id); };
     TH.$('#s_ok', card).onclick = async () => {
       if (rows.some((r) => !r.name.trim())) return TH.toast('請填路線名稱');
-      await toShared(drop); for (const r of rows) await TH.docs.save('track', Object.assign({}, (o.tracks.find((t) => t.id === r.id) || {}).data, { day, order: rows.indexOf(r) + 1, name: r.name.trim(), members: r.m }), { id: r.id, trip: o.id });
+      await toShared(drop); for (const r of rows) { const tk = o.tracks.find((t) => t.id === r.id); await TH.docs.saveForm('track', tk, Object.assign({}, tk && tk.data, { day, order: rows.indexOf(r) + 1, name: r.name.trim(), members: r.m }), { id: r.id, trip: o.id }); }
       TH.sheet.close(); done(); if (!tracks.length) TH.toast('展開行程卡，選「誰去」就能分開', 3500);
     };
     const x = TH.$('#s_x', card); if (x) x.onclick = async () => { if (!confirm('兩邊的行程會合併成一條，確定？')) return; await toShared(tracks.map((t) => t.id)); TH.sheet.close(); done(); };

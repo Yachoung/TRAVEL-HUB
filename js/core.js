@@ -7,11 +7,13 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.47.1';
+  TH.VERSION = '0.49.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
   TH.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  /* 使用者貼的網址：只接受 http、https（審查 A14） */
+  TH.href = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
   TH.now = () => Date.now();
   TH.toast = function (msg, ms) {
     const t = document.getElementById('toast');
@@ -75,6 +77,8 @@
   };
 
   /* ---------- 資料文件 ---------- */
+  const turns = new Map();
+  const inTurn = (id, fn) => { const p = (turns.get(id) || Promise.resolve()).then(fn, fn), done = () => { if (turns.get(id) === p) turns.delete(id); }; turns.set(id, p); p.then(done, done); return p; };
   TH.docs = {
     get: (id) => tx('docs', 'readonly', (s) => s.get(id)),
     async list(kind, opt) {
@@ -85,17 +89,15 @@
     },
     /* 改之前的版本：同步時後端用它逐欄合併（兩個人改不同欄位不會互相蓋掉） */
     baseOf: (old) => (!old ? undefined : old.dirty ? old.base : { v: old.v, data: old.data }),
-    /** 新增或修改。data 會整份取代；回傳存好的文件 */
-    async save(kind, data, opt) {
-      opt = opt || {};
-      const id = opt.id || TH.newId(kind);
+    /* 同一筆的「讀→改→存」排隊做：同時改兩個欄位（例如背景補停留時間、你正在改備註）不會掉一個（2026-12-28 審查 A8） */
+    async _put(kind, id, data, trip) {
       const old = await this.get(id);
       const me = await TH.settings.get('myName');
       const doc = {
-        id, kind, trip: opt.trip !== undefined ? opt.trip : old ? old.trip : null,
+        id, kind, trip: trip !== undefined ? trip : old ? old.trip : null,
         owner: old ? old.owner : me || null,
         v: old ? old.v + 1 : 1, updated: TH.now(), deleted: false, schema: 1,
-        data, dirty: 1,
+        data: typeof data === 'function' ? data(old) : data, dirty: 1,
       };
       const base = this.baseOf(old); if (base) doc.base = base;
       await tx('docs', 'readwrite', (s) => s.put(doc));
@@ -103,28 +105,56 @@
       TH.sync.soon();
       return doc;
     },
+    /** 新增或修改。data 會整份取代；回傳存好的文件 */
+    save(kind, data, opt) {
+      opt = opt || {};
+      const id = opt.id || TH.newId(kind);
+      return inTurn(id, () => this._put(kind, id, data, opt.trip));
+    },
     /** 只改幾個欄位：儲存當下重讀最新版再套上去，表單開著時別人的修改不會被蓋回舊的 */
-    async patch(id, p) {
-      const cur = await this.get(id); if (!cur || cur.deleted) return null;
-      return this.save(cur.kind, Object.assign({}, cur.data, p), { id, trip: cur.trip });
+    patch(id, p) {
+      return inTurn(id, async () => {
+        const cur = await this.get(id); if (!cur || cur.deleted) return null;
+        return this._put(cur.kind, id, (old) => Object.assign({}, old.data, p), cur.trip);
+      });
     },
     /** 表單用：before＝打開時的內容，after＝儲存時的內容，回傳真的改過的欄位 */
     diff(before, after) { const o = {}; Object.keys(after).forEach((k) => { if (JSON.stringify(after[k]) !== JSON.stringify((before || {})[k])) o[k] = after[k]; }); return o; },
-    async remove(id) {
-      const old = await this.get(id); if (!old) return;
-      const base = this.baseOf(old); if (base) old.base = base;
-      old.deleted = true; old.v += 1; old.updated = TH.now(); old.dirty = 1;
-      await tx('docs', 'readwrite', (s) => s.put(old));
-      TH.events.local(old.kind + '.removed', old);
-      TH.sync.soon();
+    /** 表單儲存：doc＝打開表單時的那筆（沒有就是新增）。只送真的改過的欄位，不會把家人剛改的蓋回去（審查 A1）。
+     *  表單開著時那筆被別人刪掉：照原本的做法存成完整的一筆，填的內容不會不見 */
+    async saveForm(kind, doc, after, opt) {
+      if (!doc || !doc.id) return this.save(kind, after, opt);
+      return (await this.patch(doc.id, this.diff(doc.data, after))) || this.save(kind, after, Object.assign({}, opt, { id: doc.id }));
     },
+    _flag(id, deleted, ev) {
+      return inTurn(id, async () => {
+        const old = await this.get(id); if (!old || (!deleted && !old.deleted)) return;
+        const base = this.baseOf(old); if (base) old.base = base;
+        old.deleted = deleted; old.v += 1; old.updated = TH.now(); old.dirty = 1;
+        await tx('docs', 'readwrite', (s) => s.put(old));
+        TH.events.local(old.kind + ev, old);
+        TH.sync.soon();
+      });
+    },
+    remove(id) { return this._flag(id, true, '.removed'); },
     /** 把刪掉的放回來 */
-    async restore(id) {
-      const old = await this.get(id); if (!old || !old.deleted) return;
-      const base = this.baseOf(old); if (base) old.base = base;
-      old.deleted = false; old.v += 1; old.updated = TH.now(); old.dirty = 1;
-      await tx('docs', 'readwrite', (s) => s.put(old));
-      TH.events.local(old.kind + '.changed', old); TH.sync.soon();
+    restore(id) { return this._flag(id, false, '.changed'); },
+    /** 同步用：送出的那筆（sent）有結果了，cloud＝雲端版本。本機沒再改過 → 換成雲端版；送出期間又改過 → 把新改的欄位接在雲端版上，下次再送（審查 A6） */
+    settle(sent, cloud) {
+      return inTurn(sent.id, async () => {
+        const cur = await this.get(sent.id), to = cloud || sent;
+        if (!cur || cur.v === sent.v) return this.putRemote(to);
+        cur.data = Object.assign({}, to.data, this.diff(sent.data, cur.data)); cur.base = { v: to.v, data: to.data }; cur.v = Math.max(cur.v, to.v + 1);
+        return this.putLocal(cur);
+      });
+    },
+    /** 下載到的：本機有還沒上傳的修改就先不動，等上傳時由後端合併。回傳有沒有真的換 */
+    receive(doc) {
+      return inTurn(doc.id, async () => {
+        const mine = await this.get(doc.id);
+        if (mine && (mine.dirty || (mine.v === doc.v && mine.updated === doc.updated))) return false;   // 後半：下載會往回多抓一分鐘，已經有的不用再放一次
+        await this.putRemote(doc); return true;
+      });
     },
     /** 從後端收到的文件（不標記 dirty） */
     putRemote: (doc) => tx('docs', 'readwrite', (s) => { const c = Object.assign({}, doc, { dirty: 0 }); delete c.base; return s.put(c); }),
@@ -148,15 +178,19 @@
   };
 
   /* ---------- 接口：/api/<模組>.<動作> ---------- */
-  TH.api = async function (name, args) {
+  TH.api = async function (name, args, opt) {   // opt.ms：這麼久沒回應就放棄（只有同步用；影片分析、上傳照片本來就要很久）
     const s = await TH.settings.all();
     if (!s.backendUrl) throw new Error('尚未設定後端');
+    const ac = opt && opt.ms ? new AbortController() : null, tm = ac && setTimeout(() => ac.abort(), opt.ms);
+    let j;
+    try {
     const res = await fetch(s.backendUrl, {
-      method: 'POST',
+      method: 'POST', signal: ac ? ac.signal : undefined,
       headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 用 text/plain 避免 CORS 預檢（Apps Script 不支援）
       body: JSON.stringify({ api: name, args: args || {}, token: TH._adminToken || s.token }),
     });
-    const j = await res.json();
+    j = await res.json();
+    } catch (e) { if (ac && ac.signal.aborted) throw new Error('連線太久沒有回應'); throw e; } finally { clearTimeout(tm); }
     if (!j.ok) throw new Error(j.error || '後端錯誤');
     return j.data;
   };
@@ -176,65 +210,65 @@
   };
 
   /* ---------- 同步 ---------- */
-  let syncTimer, syncing = false;
+  let syncTimer, syncing = false, again = false, failSaid = '';
+  const PUSH_MS = 180000, PULL_MS = 90000;   // 後端一次最多跑 6 分鐘，但超過這個時間多半是連線卡住；重送由後端比對，不會變兩筆
   TH.sync = {
-    soon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => TH.sync.run().catch(() => {}), 1500); },
+    /* 同步到一半又改了東西：這次結束後再跑一次（審查 A5） */
+    soon() { clearTimeout(syncTimer); syncTimer = setTimeout(() => TH.sync.run().then((r) => { if (r.busy) again = true; }).catch(() => {}), 1500); },
     async run() {
       const s = await TH.settings.all();
       if (!s.backendUrl || !navigator.onLine || syncing) return { skipped: true, busy: syncing };
       syncing = true; TH.sync.status('同步中');
       try {
         const dirty = await TH.docs.dirty();
-        let conflicts = [];
+        let conflicts = [], errors = [], cloud = {};
         if (dirty.length) {
           const send = dirty.map((d) => { const c = Object.assign({}, d); delete c.dirty; return c; });
-          const r = await TH.api('sync.push', { docs: send });
-          const cloud = Object.fromEntries((r.docs || []).map((x) => [x.id, x]));   // 合併後（或衝突時）的雲端版本
+          const r = await TH.api('sync.push', { docs: send, priv: 1 }, { ms: PUSH_MS });   // priv：這版看得懂私人收據
+          cloud = Object.fromEntries((r.docs || []).map((x) => [x.id, x]));   // 合併後（或衝突時）的雲端版本
+          errors = r.errors || []; const bad = new Set(errors.map((e) => e.id));   // 後端沒收的：留在手機、照樣標「還沒上傳」
+          conflicts = (r.conflicts || []).filter((id) => !bad.has(id));
           for (const d of dirty) {
-            if (cloud[d.id]) { const cur = await TH.docs.get(d.id); if (cur && cur.v === d.v) { await TH.docs.putRemote(cloud[d.id]); continue; } }
-            if ((r.conflicts || []).includes(d.id) || (r.merged || []).includes(d.id)) continue;
-            /* 送出期間本機又改過（例如背景補停留時間）：保留新的、下次再送，不要用舊的蓋掉 */
-            const cur = await TH.docs.get(d.id);
-            if (cur && cur.v !== d.v) { cur.base = { v: d.v, data: d.data }; await TH.docs.putLocal(cur); continue; }
-            await TH.docs.putRemote(d);
+            if (bad.has(d.id) || (!cloud[d.id] && (conflicts.includes(d.id) || (r.merged || []).includes(d.id)))) continue;
+            await TH.docs.settle(d, cloud[d.id]);
           }
-          conflicts = r.conflicts || [];
         }
         const since = await TH.meta.get('lastPull', 0);
-        const p = await TH.api('sync.pull', { since });
-        for (const d of p.docs || []) {
-          const mine = await TH.docs.get(d.id);
-          if (!mine || !mine.dirty || conflicts.includes(d.id)) await TH.docs.putRemote(d); // 衝突時以雲端為準，避免覆蓋別人
-        }
+        const p = await TH.api('sync.pull', { since }, { ms: PULL_MS }), fresh = [];
+        for (const d of p.docs || []) if (await TH.docs.receive(d)) fresh.push(d);
         await TH.meta.set('lastPull', p.serverTime);
         /* 只差在背景自動補的欄位（停留時間）的衝突：用雲端版本再補回來，不用通知 */
         const AUTO = ['dwell', 'dwellTry', 'dwellTry2'];
         let real = 0;
         for (const id of conflicts) {
-          const mine = dirty.find((x) => x.id === id), now = await TH.docs.get(id);
+          const mine = dirty.find((x) => x.id === id), now = cloud[id] || (await TH.docs.get(id));
           if (!mine || !now || mine.kind !== now.kind) { real++; continue; }
           const keys = new Set(Object.keys(mine.data || {}).concat(Object.keys(now.data || {})));
           const diff = [...keys].filter((k) => JSON.stringify((mine.data || {})[k]) !== JSON.stringify((now.data || {})[k]));
           if (diff.length && diff.every((k) => AUTO.includes(k))) {
-            const merged = Object.assign({}, now.data);
-            AUTO.forEach((k) => { if ((mine.data || {})[k] !== undefined && (now.data[k] === undefined || now.data[k] === null)) merged[k] = mine.data[k]; });
-            if (JSON.stringify(merged) !== JSON.stringify(now.data)) await TH.docs.save(now.kind, merged, { id, trip: now.trip });
+            const add = {};
+            AUTO.forEach((k) => { if ((mine.data || {})[k] != null && now.data[k] == null) add[k] = mine.data[k]; });
+            if (Object.keys(add).length) await TH.docs.patch(id, add);
           } else if (diff.length) real++;
         }
         if (real) TH.toast('有 ' + real + ' 筆被別人改過，已改用雲端版本');
-        if ((p.docs || []).length) TH.events.local('sync.pulled', p.docs);
-        TH.sync.status('已同步');
-        return { pushed: dirty.length, pulled: (p.docs || []).length };
+        if (fresh.length || Object.keys(cloud).length) TH.events.local('sync.pulled', fresh);
+        /* 有沒收的要說出來，不可以顯示「已同步」（審查 A4）；同一批只跳一次說明 */
+        const say = errors.map((e) => e.id).sort().join();
+        if (errors.length && say !== failSaid) TH.toast(errors.length + ' 筆沒有上傳：' + errors[0].error + '。資料還在這支手機', 6000);
+        failSaid = say;
+        TH.sync.status(errors.length ? errors.length + ' 筆沒上傳' : '已同步', !!errors.length);
+        return { pushed: dirty.length - errors.length, pulled: fresh.length, failed: errors.length };
       } catch (e) {
-        TH.sync.status('同步失敗'); throw e;
-      } finally { syncing = false; }
+        TH.sync.status('同步失敗', true); throw e;
+      } finally { syncing = false; if (again) { again = false; TH.sync.soon(); } }
     },
-    async status(txt) {
+    async status(txt, bad) {
       const el = document.getElementById('net'); if (!el) return;
       const s = await TH.settings.all();
       if (!navigator.onLine) { el.textContent = '離線'; el.className = 'pill warn'; return; }
       if (!s.backendUrl) { el.textContent = '只存在手機'; el.className = 'pill'; return; }
-      el.textContent = txt || '已連線'; el.className = 'pill ' + (txt === '同步失敗' ? 'warn' : 'on');
+      el.textContent = txt || '已連線'; el.className = 'pill ' + (bad ? 'warn' : 'on');
     },
   };
   addEventListener('online', () => { TH.sync.status(); TH.sync.soon(); });

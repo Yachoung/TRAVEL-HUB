@@ -57,7 +57,7 @@
     }
     px.onclick = async () => { if (!confirm('清除這支裝置的照片暫存？\n\n照片不會被刪除，下次看相簿會重新下載。')) return; px.disabled = true; try { await TH.picAuto.set(false); await TH.pic.forget(); if (au) au.checked = false; TH.toast('已清除照片暫存，「先存照片」也關掉了', 4000); } catch (e) { TH.toast('清除失敗：' + e.message, 4000); } pics(); };
     const sy = TH.$('#s_sync', view);
-    if (sy) sy.onclick = async () => { try { const r = await TH.sync.run(); TH.toast('同步完成：上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); TH.render(); } catch (e) { TH.toast('同步失敗：' + e.message, 4000); } };
+    if (sy) sy.onclick = async () => { try { const r = await TH.sync.run(); TH.toast(r.busy ? '正在同步，請稍等' : r.skipped ? '現在沒有網路，連上後會自動同步' : (r.failed ? r.failed + ' 筆沒有上傳。' : '同步完成：') + '上傳 ' + r.pushed + ' 筆、下載 ' + r.pulled + ' 筆'); TH.render(); } catch (e) { TH.toast('同步失敗：' + e.message, 4000); } };
     const jg = TH.$('#j_go2', view);
     if (jg) jg.onclick = () => { const c = TH.$('#j_code2', view).value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 6) return TH.toast('邀請碼是 6 個字'); TH.go('#/join/' + c); };
     TH.$('#s_shareapp', view).onclick = () => TH.share({ title: '旅遊整合', text: '旅遊整合 App：行程、口袋名單、便宜機票', url: TH.appUrl() });

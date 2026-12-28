@@ -30,7 +30,7 @@
       const r = await redeem(code);
       await TH.settings.set({ backendUrl: TH.HOME_BACKEND, token: r.token, myName: r.name || (await TH.settings.get('myName')), role: r.role, scopeTrip: r.trip || '', memberId: r.member || '', personId: /^per_/.test(r.member || '') ? r.member : '' });
       try { await TH.sync.run(); } catch (e) {}
-      if (/^per_/.test(r.member || '')) { const pd = await TH.docs.get(r.member); if (pd && !pd.data.joinedAt) { try { await TH.docs.save('person', Object.assign({}, pd.data, { joinedAt: Date.now() }), { id: pd.id, trip: null }); TH.sync.soon && TH.sync.soon(); } catch (e) {} } }
+      if (/^per_/.test(r.member || '')) { const pd = await TH.docs.get(r.member); if (pd && !pd.data.joinedAt) { try { await TH.docs.patch(pd.id, { joinedAt: Date.now() }); TH.sync.soon && TH.sync.soon(); } catch (e) {} } }
       view.innerHTML = '<div class="card"><div class="big" style="font-size:40px">🎉</div><div class="title">歡迎' + (r.name ? '，' + esc(r.name) : '') + '！</div>' +
         '<p>' + (r.tripName ? '你已經加入「<b>' + esc(r.tripName) + '</b>」。' : '你已經加入旅遊整合。') + (r.role === 'viewer' ? '你可以看行程和照片。' : '你可以一起編輯行程、記帳、上傳照片。') + '</p>' +
         '<button class="btn block" id="j_go">開始使用</button></div>' +

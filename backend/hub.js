@@ -24,12 +24,31 @@ var HUB_EXPORT = (function () {
     vals.forEach(function (r, i) { index[r[0]] = i; });
     return { rows: vals, index: index };
   }
+  /** 放開鎖之前先把改動寫進試算表，下一個人才不會讀到舊的（Google 文件要求；2026-12-28 審查 A3） */
+  function unlock_(lock) { try { SpreadsheetApp.flush(); } finally { lock.releaseLock(); } }
+  function docRow_(doc) { return [doc.id, doc.kind, doc.trip || '', JSON.stringify(doc), doc.updated, doc.deleted ? 1 : '']; }
+  /** table.later 有設：先記著，最後由 writeAll_ 一次寫（同步一次很多筆時快很多） */
   function writeDoc_(table, doc) {
+    var row = docRow_(doc), i = table.index[doc.id];
+    if (table.later) {
+      if (i === undefined) { i = table.index[doc.id] = table.rows.length; table.rows.push(row); } else table.rows[i] = row;
+      table.later[i] = doc; return;
+    }
     var sh = sheet_('docs');
-    var row = [doc.id, doc.kind, doc.trip || '', JSON.stringify(doc), doc.updated, doc.deleted ? 1 : ''];
-    var i = table.index[doc.id];
     if (i === undefined) { sh.appendRow(row); table.index[doc.id] = table.rows.length; table.rows.push(row); }
     else { sh.getRange(i + 2, 1, 1, 6).setValues([row]); table.rows[i] = row; }
+  }
+  /** 相鄰的列合成一塊寫。時間在寫的當下才蓋：下載的人用時間判斷有沒有新的，太早蓋會漏收 */
+  function writeAll_(table) {
+    var at = Object.keys(table.later).map(Number).sort(function (a, b) { return a - b; }); if (!at.length) return;
+    var sh = sheet_('docs'), now = Date.now(), last = at[at.length - 1] + 2, max = sh.getMaxRows();
+    if (last > max) sh.insertRowsAfter(max, last - max + 50);
+    for (var i = 0; i < at.length;) {
+      var from = at[i], block = [];
+      while (i < at.length && at[i] === from + block.length) { var doc = table.later[at[i]]; doc.updated = now; block.push(table.rows[at[i]] = docRow_(doc)); i++; }
+      sh.getRange(from + 2, 1, block.length, 6).setValues(block);
+    }
+    table.later = null;
   }
 
   /* ---------- 身分 ---------- */
@@ -65,12 +84,13 @@ var HUB_EXPORT = (function () {
     });
     return !!folder;
   }
-  /** 票券圖：存成私人檔案（不開連結分享），換成 priv:<編號>。只能透過 files.get 拿 */
-  function storePrivate_(doc) {
-    var d = doc.data || {};
-    if (doc.kind !== 'booking' || !Array.isArray(d.files)) return false;
+  /** 票券圖、記帳的收據：存成私人檔案（不開連結分享），換成 priv:<編號>。只能透過 files.get 拿。
+   *  receipts：App 看得懂私人收據才這樣存（0.49.0 起會送 priv）；舊版 App 照舊，不然收據會變成破圖 */
+  function storePrivate_(doc, receipts) {
+    var d = doc.data || {}, k = privKey_(doc);
+    if (!k || (k === 'shots' && !receipts) || !Array.isArray(d[k])) return false;
     var folder = null;
-    d.files = d.files.slice(0, 6).map(function (s, i) {
+    d[k] = (k === 'files' ? d[k].slice(0, 6) : d[k]).map(function (s, i) {
       var m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(s || '');
       if (!m) return s;
       folder = folder || DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FILES_FOLDER'));
@@ -78,6 +98,7 @@ var HUB_EXPORT = (function () {
     });
     return !!folder;
   }
+  function privKey_(doc) { return { booking: 'files', expense: 'shots' }[doc.kind] || ''; }
 
   /* ---------- 離線修改合併：base＝手機改之前看到的版本 ----------
    * 兩邊改不同欄位 → 自動合併；改同一欄位成不同值 → 先留雲端版，另存一筆 conflict 讓使用者選。 */
@@ -419,7 +440,7 @@ var HUB_EXPORT = (function () {
       for (var i = 0; i < keys.length; i++) if (keys[i][0] === key) row = i + 2;
       if (row) sh.getRange(row, 2, 1, 3).setValues([[value, by, Date.now()]]);
       else sh.appendRow([key, value, by, Date.now()]);
-    } finally { lock.releaseLock(); }
+    } finally { unlock_(lock); }
   }
   function faceName_(s) { return String(s || '').replace(/^[=+\-@'\s]+/, '').trim().slice(0, 20); }   // 開頭的 = 會被試算表當公式
   /* 同一個人，每個人叫的不一樣：我的「媽媽」是太太的「婆婆」（使用者 2026-12-26）。faces 工作表：
@@ -1467,7 +1488,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 74 }; },
+    'ping': function () { return { pong: true, version: 75 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1632,7 +1653,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         var days = String(a.days || (x && x.days) || '7').replace(/[^0-9,]/g, '').slice(0, 5), dow = String(a.dow !== undefined ? a.dow : (x && x.dow) || '').replace(/[^日一二三四五六]/g, '').slice(0, 3), name = String(a.name || (x && x.name) || code).slice(0, 12);
         var v = [a.on !== false, name, code, (x && x.note) || '', days, from, dow]; if (x) sh.getRange(x.row, 1, 1, 7).setValues([v]); else sh.appendRow(v);
         return { routes: fareRoutes_() };
-      } finally { lock.releaseLock(); }
+      } finally { unlock_(lock); }
     },
     /** 自己查：一個行程查一次（用 1 次）。避開的轉機點先請 Google 排除，回來再檢查一遍 */
     'fares.search': function (a, who) {
@@ -1756,6 +1777,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       return Object.assign({}, d, { left: serpLeft_() });
     },
     /** 查飯店開業／翻新年份（Gemini 免費版＋Google 搜尋；只送飯店名稱這種公開資料） */
+    /* 待確認：App 沒有在用（使用者 12/19 說先跳過開業年份）。先保留，要刪再問 */
     'hotels.year': function (a, who) {
       need_(who, 'viewer');
       var name = String(a.name || '').slice(0, 120); if (!name) throw new Error('沒有飯店名稱');
@@ -2221,7 +2243,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
             });
             added.push(pl.name + (c.gname && c.gname !== pl.name ? '（' + c.gname + '）' : ''));
           });
-        } finally { lock.releaseLock(); }
+        } finally { unlock_(lock); }
         var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (doubt.length ? '。位置要再看一下：' + doubt.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
         return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss, doubt: doubt, ms: Date.now() - t0, model: ai.model };
       } catch (e) {
@@ -2277,14 +2299,15 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
 
     'sync.pull': function (a, who) {
       need_(who, 'viewer');
-      var since = Number(a.since) || 0, t = readDocs_(), out = [];
+      /* 時間在讀之前記，查的時候再往回多看 1 分鐘：讀的當下別人剛好在寫，下次才拿得到（審查 A2）。重複拿到的 App 會略過 */
+      var since = Number(a.since) || 0, from = since - 60000, at = Date.now(), t = readDocs_(), out = [];
       t.rows.forEach(function (r) {
-        if (Number(r[4]) > since) {
+        if (Number(r[4]) > from) {
           var doc = JSON.parse(r[3]);
           if (inScope_(who, doc)) out.push(clean_(doc, who));
         }
       });
-      return { docs: out, serverTime: Date.now() };
+      return { docs: out, serverTime: at };
     },
 
     /** 匯入行程檔（擁有者）：私人後台資料夾裡的 JSON 檔，內容是文件陣列；走跟同步一樣的檢查，已經有的不覆蓋 */
@@ -2301,8 +2324,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     'files.get': function (a, who) {
       need_(who, 'editor');
       var t = readDocs_(), i = t.index[a.id], doc = i === undefined ? null : JSON.parse(t.rows[i][3]);
-      if (!doc || doc.kind !== 'booking' || doc.deleted || !inScope_(who, doc)) throw new Error('找不到這張票券');
-      if (((doc.data || {}).files || []).indexOf(a.ref) < 0 || !/^priv:/.test(a.ref)) throw new Error('找不到這個檔案');
+      if (!doc || !privKey_(doc) || doc.deleted || !inScope_(who, doc)) throw new Error('找不到這張票券');
+      if (((doc.data || {})[privKey_(doc)] || []).indexOf(a.ref) < 0 || !/^priv:/.test(a.ref)) throw new Error('找不到這個檔案');
       var b = DriveApp.getFileById(a.ref.slice(5)).getBlob();
       return { url: 'data:' + b.getContentType() + ';base64,' + Utilities.base64Encode(b.getBytes()) };
     },
@@ -2314,7 +2337,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       var docs = a.docs || [], conflicts = [], saved = [], errors = [], merged = [], back = [], by = who.member || who.role;
       var lock = LockService.getScriptLock(); lock.waitLock(20000);
       try {
-        var t = readDocs_();
+        var t = readDocs_(); t.later = {};
         docs.forEach(function (doc) {
           try {
             if (!doc || !/^[a-z]{3}_[0-9A-Z]{26}$/.test(doc.id) || KINDS.indexOf(doc.kind) < 0) throw new Error('格式不對');
@@ -2334,7 +2357,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
               }
             }
             delete out.base; delete out.dirty;
-            var img = storeImages_(out); img = storePrivate_(out) || img;
+            var img = storePrivate_(out, a.priv); img = storeImages_(out) || img;
             out.updated = Date.now(); // 用後端時間，手機時間不準也不會漏同步
             out.updatedBy = by;
             if (JSON.stringify(out).length > MAX_JSON) throw new Error('資料太大');
@@ -2343,7 +2366,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
             if (isMerge || img) back.push(out);
           } catch (e) { errors.push({ id: doc && doc.id, error: String(e.message || e) }); conflicts.push(doc && doc.id); }
         });
-      } finally { lock.releaseLock(); }
+        writeAll_(t);
+      } finally { unlock_(lock); }
       return { saved: saved, merged: merged, conflicts: conflicts, errors: errors, docs: back };
     },
 
@@ -2657,7 +2681,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         if (Object.keys(ps).length === n) r[9] = 'ready';
         if (row) sh.getRange(row, 1, 1, UP_COLS).setValues([r]); else sh.appendRow(r);
         return { id: id, status: r[9] };
-      } finally { lock.releaseLock(); }
+      } finally { unlock_(lock); }
     },
     /** 我上傳的進度（擁有者看得到全部） */
     'up.mine': function (a, who) {

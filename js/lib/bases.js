@@ -34,6 +34,17 @@
   function gaps(L, n) { const miss = []; for (let d = 1; d < n; d++) if (!L.some((b) => d >= b.from && d <= b.to)) miss.push(d); return { miss, over: Math.max(0, ...L.map((b) => b.to - (n - 1))) }; }
   /** 某一處多住或少住一晚，後面的往後推 */
   function nudge(L, i, by) { return number(L.map((b, k) => Object.assign({}, b, { nights: Math.max(1, b.to - b.from + 1 + (k === i ? by : 0)) }))); }
-  const api = { split, gaps, nudge, number, km };
+  /** 重新引導時要留著的（使用者 2026-12-28）：分段住宿、自訂的出門和回來時間、不要的餐。
+   *  was＝舊的 plan、base＝這次引導選的住宿、n＝天數、edge＝航班算出來的第一天和最後一天時間 */
+  function carry(was, base, n, edge) {
+    const p = was || {}, out = {}, days = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => +k >= 1 && +k <= n)), b0 = p.base || {}, b1 = base || {};
+    /* 這次另外選了飯店：照新選的，舊的分段就不適用了 */
+    if ((p.bases || []).length && b0.name === b1.name && b0.lat === b1.lat && b0.lng === b1.lng) { const L = p.bases.filter((b) => b.from < n).map((b) => Object.assign({}, b, { to: Math.min(b.to, n - 1) })); if (L.length) out.bases = L; }
+    const t = days(p.times), hm = (a, b, f) => (!a ? b : !b ? a : f ? (a > b ? a : b) : a < b ? a : b);   // 'HH:MM' 可以直接比大小
+    Object.keys(edge || {}).forEach((k) => { const u = t[k] || {}, e = edge[k]; t[k] = Object.assign({}, e, u); if (+k === 1 && e.start) t[k].start = hm(u.start, e.start, true); if (e.end) t[k].end = hm(u.end, e.end, false); });   // 飛機還沒到、已經要去機場的時間不能照舊
+    out.times = t; if (Object.keys(days(p.mealOff)).length) out.mealOff = days(p.mealOff);
+    return out;
+  }
+  const api = { split, gaps, nudge, number, km, carry };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_BASES = api;
 })(this);

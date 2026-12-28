@@ -58,7 +58,7 @@
   const ENTRY = { qr: ['掃 QR', ['打開票面，螢幕亮度調到最亮', 'QR 對準掃描的地方', '一個人掃一張']], paper: ['插紙本票', ['票插進閘門', '過去後記得拿回票', '出站還要再用一次']], ic: ['IC 卡加特急券', ['先拿 IC 卡感應閘門', '進站後，手機打開特急券', '找到車廂和座位']], swap: ['現場換票', ['帶護照和訂單編號', '到指定櫃台換票', '換好再進場']], show: ['出示畫面', ['打開票面給工作人員看']], other: ['其他', []] };
   const TYPES = ['門票', '餐廳訂位', '車票', '機票', '住宿', '其他'];
 
-  /* 票面圖：上傳後變成 priv:<編號>，看過或預先下載過就存在手機，沒網路也打得開 */
+  /* 票面圖、收據：上傳後變成 priv:<編號>，看過或預先下載過就存在手機，沒網路也打得開 */
   DD.file = async function (b, ref) {
     if (/^data:/.test(ref)) return ref;
     const hit = await TH.meta.get('pf:' + ref); if (hit) return hit;
@@ -198,7 +198,7 @@
       try { g = await TH.api('places.google', { gid: s.data.gid }); if (!had.gid && D.located(g) && TH.plan.km(had, g) > 1.5) { s.data = had; miss++; continue; } HOURS[s.data.gid] = g; ok++; } catch (e) { if (/權杖|額度|上限|HTTP 429/.test(e.message)) throw e; miss++; continue; }
       const op = toOpen(HOURS[s.data.gid], new Date(date + 'T00:00:00Z').getUTCDay(), r.arrive), end = op && D.M(op.to) <= D.M(op.from) ? 9999 : op && D.M(op.to);
       const bad = !op ? '沒有資料' : op.gone ? op.gone : op.closed.length ? '公休' : r.arrive < D.M(op.from) || r.arrive >= end ? '沒開' : '';
-      if (o.edit) await TH.docs.save('stop', Object.assign({}, (await TH.docs.get(s.id)).data, { gid: s.data.gid, hoursChk: { at: TH.now(), date, bad } }), { id: s.id, trip: o.id });
+      if (o.edit) await TH.docs.patch(s.id, { gid: s.data.gid, hoursChk: { at: TH.now(), date, bad } });
     }
     return { ok, miss };
   };

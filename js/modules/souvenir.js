@@ -64,7 +64,7 @@
     const sb = TH.$('#g_sb', view); if (sb) sb.onchange = () => { F.showBought = sb.checked; list(view, trip); };
     view.querySelectorAll('[data-b]').forEach((b) => (b.onchange = async () => {
       const x = await TH.docs.get(b.dataset.b);
-      await TH.docs.save('souvenir', Object.assign({}, x.data, { bought: b.checked, boughtAt: b.checked ? Date.now() : 0, boughtBy: b.checked ? (await TH.settings.get('myName')) || '' : '' }), { id: x.id, trip: null });
+      await TH.docs.patch(x.id, { bought: b.checked, boughtAt: b.checked ? Date.now() : 0, boughtBy: b.checked ? (await TH.settings.get('myName')) || '' : '' });
       if (b.checked) TH.toast('✓ ' + x.data.name);
       setTimeout(() => list(view, trip), b.checked ? 500 : 0);
     }));
@@ -96,10 +96,10 @@
       const name = TH.$('#g_n', c).value.trim(); if (!name) return TH.toast('填名稱');
       const shop = TH.$('#g_s', c).value.trim(), pl = places.find((p) => p.data.name === shop);
       const price = TH.$('#g_p', c).value.trim(), m = price.replace(/,/g, '').match(/(\d+(?:\.\d+)?)/);
-      await TH.docs.save('souvenir', Object.assign({}, d, { name, price, shop, qty: TH.$('#g_y', c).value.trim(), forTrip: TH.$('#g_tr', c).value, local: TH.$('#g_lo', c).value.trim(), note: TH.$('#g_t', c).value.trim(), city: TH.$('#g_c', c).value.trim() || (pl && pl.data.city) || '', shots,
+      await TH.docs.saveForm('souvenir', doc, Object.assign({}, d, { name, price, shop, qty: TH.$('#g_y', c).value.trim(), forTrip: TH.$('#g_tr', c).value, local: TH.$('#g_lo', c).value.trim(), note: TH.$('#g_t', c).value.trim(), city: TH.$('#g_c', c).value.trim() || (pl && pl.data.city) || '', shots,
         placeId: pl ? pl.id : (shop === d.shop ? d.placeId || '' : ''), placeGid: pl ? pl.data.gid || '' : (d.placeGid || ''),
         cost: m ? { amt: +m[1], cur: /円|¥/.test(price) ? 'JPY' : /NT|元/.test(price) ? 'TWD' : /₩|원/.test(price) ? 'KRW' : (d.cost && d.cost.cur) || 'JPY' } : null,
-        bought: !!d.bought, source: d.source || 'manual' }), { id: doc && doc.id, trip: null });
+        bought: !!d.bought, source: d.source || 'manual' }), { trip: null });
       TH.sheet.close(); TH.toast('已儲存'); done && done();
     };
   }

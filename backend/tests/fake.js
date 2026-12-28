@@ -4,14 +4,14 @@ module.exports = function (opt) {
   opt = opt || {};
   const mk = (rows) => ({ rows, getLastRow: () => rows.length,
     getRange: (r, c, n, m) => ({ getValues: () => rows.slice(r - 1, r - 1 + n).map((x) => Array.from({ length: m }, (_, i) => (x[c - 1 + i] === undefined ? '' : x[c - 1 + i]))),
-      setValues: (v) => v.forEach((row, i) => row.forEach((y, k) => { rows[r - 1 + i][c - 1 + k] = y; })), setValue: (y) => { rows[r - 1][c - 1] = y; } }),
-    getDataRange: () => ({ getValues: () => rows }), appendRow: (x) => rows.push(x) });
+      setValues: (v) => v.forEach((row, i) => { const q = (rows[r - 1 + i] = rows[r - 1 + i] || []); row.forEach((y, k) => { q[c - 1 + k] = y; }); }), setValue: (y) => { rows[r - 1][c - 1] = y; } }),
+    getDataRange: () => ({ getValues: () => rows }), appendRow: (x) => rows.push(x), getMaxRows: () => Math.max(rows.length, opt.maxRows || 1000), insertRowsAfter() {} });
   const sheets = { docs: mk([['id', 'kind', 'trip', 'json', 'updated', 'deleted']]), tokens: mk([['t'], ['ED', 'per_wife', 'editor', '', '']]) };
   const props = { OWNER_TOKEN: 'OWN', GOOGLE_MAPS_KEY: 'k', SERPAPI_KEY: 'k', GEMINI_KEY: 'k' };
   if (opt.hubFolder) props.HUB_FOLDER = opt.hubFolder;
-  let files = 0, shared = 0; const store = {};
+  let files = 0, shared = 0, flushes = 0; const store = {};
   const g = {
-    SpreadsheetApp: { openById: () => ({ getSheetByName: (n) => sheets[n] }), getActive: () => ({ getSheetByName: (n) => sheets[n], insertSheet: (n) => (sheets[n] = mk([])) }) },
+    SpreadsheetApp: { flush() { flushes++; }, openById: () => ({ getSheetByName: (n) => sheets[n] }), getActive: () => ({ getSheetByName: (n) => sheets[n], insertSheet: (n) => (sheets[n] = mk([])) }) },
     DriveApp: opt.drive || { Access: {}, Permission: {}, getFolderById: () => ({ getFilesByName: (n) => { let c = (opt.files || {})[n]; return { hasNext: () => c !== undefined, next: () => ({ getBlob: () => ({ getDataAsString: () => c }) }) }; }, createFile: (b) => { const n = 'F' + ++files; store[n] = b; return { setSharing() { shared++; }, getId: () => n }; } }), getFileById: (x) => ({ getBlob: () => ({ getContentType: () => store[x].t, getBytes: () => store[x].b }) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
@@ -22,5 +22,5 @@ module.exports = function (opt) {
   const hub = new Function(...Object.keys(g), src + '\nreturn HUB_EXPORT;')(...Object.values(g));
   const call = (api, args, token) => JSON.parse(JSON.stringify(hub.handle({ api, args: JSON.parse(JSON.stringify(args || {})), token: token || 'OWN' })));
   const docs = (kind) => sheets.docs.rows.slice(1).map((r) => JSON.parse(r[3])).filter((d) => !kind || d.kind === kind);
-  return { hub, call, docs, sheets, props, shared: () => shared };
+  return { hub, call, docs, sheets, props, shared: () => shared, flushes: () => flushes };
 };
