@@ -520,7 +520,7 @@ var HUB_EXPORT = (function () {
     'g.placename': { per: 'month', max: 2500 }, // Nearby Search 只要名字（Pro 每月免費 5,000）
     'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
-    'serp': { per: 'day', max: 40 },            // SerpApi 查價（每月 250 次，另有 1,000 次額外的；真的剩幾次看 serpLeft_）
+    'serp': { per: 'day', max: 20 },            // SerpApi 查價（每月 250 次，另有 1,000 次額外的；真的剩幾次看 serpLeft_）
     'ai': { per: 'day', max: 30 },
     'ai.bulk': { per: 'day', max: 150 },        // 景點介紹日翻中（快速模型，一次 8 個，只送維基百科原文）
     'dwell': { per: 'day', max: 8 },            // 停留時間（用 SerpApi，從 serp 每天 20 次裡最多撥 8 次）
@@ -632,7 +632,7 @@ var HUB_EXPORT = (function () {
   function hoAsk_(params, words, ok) {
     var cache = CacheService.getScriptCache(), last = null, n = 0, log = [];
     for (var i = 0; i < words.length; i++) {
-      var p = Object.assign({}, params, { q: words[i][0], hl: words[i][1] }), hk = 'ho4_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(hk), r;
+      var p = Object.assign({}, params, { q: words[i][0], hl: words[i][1] }), hk = 'ho5_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(hk), r;
       if (hit) r = JSON.parse(hit);
       else { var why = ''; try { n++; r = serp_(p); } catch (e) { if (!/any results/i.test(e.message)) throw e; r = {}; why = '（Google 沒結果）'; }
         if (!why && !r.properties) why = '（' + Object.keys(r).join() + '）';
@@ -660,7 +660,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     var stations = []; try { stations = hoStations_(lat, lng); } catch (e) {}   // 車站查不到也照樣找飯店
     var big = hoNear_(stations, lat, lng, true), city = String(a.city || '').split(/[、,・]/)[0].trim(), label = a.label || (stations[0] ? stations[0].name : '');
     var adults = Math.max(1, Math.min(20, Number(a.adults) || 2)), kids = Math.max(0, Math.min(10, Number(a.children) || 0));
-    var params = { engine: 'google_hotels', check_in_date: a.ci, check_out_date: a.co, adults: adults, children: kids, currency: 'TWD', gl: 'tw', hl: 'en' };
+    var params = { engine: 'google_hotels', check_in_date: a.ci, check_out_date: a.co, adults: adults, children: kids || undefined, currency: 'TWD', gl: 'tw', hl: 'en' };
     if (kids) params.children_ages = Array(kids).fill(8).join(',');
     if (a.rentals) params.vacation_rentals = 'true';
     if (a.sort) params.sort_by = a.sort;
@@ -688,7 +688,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   function hoDetail_(a) {
     if (!a.token) throw new Error('這家沒有編號，查不到詳情'); if (!a.ci || !a.co) throw new Error('沒有入住日期');
-    var adults = Math.max(1, Number(a.adults) || 2), kids = Math.max(0, Number(a.children) || 0), p = { engine: 'google_hotels', q: a.name || 'hotel', property_token: a.token, check_in_date: a.ci, check_out_date: a.co, adults: adults, children: kids, currency: 'TWD', gl: 'tw', hl: 'zh-TW' };
+    var adults = Math.max(1, Number(a.adults) || 2), kids = Math.max(0, Number(a.children) || 0), p = { engine: 'google_hotels', q: a.name || 'hotel', property_token: a.token, check_in_date: a.ci, check_out_date: a.co, adults: adults, children: kids || undefined, currency: 'TWD', gl: 'tw', hl: 'zh-TW' };
     if (kids) p.children_ages = Array(kids).fill(8).join(',');
     var cache = CacheService.getScriptCache(), k = 'hd_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(k); if (hit) return Object.assign(JSON.parse(hit), { cached: true });
     var j = serp_(p), seen = {}, offers = [];
@@ -1252,7 +1252,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 66 }; },
+    'ping': function () { return { pong: true, version: 67 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
