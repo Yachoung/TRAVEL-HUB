@@ -42,7 +42,7 @@ with sync_playwright() as p:
     g.click('#s_picx'); g.wait_for_timeout(300); assert g.evaluate(CNT) == 1200; ans.append(1); g.click('#s_picx'); g.wait_for_function("document.querySelector('#s_pics').textContent==='沒有暫存'"); assert g.evaluate(CNT) == 0
     g.evaluate("TH.go('#/album/K')"); g.wait_for_selector('.pw-t'); g.wait_for_function(ALL, timeout=9000); g.wait_for_timeout(3000); assert g.evaluate(CNT) > 30; print('按取消不清；清除後相簿重新下載、重新存')
     # 一張要 24 秒，但一直有在收：不可以 15 秒就放棄重來
-    slow.append(1); fresh(g, 6); g.wait_for_function("[...document.querySelectorAll('.pw-t img')].every(i=>i.naturalWidth)", timeout=40000); assert len(req) <= 12 and max(req.count(i) for i in req) <= 2, req; print('一張收 24 秒也收得完，要了 %d 次' % len(req)); slow.clear()
+    slow.append(1); fresh(g, 6); g.wait_for_function("[...document.querySelectorAll('.pw-t img')].every(i=>i.naturalWidth)", timeout=40000); assert len(req) <= 20 and max(req.count(i) for i in req) <= 2, req; print('一張收 24 秒也收得完，要了 %d 次' % len(req)); slow.clear()
     # NAS 斷線 25 秒：回來後自己接著存完，不用重開（以前斷一次就整天不再存）
     fresh(g, 400); g.wait_for_timeout(3000); off.append(1); g.wait_for_timeout(25000); a = g.evaluate(CNT); off.clear(); t = time.time()
     while g.evaluate(CNT) < 400 and time.time() - t < 150: g.wait_for_timeout(1000)

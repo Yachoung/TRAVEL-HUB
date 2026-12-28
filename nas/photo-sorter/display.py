@@ -97,6 +97,19 @@ def _make(src: Path, dst: Path, cfg) -> tuple[int, int, list | None]:
     return img.size[0], img.size[1], gps
 
 
+B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def tiny(path: Path) -> str:
+    """模糊預覽（使用者 2026-12-28：照片沒載完時整片空白）：亮度 6×6、顏色 3×3 兩組，一格一個字，共 54 個字。跟清單檔一起給，App 不用另外下載"""
+    from PIL import Image
+    with Image.open(path) as im:
+        im.draft("RGB", (320, 320))
+        y, cb, cr = im.convert("RGB").convert("YCbCr").split()
+    px = lambda b, n: b.resize((n, n), Image.BOX).tobytes()
+    return "".join(B64[v >> 2] for v in px(y, 6) + px(cb, 3) + px(cr, 3))
+
+
 def _is_shot(path: Path) -> bool:
     """iPhone 截圖會在照片說明寫 Screenshot；檔名寫截圖的也算"""
     from PIL import Image
@@ -234,6 +247,17 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
     # 修圖檢查過的（不管有沒有修）：App 才分得出「檢查過不用修」和「還沒輪到」
     checked = load_json((state_dir or display_root) / "retouch_state.json").get("done", {})
     photos, keep_files = [], set()
+    small = (state_dir or display_root).parent / "thumbs" / "s" / trip.folder      # 有小圖就從小圖做，比讀大圖快很多
+
+    def blur(rel: str, key: str) -> str:
+        k = f"tiny|{trip.folder}/{rel}|{key}"
+        if k not in meta_cache and execute:
+            s = (small / rel).with_suffix(".webp")
+            try:
+                meta_cache[k] = tiny(s if s.exists() else out_trip / rel)
+            except Exception as e:                       # 做不出來不影響相簿
+                log.warning("模糊預覽失敗 %s：%s", rel, e)
+        return meta_cache.get(k, "")
     made = skipped = errors = befores = shots = 0
     days = []
     # 照日期排，不是照名字（名字會排成 Day1、Day10、Day2…）
@@ -264,6 +288,9 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                     keep_files.add(out_trip / mp4)
                     if (out_trip / pst).exists():
                         entry["poster"] = pst
+                        z = blur(pst, v["src"])
+                        if z:
+                            entry["z"] = z
                         keep_files.add(out_trip / pst)
                 photos.append(entry)
                 continue
@@ -307,6 +334,9 @@ def build_trip(trip, out_root: Path, display_root: Path, ps, cfg, execute: bool,
                 made += 1
                 continue
             entry.update(kind="photo", file=rel, edited=edit is not None, w=w, h=h)
+            z = blur(rel, key)
+            if z:
+                entry["z"] = z
             if entry["orig"] in checked:
                 entry["chk"] = 1
             if edit is not None and cfg.get("before", True):      # 修圖前的對照版（小一點），App 可以切換比較

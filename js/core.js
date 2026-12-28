@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.43.0';
+  TH.VERSION = '0.44.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -355,39 +355,43 @@
   TH.photoIsNas = isNas;
   TH.photoStale = (ref) => isNas(ref) && +ref.split('/')[1] * 1000 < Date.now() + 600000;   // 簽章過期（手機裡存的舊清單）
   /* 看過的 NAS 照片存在這台裝置：網址每兩天換一次，瀏覽器自己的暫存留不住，每次打開都要重抓（使用者 2026-12-26）。
-   * 用旅程／檔名當鑰匙；存超過 7 天先顯示舊的、背景換新（照片可能重修過）。小圖最多約 12,000 張（5 趟全部約 11,000 張，存一次就不用再等）、大圖 400 張，舊的先丟。 */
-  const PICS = 'th-photos', jobs = new WeakMap(), mem = new Map(), wait = [], lost = new Set(); let puts = 0, run = 0, plainTo = 0, rawSaid = 0, boxP = null;   // plainTo：網路剛斷過，這個時間之前先讓瀏覽器直接載（只是暫時；以前斷一次就整天不再存，使用者 12/27 放五分鐘也沒存到）
+   * 用旅程／檔名當鑰匙；存超過 7 天先顯示舊的、背景換新（照片可能重修過）。小圖最多約 24,000 張（12/28 全部約 15,000 張，存一次就不用再等）、大圖 400 張，舊的先丟。 */
+  const PICS = 'th-photos', jobs = new WeakMap(), mem = new Map(), wait = [], lost = new Set(); let puts = 0, run = 0, front = 0, full = false, plainTo = 0, rawSaid = 0, boxP = null;   // plainTo：網路剛斷過，這個時間之前先讓瀏覽器直接載（只是暫時；以前斷一次就整天不再存，使用者 12/27 放五分鐘也沒存到）
   const plain = () => Date.now() < plainTo;
   const picKey = (u) => { const m = /\/([sml])\/\d+\/[^/]+\/(.+)$/.exec(u); return m && m[1] !== 'l' ? 'https://photo.local/' + m[1] + '/' + m[2] : ''; };
   const box = () => (boxP = boxP || (window.caches ? caches.open(PICS).catch(() => null) : Promise.resolve(null)));
   const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+  const naps = new Set(), rest = (ms) => new Promise((r) => { const f = () => { clearTimeout(t); naps.delete(f); r(); }, t = setTimeout(f, ms); naps.add(f); });   // 等著重試的：網路回來、切回 App 就不等了，馬上試
   const seen = () => (document.hidden ? new Promise((r) => { const f = () => { if (!document.hidden) { document.removeEventListener('visibilitychange', f); r(); } }; document.addEventListener('visibilitychange', f); }) : null);
   function keep(key, b) { if (!key || key.indexOf('/s/') < 0) return; mem.delete(key); mem.set(key, b); if (mem.size > 500) mem.delete(mem.keys().next().value); }   // 剛看過的小圖留在記憶體，重畫、切回來馬上有
   async function trim(c) {
     const ks = await c.keys();
-    for (const [t, max, cut] of [['/s/', 12000, 1000], ['/m/', 400, 100]]) { const l = ks.filter((k) => k.url.startsWith('https://photo.local' + t)); if (l.length > max) for (const k of l.slice(0, l.length - max + cut)) await c.delete(k); }
+    for (const [t, max, cut] of [['/s/', 24000, 1000], ['/m/', 400, 100]]) { const l = ks.filter((k) => k.url.startsWith('https://photo.local' + t)); if (l.length > max) for (const k of l.slice(0, l.length - max + cut)) await c.delete(k); }
   }
-  /* 一次最多 6 張，排隊來：全部一起要，慢的時候會每一張都卡住。15 秒完全沒有新資料才放掉重來；慢但還在收的就讓它收完（切出去再回來，舊連線常常已經死了） */
-  const next = () => { while (run < 6 && wait.length) { const w = wait.shift(); if (w.signal && w.signal.aborted) continue; run++; w.go(); } };
+  /* 一次最多 10 張，排隊來：全部一起要，慢的時候會每一張都卡住。15 秒完全沒有新資料才放掉重來；慢但還在收的就讓它收完（切出去再回來，舊連線常常已經死了） */
+  /* 排隊（使用者 2026-12-28：跳到還沒存過的日期，整片空白很久）：畫面上的先、離畫面近的再來、背景預先存的最後，而且背景最多 4 張，留位置給正在看的 */
+  let lows = 0; const far = (w) => { if (!w.im) return 0; const q = w.im.getBoundingClientRect(); return Math.max(0, -q.bottom, q.top - innerHeight); };
+  const next = () => { while (run < 10 && wait.length) { let w = null, d = Infinity; for (const x of wait) if (!x.low) { const y = far(x); if (y < d) { d = y; w = x; } } if (!w) { if (lows >= 4) break; w = wait[0]; } wait.splice(wait.indexOf(w), 1); if (w.signal && w.signal.aborted) continue; run++; if (w.low) lows++; w.go(); } };
   /* 連線斷掉時可能只收到一半，下半截會是灰的：看檔案結尾對不對，不完整就不存、重抓 */
   async function whole(b) {
     const h = new Uint8Array(await b.slice(0, 12).arrayBuffer()), e = new Uint8Array(await b.slice(-2).arrayBuffer());
     if (h[0] === 0x52 && h[1] === 0x49 && h[8] === 0x57) return h[4] + h[5] * 256 + h[6] * 65536 + h[7] * 16777216 + 8 <= b.size;   // WebP
     return !(h[0] === 0xff && h[1] === 0xd8) || (e[0] === 0xff && e[1] === 0xd9);   // JPEG
   }
-  async function grab(u, key, c, signal, low) {
-    await new Promise((go, no) => { const w = { go, signal }; if (signal) signal.addEventListener('abort', () => { const k = wait.indexOf(w); if (k >= 0) { wait.splice(k, 1); no(new DOMException('', 'AbortError')); } }, { once: true }); if (low) wait.push(w); else { let k = wait.findIndex((q) => q.low); if (k < 0) k = wait.length; wait.splice(k, 0, w); } w.low = !!low; next(); });
-    const ac = new AbortController(), off = () => ac.abort(); let t = setTimeout(off, 15000); if (signal) { if (signal.aborted) off(); signal.addEventListener('abort', off, { once: true }); }
+  async function grab(u, key, c, signal, low, im, first) {   // first：幾毫秒內完全沒回應就放掉重來
+    await new Promise((go, no) => { const w = { go, signal, im, low: !!low }; if (signal) signal.addEventListener('abort', () => { const k = wait.indexOf(w); if (k >= 0) { wait.splice(k, 1); no(new DOMException('', 'AbortError')); } }, { once: true }); wait.push(w); next(); });
+    const ac = new AbortController(), off = () => ac.abort(); let t = setTimeout(off, first || 15000); if (signal) { if (signal.aborted) off(); signal.addEventListener('abort', off, { once: true }); }
     try {
       const r = await fetch(u, { signal: ac.signal }); if (!r.ok) { const e = new Error('照片 ' + r.status); e.status = r.status; throw e; }
       if (key.indexOf('/s/') > 0 && !/webp/.test(r.headers.get('Content-Type') || '')) { if (!rawSaid++) TH.toast('家裡 NAS 還在做這本的小圖，會先慢一點', 5000); if (low) { ac.abort(); return null; } }   // NAS 還沒做小圖，給的是大圖：預先存的時候不抓
       let b; if (r.body && r.body.getReader) { const rd = r.body.getReader(), l = []; for (;;) { const x = await rd.read(); if (x.done) break; l.push(x.value); clearTimeout(t); t = setTimeout(off, 15000); } b = new Blob(l, { type: r.headers.get('Content-Type') || '' }); } else b = await r.blob();
       if (!(await whole(b)) && (/webp/.test(b.type) || +r.headers.get('Content-Length') !== b.size)) throw new Error('照片只收到一半');
       if (!low) keep(key, b);
-      if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 300 ? 0 : trim(c))).catch(() => {});   // 空間不夠：不存也能看
+      if (c && key) c.put(key, new Response(b, { headers: { 'Content-Type': b.type, 'x-at': String(Date.now()) } })).then(() => (++puts % 300 ? 0 : trim(c))).catch(() => { full = true; });   // 空間不夠：不存也能看
       return b;
-    } finally { clearTimeout(t); run--; next(); }
+    } finally { clearTimeout(t); run--; if (low) lows--; next(); }
   }
+  const blurs = new Map();
   TH.pic = {
     /* 原本有圖就先留著，新的好了才換；還沒好之前不放網址，才不會出現「？」 */
     load(im, ref, w) {
@@ -400,39 +404,53 @@
         const key = picKey(u), m = key && mem.get(key); if (m) return show(m);
         const c = await box(); if (!live()) return;
         try { const hit = c && key ? await c.match(key) : null; if (hit) { const b = await hit.blob(); if (!(await whole(b))) { await c.delete(key); throw 0; } keep(key, b); show(b); if (Date.now() - hit.headers.get('x-at') > 6048e5) grab(u, key, c, null, true).catch(() => {}); return; } } catch (e) { /* 讀不到就重抓 */ }
-        for (let k = 0; k < 4 && live(); k++) {   // 家裡網路偶爾斷、切到別的 App 會斷：回來後自己重試
-          if (k) await nap([0, 800, 2000, 4000][k]); await seen(); if (!live()) return;
+        for (let k = 0; live(); k++) {   // 家裡網路偶爾斷、切到別的 App 會斷：自己重試，還在畫面附近就不放棄（滑走了 photos.js 會取消）
+          if (k === 4) TH.nasDown(ref); if (k) await rest([0, 500, 1500, 4000][k] || 10000); await seen(); if (!live()) return;
           if (plain()) { if (await direct()) return; continue; }
-          try { return show(await grab(u, key, c, job.ac.signal)); } catch (e) { if (!live()) return; if (e instanceof TypeError && k === 2 && await direct()) { plainTo = Date.now() + 30000; return; } }
+          try { return show(await grab(u, key, c, job.ac.signal, false, im, [9000, 12000, 15000][k] || 20000)); } catch (e) { if (!live()) return; if (e.status && k >= 2) break; if (e instanceof TypeError && k === 2 && await direct()) { plainTo = Date.now() + 30000; return; } }
         }
         if (!live()) return; end(); if (!im.isConnected) return; lost.add({ im, ref, w }); TH.nasDown(ref);
       })();
     },
     stop(im) { const j = jobs.get(im); if (!j) return false; jobs.delete(im); j.ac.abort(); if (j.im) { j.im.onload = j.im.onerror = null; j.im.src = ''; } if (j.raw) { im.onload = im.onerror = null; if (!im.complete) im.removeAttribute('src'); } return true; },
     /* 有空時把整本的小圖先存好，從 at()（正在看的那張）往後、往前找最近的；滑到哪就先存哪附近（使用者 2026-12-27：放著五分鐘，後面幾天還是空白） */
-    async ahead(refs, w, signal, at) {
-      const c = await box(); if (!c) return; let bad = 0, turn = 0, later = []; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // 請手機不要自己清掉
-      const have = new Set((await c.keys()).map((k) => k.url)), left = new Map();
+    async ahead(refs, w, signal, at, bg) {   // bg＝沒在看相簿時的背景下載 { have, tick }：有相簿正在存就先讓它
+      const c = await box(); if (!c) return; if (!bg) front++; try { let bad = 0, turn = 0, later = []; if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // 請手機不要自己清掉
+      const have = (bg && bg.have) || new Set((await c.keys()).map((k) => k.url)), left = new Map();
       refs.forEach((r, i) => { if (!isNas(r)) return; const u = TH.photoUrl(r, w), key = picKey(u); if (key && !have.has(new URL(key).href)) left.set(i, [u, key, i]); });
       const pick = () => { const n = refs.length, a = at ? at() : 0; for (let d = 0; d < n; d++) for (const i of [a + d, a - d]) if (left.has(i)) { const x = left.get(i); left.delete(i); return x; } return null; };
       const one = async () => {
         while (!signal.aborted) {
           if (!left.size) { if (!later.length || turn++ > 60) return; const l = later; later = []; l.forEach((x) => left.set(x[2], x)); }   // 沒抓到的最後再試一輪
-          if (plain()) { await nap(5000); continue; }
+          if (plain() || (bg && front)) { await nap(bg ? 1500 : 5000); continue; }
+          if (bg && full) return;
           await seen(); if (signal.aborted) return; const x = pick(); if (!x) return;
-          try { if (!(await c.match(x[1]))) await grab(x[0], x[1], c, signal, true); bad = 0; } catch (e) { if (signal.aborted) return; if (e.status !== 404) later.push(x); await nap(Math.min(60000, 3000 * 2 ** Math.min(5, bad++ / 5 | 0))); }   // 斷線就等一下再接著存，不放棄整本
+          try { if (!(await c.match(x[1]))) await grab(x[0], x[1], c, signal, true); if (bg) { have.add(new URL(x[1]).href); bg.tick(); } bad = 0; } catch (e) { if (signal.aborted) return; if (e.status !== 404) later.push(x); await nap(Math.min(60000, 3000 * 2 ** Math.min(5, bad++ / 5 | 0))); }   // 斷線就等一下再接著存，不放棄整本
         }
       };
-      await Promise.all([one(), one(), one(), one(), one()]);   // 一次 5 張，留 1 個位置；看得到的照片永遠排在前面
+      await Promise.all([one(), one(), one(), one()]); } finally { if (!bg) front--; }
     },
     peek(ref, w) { const b = isNas(ref) && mem.get(picKey(TH.photoUrl(ref, w))); return b ? URL.createObjectURL(b) : ''; },   // 記憶體裡有才給，不另外下載
+    has: (refs, have) => refs.filter((r) => have.has(picKey(TH.photoUrl(r, 400)))).length,
+    urls: async () => { const c = await box(); return new Set(c ? (await c.keys()).map((k) => k.url) : []); },
+    isFull: () => full,
+    /* 手機裡存過的小圖（不另外下載） */
+    async kept(ref) { const key = isNas(ref) && picKey(TH.photoUrl(ref, 400)); if (!key) return ''; const b = mem.get(key); if (b) return URL.createObjectURL(b); const c = await box(), r = c && await c.match(key); return r ? URL.createObjectURL(await r.blob()) : ''; },
+    /* 清單檔附的模糊預覽（54 個字）→ 24×24 小圖。照片還沒下載完先鋪在後面 */
+    blur(z) {
+      if (!z || z.length !== 54) return ''; const hit = blurs.get(z); if (hit) return hit;
+      const n = 24, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d'), im = g.createImageData(n, n), v = [...z].map((q) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'.indexOf(q) * 4 + 2);
+      const at = (o, s, x, y) => { const X = Math.max(0, Math.min(s - 1, (x + .5) * s / n - .5)), Y = Math.max(0, Math.min(s - 1, (y + .5) * s / n - .5)), a = X | 0, b = Y | 0, c = Math.min(s - 1, a + 1), d = Math.min(s - 1, b + 1), p = X - a, q = Y - b; return (v[o + b * s + a] * (1 - p) + v[o + b * s + c] * p) * (1 - q) + (v[o + d * s + a] * (1 - p) + v[o + d * s + c] * p) * q; };
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const Y = at(0, 6, x, y), B = at(36, 3, x, y) - 128, R = at(45, 3, x, y) - 128, i = (y * n + x) * 4; im.data[i] = Y + 1.402 * R; im.data[i + 1] = Y - .344 * B - .714 * R; im.data[i + 2] = Y + 1.772 * B; im.data[i + 3] = 255; }
+      g.putImageData(im, 0, 0); const u = 'url("' + cv.toDataURL() + '")'; if (blurs.size > 2000) blurs.clear(); blurs.set(z, u); return u;
+    },
     /* 「我」頁的照片暫存：張數和大約大小（抽樣估，全部讀一次太慢） */
     async stored() {
       const c = await box(); if (!c) return { n: 0, bytes: 0 }; const ks = await c.keys(); let bytes = 0;
       for (const z of ['/s/', '/m/']) { const l = ks.filter((k) => k.url.includes('photo.local' + z)), step = Math.max(1, Math.floor(l.length / 24)), pick = l.filter((_, i) => i % step === 0); let sum = 0; for (const k of pick) { const r = await c.match(k); if (r) sum += (await r.blob()).size; } if (pick.length) bytes += sum / pick.length * l.length; }
       return { n: ks.length, bytes };
     },
-    async forget() { mem.clear(); boxP = null; if (window.caches) await caches.delete(PICS); },
+    async forget() { full = false; mem.clear(); boxP = null; if (window.caches) await caches.delete(PICS); },
     /* 頁面上的 <img data-ref data-rw>：快看到才載入；換頁就取消 */
     lazy(root) {
       const l = [...root.querySelectorAll('img[data-ref]')], here = location.hash;
@@ -441,7 +459,7 @@
       const off = () => { if (location.hash === here) return; removeEventListener('hashchange', off); io.disconnect(); l.forEach((im) => TH.pic.stop(im)); }; addEventListener('hashchange', off);
     },
   };
-  const relook = () => { if (document.hidden) return; const l = [...lost]; lost.clear(); l.forEach((x) => { if (x.im.isConnected && !x.im.hasAttribute('src')) TH.pic.load(x.im, x.ref, x.w); }); };
+  const relook = () => { if (document.hidden) return; plainTo = 0; [...naps].forEach((f) => f()); const l = [...lost]; lost.clear(); l.forEach((x) => { if (x.im.isConnected && !x.im.hasAttribute('src')) TH.pic.load(x.im, x.ref, x.w); }); };
   document.addEventListener('visibilitychange', relook); addEventListener('online', relook);
   let nasSaid = 0;
   TH.nasDown = function (ref) { if (isNas(ref) && Date.now() - nasSaid > 60000) { nasSaid = Date.now(); TH.toast('連不到家裡的照片，晚點再試', 4000); } };

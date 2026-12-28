@@ -58,3 +58,6 @@
 #up_p,#up_no{margin-top:14px}#up_p[hidden],#up_no[hidden]{display:none}
 
 .ph-f.dl{margin-left:8px;background:#fdece3;color:#9a3412}
+
+/* 模糊預覽：照片還沒下載完先鋪在格子後面，裁切位置跟照片一樣 */
+.pw-t{background-size:var(--bs,cover);background-position:center}.pw-g[data-c="1"] .pw-t{background-size:100% 100%}

@@ -375,6 +375,7 @@ var HUB_EXPORT = (function () {
     var mark = function (o, x) { if (hid(x)) { o.hide = true; if (x.hint && hm[x.id] !== 'hide') o.hint = x.hint; } return o; };
     var items = m.items.filter(function (x) { return x.kind === 'photo' && x.fid && see(x); }).map(function (x) {
       var o = { id: x.id, day: x.day, t: x.t, src: x.src, fid: x.fid, w: x.w, h: x.h, edited: !!x.edited };
+      if (x.z) o.z = x.z;                        // 模糊預覽：照片還沒下載完先畫這個
       if (withGps && x.gps) o.gps = x.gps;
       if (m.rt) o.chk = x.chk ? 1 : 0;           // 修圖檢查過沒有
       if (withGps && x.bfid) o.bfid = x.bfid;   // 修圖前：只給成員，分享網址沒有
@@ -384,6 +385,7 @@ var HUB_EXPORT = (function () {
     // 影片分開給：舊版 App 只認得 items，不會把影片當照片畫壞。封面和影片都傳好才給
     var videos = m.items.filter(function (x) { return x.kind === 'video' && x.fid && x.pfid && see(x); }).map(function (x) {
       var o = { id: x.id, kind: 'video', day: x.day, t: x.t, src: x.src, fid: x.pfid, vid: x.fid, dur: x.dur, w: x.w, h: x.h };
+      if (x.z) o.z = x.z;
       if (withGps && x.gps) o.gps = x.gps;
       return mark(o, x);
     });
@@ -1252,7 +1254,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 67 }; },
+    'ping': function () { return { pong: true, version: 68 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');

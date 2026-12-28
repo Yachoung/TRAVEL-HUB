@@ -29,6 +29,7 @@ log = logging.getLogger("t")
 r = display.run_display(cfg, tmp, ps, True, log)[0]
 assert r["photos"] == 2 and r["made"] == 2, r
 m = json.loads((tmp / "display" / "測試" / "manifest.json").read_text(encoding="utf-8"))
+assert all(len(x["z"]) == 54 for x in m["items"] if x["kind"] == "photo" and x.get("file")), "少了模糊預覽"
 assert [d["date"] for d in m["days"]] == ["2026-12-11", "2026-12-12", "2026-12-20"], m["days"]
 assert (day / "12-11_100600_iPhone_IMG_9.jpg").exists(), "截圖的原檔不可以刪"
 a, b = m["items"]

@@ -104,6 +104,9 @@
       if (old > 1 && url(x.fid, old) === url(x.fid, w)) return;   // 同一個檔案，不用重載
       TH.pic.load(im, x.fid, w);
     }), { rootMargin: '700px 0px' });
+    /* 模糊預覽先鋪好，範圍比載照片的大：快速滑過去也不會是空白 */
+    const bio = new IntersectionObserver((es) => es.forEach((e) => { if (!e.isIntersecting) return; bio.unobserve(e.target); const z = TH.pic.blur(o.items[e.target.dataset.i].z); if (z) { const x = o.items[e.target.dataset.i], r = (x.w || 1) / (x.h || 1); e.target.style.backgroundImage = z; e.target.style.setProperty('--bs', r > 1 ? r * 100 + '% 100%' : '100% ' + 100 / r + '%'); } }), { rootMargin: '4000px 0px' });
+    tiles.forEach((t) => bio.observe(t));
     const watch = () => { io.disconnect(); tiles.forEach((t) => io.observe(t)); };
     const topY = () => document.getElementById('top').offsetHeight + (box.previousElementSibling ? box.previousElementSibling.offsetHeight : 0);
     function nearest(x, y) { // 離手指最近的那張
@@ -161,7 +164,7 @@
     };
     const ac = new AbortController(), pre = setTimeout(() => TH.pic.ahead(o.items.map((x) => x.fid), 400, ac.signal, () => cur).catch(() => {}), 1500);
     const here = location.hash, left = () => { if (location.hash !== here) stop(); };
-    function stop() { clearTimeout(pre); ac.abort(); io.disconnect(); tiles.forEach((t) => drop(t.firstChild)); removeEventListener('scroll', onScroll); removeEventListener('hashchange', left); document.body.classList.remove('pw-selecting'); }
+    function stop() { clearTimeout(pre); ac.abort(); io.disconnect(); bio.disconnect(); tiles.forEach((t) => drop(t.firstChild)); removeEventListener('scroll', onScroll); removeEventListener('hashchange', left); document.body.classList.remove('pw-selecting'); }
     addEventListener('hashchange', left);
     paint(); watch(); tick();
     return {
@@ -184,7 +187,7 @@
     function fill(i, big) {
       const p = pages[i]; if (!p || p.firstChild) return;
       p.innerHTML = '<div class="av-w"><img alt="' + esc(when(list[i])) + '" draggable="false"></div>'; const im = p.firstChild.firstChild;
-      const bg = TH.photoIsNas(list[i].fid) ? TH.pic.peek(list[i].fid, 400) : url(list[i].fid, 400); if (bg) im.style.backgroundImage = 'url("' + bg + '")'; if (bg.startsWith('blob:')) im.addEventListener('load', () => setTimeout(() => URL.revokeObjectURL(bg), 500), { once: true }); im.style.aspectRatio = (list[i].w || 4) + '/' + (list[i].h || 3); p.firstChild.style.setProperty('--r', (list[i].w || 4) / (list[i].h || 3));
+      const bg = TH.photoIsNas(list[i].fid) ? TH.pic.peek(list[i].fid, 400) : url(list[i].fid, 400); if (bg) im.style.backgroundImage = 'url("' + bg + '")'; else { im.style.backgroundImage = TH.pic.blur(list[i].z); TH.pic.kept(list[i].fid).then((u) => { if (!u) return; if (!im.naturalWidth) im.style.backgroundImage = 'url("' + u + '")'; setTimeout(() => URL.revokeObjectURL(u), 60000); }).catch(() => {}); } if (bg.startsWith('blob:')) im.addEventListener('load', () => setTimeout(() => URL.revokeObjectURL(bg), 500), { once: true }); im.style.aspectRatio = (list[i].w || 4) + '/' + (list[i].h || 3); p.firstChild.style.setProperty('--r', (list[i].w || 4) / (list[i].h || 3));
       TH.pic.load(im, list[i].fid, 1600);
       if (isV(list[i])) p.firstChild.insertAdjacentHTML('beforeend', '<button class="av-play" aria-label="播放影片"></button>');
     }

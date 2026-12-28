@@ -286,6 +286,33 @@
     },
   });
 
+  /* ---------- 開著 App 就先把照片的小圖存進手機，不用等打開相簿（使用者 2026-12-28） ----------
+   * 從最近的旅程開始，一趟一趟存；正在看的相簿優先。存過的不再抓。設定 picAuto：擁有者預設開、家人預設關（怕用掉行動網路流量），「我」頁可以改 */
+  const MAXPIC = 20000; let job = null;
+  const auto = TH.picAuto = {
+    state: { run: false, text: '' },
+    async on() { const s = await TH.settings.all(); return s.picAuto === undefined ? !s.role : !!s.picAuto; },
+    async set(v) { await TH.settings.set({ picAuto: v }); if (v) auto.start(); else if (job) { job.abort(); job = null; auto.state = { run: false, text: '', at: Date.now() }; } },
+    async start() {
+      if (job || !window.caches || !(await auto.on())) return; const s = await TH.settings.all(); if (job || !s.backendUrl || !s.token) return;
+      const ac = job = new AbortController(), st = auto.state = { run: true, text: '準備中' };
+      try {
+        const tr = (await saved.get('trips')) || got(await TH.api('album.trips', { nas: 1 })), have = await TH.pic.urls(); let bad = 0;
+        for (const t of tr.trips.slice().sort((a, b) => (a.start < b.start ? 1 : -1))) {
+          if (ac.signal.aborted || TH.pic.isFull() || have.size >= MAXPIC) break;
+          let d; try { d = (cache[t.folder] || {}).d || (await saved.get(t.folder)) || (await fetchTrip(t.folder, null)); } catch (e) { bad++; continue; }
+          const refs = [...d.items, ...(d.videos || [])].filter((x) => !x.hide && TH.photoIsNas(x.fid)).map((x) => x.fid); let n = TH.pic.has(refs, have);
+          const say = () => { st.text = t.name + '　' + Math.min(n, refs.length).toLocaleString() + '／' + refs.length.toLocaleString() + ' 張'; }; say();
+          if (n < refs.length) await TH.pic.ahead(refs, 400, ac.signal, null, { have, tick() { n++; say(); } });
+        }
+        st.text = TH.pic.isFull() || have.size >= MAXPIC ? '手機空間快滿了，先存到這裡' : bad ? '有 ' + bad + ' 趟連不到，下次打開 App 再試' : '都存好了';
+      } catch (e) { st.text = '連不到，下次打開 App 再試'; }
+      if (job !== ac) return; st.run = false; st.at = Date.now(); job = null;
+    },
+  };
+  setTimeout(() => auto.start().catch(() => {}), 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !job && Date.now() - (auto.state.at || Date.now()) > 216e5) auto.start().catch(() => {}); });   // 放在背景很久才回來：再看有沒有新照片
+
   /* 分享網址：不用加入、不用設定後端 */
   TH.register({
     id: 's', title: '旅行相簿',
