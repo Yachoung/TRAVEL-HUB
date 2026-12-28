@@ -26,7 +26,9 @@
       '<div class="card"><div class="title">▶️ 從影片、文章整理重點</div>' +
       '<p class="small muted" style="margin:4px 0 8px">貼上 YouTube、Threads、IG、部落格或旅遊網站的網址，AI 會整理：重點摘要、介紹的店和景點（先在 Google 地圖找好位置）、必買伴手禮、交通資訊。勾選後一鍵加進口袋名單。</p>' +
       '<input type="url" id="v_url" placeholder="貼上網址" inputmode="url">' +
-      '<label class="btn sec block" style="margin-top:8px;text-align:center">📹 上傳影片（IG、Threads 影片用螢幕錄影）<input type="file" id="v_file" accept="video/*" hidden></label><div id="v_fname" class="small muted"></div>' +
+      '<div id="v_ig" class="small" style="margin-top:8px;padding:10px 12px;background:var(--bg2,#f3f1ec);border-radius:10px" hidden><b>IG、Threads、FB 只給連結，讀不到影片內容。</b>請加上：<br>1. 螢幕錄影：把影片從頭播一次（開聲音）<br>2. 貼文說明的截圖（店名會更準）</div>' +
+      '<label class="btn sec block" style="margin-top:8px;text-align:center">加影片（螢幕錄影也可以）<input type="file" id="v_file" accept="video/*" hidden></label><div id="v_fname" class="small muted"></div>' +
+      '<label class="btn sec block" style="margin-top:8px;text-align:center">加貼文截圖（最多 6 張）<input type="file" id="v_shots" accept="image/*" multiple hidden></label><div id="v_sname" class="small muted"></div>' +
       '<input type="text" id="v_hint" placeholder="城市（選填，例如：金澤）" style="margin-top:8px">' +
       '<details style="margin-top:8px"><summary class="small">讀不到或分析失敗？改貼文字</summary>' +
       '<p class="small muted">YouTube：影片下方「…更多」›「顯示轉錄稿」全選複製。文章或貼文：直接複製內文。</p>' +
@@ -40,12 +42,14 @@
       }).join('') : '');
     view.querySelectorAll('[data-src]').forEach((el) => (el.onclick = () => TH.go('#/explore/video/' + el.dataset.src)));
     const go = TH.$('#v_go', view); const msg = TH.$('#v_msg', view);
-    let vfile = null;
+    let vfile = null, shots = [];
+    const social = (u) => /^https?:\/\/([\w-]+\.)?(instagram\.com|threads\.(net|com)|facebook\.com|fb\.watch)\//i.test(u), ig = TH.$('#v_ig', view), tip = () => { ig.hidden = !social(TH.$('#v_url', view).value.trim()) || !!vfile; };
+    TH.$('#v_url', view).oninput = tip;
     TH.$('#v_file', view).onchange = (e) => {
       vfile = e.target.files[0] || null;
-      if (vfile && vfile.size > 18e6) { TH.toast('影片太大（上限約 18MB），請剪短或只錄重點那段'); vfile = null; e.target.value = ''; }
-      TH.$('#v_fname', view).textContent = vfile ? '已選：' + vfile.name + '（' + (vfile.size / 1e6).toFixed(1) + 'MB）。可以在上面貼原貼文網址（選填）' : '';
+      TH.$('#v_fname', view).textContent = vfile ? '已選影片：' + vfile.name + '（' + (vfile.size / 1e6).toFixed(1) + ' MB，只會送出畫面和聲音，不會整支上傳）' : ''; tip();
     };
+    TH.$('#v_shots', view).onchange = (e) => { shots = [...e.target.files].slice(0, 6); TH.$('#v_sname', view).textContent = shots.length ? '已選截圖 ' + shots.length + ' 張' : ''; };
     TH.$('#v_paste', view).onclick = async () => {
       try { const t = await navigator.clipboard.readText(); if (!t.trim()) throw 0; TH.$('#v_tr', view).value = t; TH.toast('已貼上 ' + t.length + ' 個字'); }
       catch (e) { TH.$('#v_tr', view).focus(); TH.toast('請在框框裡長按 →「貼上」'); }
@@ -54,31 +58,42 @@
     go.onclick = async () => {
       if (busy) return;
       const url = TH.$('#v_url', view).value.trim(), tr = TH.$('#v_tr', view).value.trim();
-      if (!url && !tr && !vfile) return TH.toast('請貼上網址，或上傳影片');
+      if (!url && !tr && !vfile && !shots.length) return TH.toast('請貼上網址，或加影片、截圖');
       const vid = (url.match(/(?:youtu\.be\/|v=|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/) || [])[1] || '';
       const base = url.split('?')[0];
-      const old = !vfile && (vid ? all.find((x) => x.data.vid === vid) : url && all.find((x) => x.data.url && x.data.url.split('?')[0] === base));
-      if (old && !tr && !confirm('這支影片分析過了，要重新分析嗎？（按取消直接打開舊的結果）')) return TH.go('#/explore/video/' + old.id);
+      const old = (vid ? all.find((x) => x.data.vid === vid) : url && all.find((x) => x.data.url && x.data.url.split('?')[0] === base));
+      if (old && !tr && !vfile && !shots.length && !confirm('這支影片分析過了，要重新分析嗎？（按取消直接打開舊的結果）')) return TH.go('#/explore/video/' + old.id);
       busy = true; go.disabled = true; msg.textContent = 'AI 正在' + (vfile || vid ? '看影片' : '讀文章') + '、整理重點，再到 Google 地圖找位置…（請不要切出 App）';
       try {
         const hint = TH.$('#v_hint', view).value.trim();
         let r;
-        if (vfile) { msg.textContent = '上傳影片中…'; r = await TH.api('video.analyze', { file: await toData(vfile), url, title: vfile.name.replace(/\.\w+$/, ''), hint }); r.platform = /threads/i.test(url) ? 'Threads' : /instagram/i.test(url) ? 'Instagram' : '影片檔'; }
-        else if (vid || (tr && !url)) { r = await TH.api('video.analyze', { url, hint, transcript: tr }); r.platform = vid ? 'YouTube' : '貼上文字'; }
-        else r = await TH.api('web.analyze', { url, hint, text: tr });
+        const wait = () => { msg.textContent = '還在分析，好了會自動出現…'; };
+        if (vfile || (shots.length && !vid)) {
+          const a = { url, hint, transcript: tr, shots: [] };
+          for (const s of shots) a.shots.push(await TH.shrinkImage(s, 1600));
+          if (vfile) {
+            try { const g = await TH.grabVideo(vfile, (p) => { msg.textContent = '正在讀影片畫面 ' + Math.round(p * 100) + '%…（請不要切出 App）'; }); a.frames = g.frames; a.audio = g.audio; }
+            catch (e) { if (vfile.size > 18e6) throw new Error(e.message + '，影片又超過 18 MB。請把影片剪短，或重新錄一次'); a.file = await toData(vfile); }
+          }
+          msg.textContent = 'AI 正在整理重點，再到 Google 地圖找位置，約 1～2 分鐘…'; r = await TH.apiJob('video.analyze', a, wait);
+          r.platform = /threads/i.test(url) ? 'Threads' : /instagram/i.test(url) ? 'Instagram' : /facebook|fb\.watch/i.test(url) ? 'Facebook' : vfile ? '影片檔' : '截圖';
+        }
+        else if (vid || (tr && !url)) { r = await TH.apiJob('video.analyze', { url, hint, transcript: tr }, wait); r.platform = vid ? 'YouTube' : '貼上文字'; }
+        else r = await TH.apiJob('web.analyze', { url, hint, text: tr }, wait);
         const places = r.places.map((p) => Object.assign({}, p, { pick: p.cands.length ? 0 : -1, on: !!p.cands.length && (!p.cands[0] || p.cands[0].status !== 'CLOSED_PERMANENTLY') }));
-        const data = Object.assign({}, r.meta, { platform: r.platform || 'YouTube', summary: r.summary, city: r.city, country: r.country, points: r.points, souvenirs: r.souvenirs, transport: r.transport, model: r.model, analyzedAt: Date.now(),
+        const data = Object.assign({}, r.meta, { platform: r.platform || 'YouTube', summary: r.summary, city: r.city, country: r.country, points: r.points, souvenirs: r.souvenirs, transport: r.transport, from: r.from || (social(url) ? ['文字'] : []), model: r.model, analyzedAt: Date.now(),
           places: places.map(slim) });
         const doc = await TH.docs.save('source', data, { id: old ? old.id : undefined, trip: null });
         CAND[doc.id] = places.map((p) => p.cands);
         busy = false; TH.go('#/explore/video/' + doc.id);
       } catch (e) {
         busy = false; go.disabled = false;
-        const blocked = /不讓程式讀取|讀不到/.test(e.message);
+        const soc = social(url) && !vfile, blocked = !soc && /不讓程式讀取|讀不到/.test(e.message);
         msg.innerHTML = '分析失敗：' + esc(e.message) + (/GEMINI_KEY/.test(e.message) ? '<br>要先設定 AI 金鑰。'
+          : soc ? '<br>請加上這支影片的螢幕錄影和貼文截圖，再按一次「開始分析」。'
           : blocked ? '<br><b>這個網站擋住程式讀取。</b>請用 Safari 打開文章 → 網址列左邊「⋯」或「大小」按鈕 →「顯示閱讀器」→ 長按文字「全選」→「拷貝」，再按下面「📋 貼上剪貼簿的文字」，按「開始分析」。網址留著，之後可以點回原文。'
-          : '<br>可以改用「貼文字」再試一次。');
-        if (blocked || !/GEMINI_KEY/.test(e.message)) { const dt = view.querySelector('details'); if (dt) dt.open = true; }
+          : vfile || shots.length ? '' : '<br>可以改用「貼文字」再試一次。');
+        if (!soc && !vfile && !shots.length && !/GEMINI_KEY/.test(e.message)) { const dt = view.querySelector('details'); if (dt) dt.open = true; }
       }
     };
   }
@@ -89,7 +104,7 @@
     const c = p.pick >= 0 ? p.cands[p.pick] : null;
     return { name: p.name, local: p.local, city: p.city, type: TYPES.includes(p.type) ? p.type : '其他', why: p.why, items: p.items, tips: p.tips, t: p.t,
       img: p.img || '', addr: p.addr || '', hours: p.hours || '',
-      gid: c ? c.gid : '', gname: c ? c.gname : '', lat: c ? c.lat : null, lng: c ? c.lng : null, geoAt: c ? Date.now() : 0, on: !!p.on, placeId: p.placeId || '' };
+      src: p.src || '', gid: c ? c.gid : '', gname: c ? c.gname : '', lat: c ? c.lat : null, lng: c ? c.lng : null, geoAt: c ? Date.now() : 0, on: !!p.on, placeId: p.placeId || '' };
   }
 
   /* ---------- 結果 ---------- */
@@ -102,6 +117,8 @@
     let h = '<div class="card">' + (d.thumb ? '<a href="' + esc(d.url) + '" target="_blank" rel="noopener"><img src="' + esc(d.thumb) + '" alt="影片縮圖" style="width:100%;border-radius:10px"></a>' : '') +
       '<div class="title" style="margin-top:8px">' + esc(d.title || '影片') + '</div><div class="small muted">' + esc([d.channel, d.country, d.city].filter(Boolean).join('・')) + '</div>' +
       (d.summary ? '<p style="margin:8px 0 0">' + esc(d.summary) + '</p>' : '') + '</div>';
+    const F = d.from || [], noVideo = F.length && !F.some((x) => /影片/.test(x));
+    if (F.length) h += '<div class="card small"' + (noVideo ? ' style="color:var(--warn,#b45309)"' : '') + '>' + (noVideo ? '這次只看了' + esc(F.join('、')) + '，沒有影片內容。要影片裡的重點，請回上一頁加螢幕錄影再分析一次。' : '這次看了：' + esc(F.join('、'))) + '</div>';
     if ((d.points || []).length) h += '<h2>重點</h2><div class="card">' + d.points.map((x) => '<div class="small" style="margin:4px 0">' + tlink(d, x.t) + esc(x.text) + '</div>').join('') + '</div>';
 
     const on = P.filter((p) => p.on && !p.placeId).length;
@@ -115,6 +132,7 @@
         '<div class="title" style="font-size:16px">' + (ICON[p.type] || '📌') + ' ' + esc(p.name) + '</div>' +
         (p.local && p.local !== p.name ? '<div class="small muted">' + esc(p.local) + '</div>' : '') +
         (p.why ? '<div class="small" style="margin-top:4px">' + tlink(d, p.t) + esc(p.why) + '</div>' : '') +
+        (p.src === '截圖' && F.some((x) => /影片/.test(x)) ? '<div class="small muted">只有截圖提到，影片沒有介紹</div>' : '') +
         (p.items ? '<div class="small">🍴 ' + esc(p.items) + '</div>' : '') +
         (p.hours ? '<div class="small">🕘 ' + esc(p.hours) + '</div>' : '') +
         (p.tips ? '<div class="small" style="color:var(--warn,#b45309)">⚠️ ' + esc(p.tips) + '</div>' : '') +

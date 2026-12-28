@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.44.0';
+  TH.VERSION = '0.45.0';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -159,6 +159,20 @@
     const j = await res.json();
     if (!j.ok) throw new Error(j.error || '後端錯誤');
     return j.data;
+  };
+
+  /* 要跑一兩分鐘的分析：iPhone 約一分鐘沒回應、或切出 App 就會斷線，但後端會做完。斷線後改用編號去拿結果，不重新分析 */
+  TH.apiJob = async function (name, args, onWait) {
+    const id = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join(''), net = (e) => e instanceof TypeError || /Load failed|Failed to fetch|NetworkError|Unexpected token|JSON/i.test(e.message);
+    try { return await TH.api(name, Object.assign({}, args, { _job: id })); } catch (e) { if (!net(e)) throw e; }
+    if (onWait) onWait(); const t0 = Date.now(); let none = 0;
+    while (Date.now() - t0 < 300000) {
+      await new Promise((r) => setTimeout(r, TH._jobNap || 4000)); if (document.hidden) continue;
+      let r; try { r = await TH.api('job.get', { id }); } catch (e) { if (net(e)) continue; throw e; }
+      if (r.state === 'done') return r.data; if (r.state === 'fail') throw new Error(r.error);
+      if (r.state === 'none' && ++none > 4) throw new Error('網路斷線，資料沒有傳到。請再按一次「開始分析」');
+    }
+    throw new Error('等太久了，請再按一次「開始分析」');
   };
 
   /* ---------- 同步 ---------- */

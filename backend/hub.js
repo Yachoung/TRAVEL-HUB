@@ -784,6 +784,32 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     '規則：只列影片裡真的有出現或介紹的地點，不要自己補充；同一家店只列一次；地點名稱要能在 Google 地圖搜尋到。points 最多 12 條，places 最多 25 個。'
   ].join('\n');
 
+  /* 手機把影片拆成畫面＋聲音，再加貼文截圖一起給（使用者 2026-12-28：不要只抓截圖上的，還要影片裡的重點） */
+  var MIX_PROMPT = ['','這次給你的不是影片檔，是下面這些材料，請合起來看：',
+    '1. [畫面 分:秒]：影片每隔一兩秒的畫面，照時間排。畫面上的字幕、招牌、價目表都要讀。',
+    '2. [聲音]：影片的旁白（可能只有音樂，沒有旁白就不要管）。',
+    '3. [貼文截圖]：貼文的說明文字，用來確認店名、地名的正確寫法。',
+    '重點以影片為主：points、why、items、tips 要寫影片字幕、旁白、畫面裡的具體內容（票價、時間、怎麼玩、必點、交通），附上影片時間；不可以只照抄截圖的清單。',
+    '截圖有列、影片也有出現的，合成同一個地點。影片沒有介紹、只有截圖列出的地點也要列，t 留空白，why 只寫截圖寫到的，沒寫就留空白。',
+    '手機的狀態列、按鈕、留言、帳號名稱、廣告不要當成內容。每個地點加一欄 "src"：影片、截圖、都有 三選一。'].join('\n');
+  function media_(u, kind) { var m = String(u || '').match(/^data:([\w.+-]+\/[\w.+-]+)(?:;[^,;]*)*;base64,([A-Za-z0-9+\/=]+)$/); return m && m[1].indexOf(kind + '/') === 0 ? { inlineData: { mimeType: m[1], data: m[2] } } : null; }
+  function mmss_(t) { t = Math.max(0, Math.round(Number(t) || 0)); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); }
+
+  /* 分析要一兩分鐘，iPhone 約 1 分鐘沒收到回應就會斷線（Load failed），但後端其實會做完。
+   * App 帶 _job 編號來：做完的結果先存 30 分鐘，斷線的話用 job.get 拿，不用重新分析（使用者 2026-12-28 高松那支 IG）。 */
+  var JOBS = ['video.analyze', 'web.analyze'];
+  function jobKey_(id) { return 'job_' + id; }
+  function jobSet_(id, o) {
+    var c = CacheService.getScriptCache(), t = JSON.stringify(o), n = Math.ceil(t.length / 30000), put = {};
+    for (var i = 0; i < n; i++) put[jobKey_(id) + '_' + i] = t.slice(i * 30000, (i + 1) * 30000);
+    c.putAll(put, 1800); c.put(jobKey_(id), String(n), 1800);
+  }
+  function jobGet_(id) {
+    var c = CacheService.getScriptCache(), n = Number(c.get(jobKey_(id)) || 0), t = ''; if (!n) return { state: 'none' };
+    for (var i = 0; i < n; i++) { var x = c.get(jobKey_(id) + '_' + i); if (x == null) return { state: 'none' }; t += x; }
+    return JSON.parse(t);
+  }
+
   /** opt.fast：捷徑用，iPhone 捷徑大約等 60 秒就放棄 → 先用不「思考」的模型（快很多），失敗再用預設 */
   function gemini_(parts, opt) {
     var key = key_('GEMINI_KEY'), p = PropertiesService.getScriptProperties();
@@ -793,10 +819,12 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     if (opt && opt.only) models = models.slice(0, 1);   // 大量補資料用：快速模型額度用完就停，不要換成很慢的、也不要吃掉大家平常要用的額度
     var last = '', busy = false;
     if (!(opt && opt.fast)) models = models.concat(['wait', models[0], 'gemini-flash-lite-latest']);   // 忙線（5xx）才會走到這裡：等一下再試
+    if (opt && opt.patient) models = models.concat(['wait:12', models[0], 'gemini-flash-lite-latest', 'wait:25', models[0], 'gemini-flash-lite-latest', 'wait:40', 'gemini-flash-lite-latest', models[0]]);   // 影片、文章分析：App 斷線也拿得到結果，忙線就多等幾次（2026-12-28 高松 IG 就是忙線）
+    var began = Date.now();
     for (var i = 0; i < models.length; i++) {
-      if (models[i] === 'wait') { if (!busy) break; Utilities.sleep(6000); continue; }
+      var wt = /^wait(?::(\d+))?$/.exec(models[i]); if (wt) { if (!busy || Date.now() - began > 200000) break; Utilities.sleep(Number(wt[1] || 6) * 1000); continue; }
       var m = models[i].trim(), fast = /^fast:/.test(m); m = m.replace(/^fast:/, '');
-      var gc = { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_LOW' };
+      var gc = { responseMimeType: 'application/json', temperature: 0.2, mediaResolution: 'MEDIA_RESOLUTION_' + ((opt && opt.res) || 'LOW') };
       var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + m + ':generateContent', {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
         payload: JSON.stringify({ contents: [{ role: 'user', parts: parts }], generationConfig: gc })
@@ -811,6 +839,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       last = (j.error && j.error.message) || ('HTTP ' + code); if (code >= 500) busy = true;
       if (code !== 404 && code !== 400 && code < 500 && !(fast && code === 429)) break;   // 額度、權限問題不用換模型（快速模型額度用完就換回預設）
     }
+    if (busy && /high demand|overloaded|unavailable/i.test(last)) throw new Error('Google 的 AI 現在太忙，試了幾次都沒有回應。請過幾分鐘再按一次');
     throw new Error('AI 分析失敗：' + last);
   }
   function ytId_(url) {
@@ -1254,7 +1283,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 68 }; },
+    'ping': function () { return { pong: true, version: 69 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
@@ -1778,7 +1807,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       need_(who, 'editor');
       var vid = ytId_(a.url), transcript = String(a.transcript || '').trim();
       var fm = String(a.file || '').match(/^data:(video\/[\w.+-]+);base64,(.+)$/);
-      if (!vid && !transcript && !fm) throw new Error('看不懂這個網址，請貼 YouTube 影片網址');
+      var frames = (a.frames || []).slice(0, 80).map(function (f) { return { t: f && f.t, p: media_(f && f.u, 'image') }; }).filter(function (f) { return f.p; });
+      var shots = (a.shots || []).slice(0, 6).map(function (u) { return media_(u, 'image'); }).filter(Boolean), audio = media_(a.audio, 'audio'), mix = frames.length || shots.length;
+      if (!vid && !transcript && !fm && !mix) throw new Error('看不懂這個網址，請貼 YouTube 影片網址');
       if (fm && fm[2].length > 26e6) throw new Error('影片太大（上限約 18MB）。請剪短一點，或只錄重點那段');
       var meta = { vid: vid, url: vid ? 'https://www.youtube.com/watch?v=' + vid : String(a.url || ''), title: '', channel: '', thumb: vid ? 'https://i.ytimg.com/vi/' + vid + '/hqdefault.jpg' : '' };
       if (vid) {
@@ -1790,16 +1821,25 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       use_('ai');
       var hint = String(a.hint || '').trim();
       var prompt = VIDEO_PROMPT + (hint ? '\n提示：影片地點在「' + hint + '」附近。' : '') + (meta.title ? '\n影片標題：' + meta.title : '');
-      var parts = transcript ? [{ text: prompt + '\n\n逐字稿：\n' + transcript.slice(0, 60000) }]
+      var parts = mix ? [{ text: prompt + '\n' + MIX_PROMPT + (a.url ? '\n來源：' + a.url : '') + (transcript ? '\n\n貼文文字：\n' + transcript.slice(0, 20000) : '') }] : transcript ? [{ text: prompt + '\n\n逐字稿：\n' + transcript.slice(0, 60000) }]
         : fm ? [{ inlineData: { mimeType: fm[1], data: fm[2] } }, { text: prompt + (a.url ? '\n影片來源：' + a.url : '') + (a.caption ? '\n貼文文字：' + String(a.caption).slice(0, 4000) : '') }]
         : [{ fileData: { fileUri: meta.url, mimeType: 'video/*' } }, { text: prompt }];
       if (fm) { meta.title = meta.title || String(a.title || '上傳的影片'); meta.url = a.url ? cleanUrl_(a.url) : ''; meta.thumb = ''; }
-      var ai = gemini_(parts), d = ai.data || {};
+      if (mix) {
+        frames.forEach(function (f) { parts.push({ text: '[畫面 ' + mmss_(f.t) + ']' }, f.p); });
+        if (fm) parts.push({ text: '[影片]' }, { inlineData: { mimeType: fm[1], data: fm[2] } });
+        if (audio) parts.push({ text: '[聲音]' }, audio);
+        shots.forEach(function (p) { parts.push({ text: '[貼文截圖]' }, p); });
+        if (!vid) meta.url = a.url ? cleanUrl_(a.url) : ''; if (!meta.title) meta.title = String(a.title || '');
+      }
+      var ai = gemini_(parts, { res: mix ? 'MEDIUM' : 'LOW', patient: true }), d = ai.data || {};
+      if (mix && !meta.title) meta.title = String(d.title || (d.city ? d.city + ' 貼文重點' : '貼文重點'));
       var places = (d.places || []).slice(0, 25);
       var cands = [];
       try { cands = matchMany_(places, hint || d.city); } catch (e) { d.matchError = e.message; }
       places.forEach(function (pl, i) { pl.cands = cands[i] || []; });
-      return { meta: meta, model: ai.model, summary: d.summary || '', city: d.city || '', country: d.country || '', points: d.points || [],
+      var from = [frames.length || fm || vid ? '影片畫面' : '', audio || fm || vid ? '影片聲音' : '', shots.length ? '截圖' : '', transcript ? '文字' : ''].filter(String);
+      return { from: from, meta: meta, model: ai.model, summary: d.summary || '', city: d.city || '', country: d.country || '', points: d.points || [],
         places: places, souvenirs: d.souvenirs || [], transport: d.transport || [], matchError: d.matchError || '', usage: usage_() };
     },
     /** 自己換關鍵字重新找 Google 地點 */
@@ -1903,6 +1943,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     },
 
     /* ---------- 網頁文章重點 → 口袋名單 ---------- */
+    /** 分析到一半斷線：用編號拿結果。state＝none（沒收到）、run（還在做）、done、fail */
+    'job.get': function (a, who) { need_(who, 'editor'); if (!/^[0-9a-f]{32}$/.test(a.id || '')) throw new Error('編號不對'); return jobGet_(a.id); },
     'web.analyze': function (a, who) {
       need_(who, 'editor');
       var url = cleanUrl_(a.url), pasted = String(a.text || '').trim();
@@ -1910,7 +1952,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       var pg = pasted ? { title: '', site: '', cover: '', imgs: [], text: pasted.slice(0, 60000) } : pageText_(url);
       use_('ai');
       var hint = String(a.hint || '').trim();
-      var ai = gemini_([{ text: WEB_PROMPT + (pg.social ? '\n這是社群貼文（影片的說明文字），只有文字沒有影片內容，盡量從文字找出店名和地點。' : '') + (hint ? '\n提示：文章地點在「' + hint + '」附近。' : '') + '\n\n文章標題：' + pg.title + '\n\n文章內容：\n' + pg.text }]), d = ai.data || {};
+      var ai = gemini_([{ text: WEB_PROMPT + (pg.social ? '\n這是社群貼文（影片的說明文字），只有文字沒有影片內容，盡量從文字找出店名和地點。' : '') + (hint ? '\n提示：文章地點在「' + hint + '」附近。' : '') + '\n\n文章標題：' + pg.title + '\n\n文章內容：\n' + pg.text }], { patient: true }), d = ai.data || {};
       var places = (d.places || []).slice(0, 25);
       places.forEach(function (pl) { var n = parseInt(pl.img, 10); pl.img = n > 0 && pg.imgs[n - 1] ? pg.imgs[n - 1].src : ''; });
       var cands = [];
@@ -2487,7 +2529,11 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       ACC = null; var fn = API[req.api];
       if (!fn) throw new Error('沒有這個接口：' + req.api);
       if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared' || req.api === 'up.nas') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
-      return fn(req.args || {}, auth_(req.token));
+      var args = req.args || {}, who = auth_(req.token), job = /^[0-9a-f]{32}$/.test(args._job || '') && JOBS.indexOf(req.api) >= 0 ? args._job : '';
+      if (!job) return fn(args, who);
+      jobSet_(job, { state: 'run' });
+      try { var r = fn(args, who); try { jobSet_(job, { state: 'done', data: r }); } catch (x) {} return r; }
+      catch (e) { jobSet_(job, { state: 'fail', error: String(e && e.message || e) }); throw e; }
     },
     _api: API, _t: { merge3: merge3_, mergeDoc: mergeDoc_, geoCheck: geoCheck_, sim: sim_, norm: norm_, dist: dist_ }, // 測試用
   };
