@@ -517,20 +517,20 @@
   };
 
   /* ---------- 這附近的餐廳、咖啡、超市、超商（opt.list 有給才可以插進那天；今天頁只看和導航） ---------- */
-  const NEAR = [['restaurant', '餐廳'], ['ramen_restaurant', '拉麵'], ['sushi_restaurant', '壽司'], ['cafe', '咖啡', '咖啡甜點', 45], ['bakery', '麵包甜點', '咖啡甜點', 30],
-    ['convenience_store', '超商', '超市・超商', 10, 800], ['supermarket,grocery_store', '超市', '超市・超商', 30, 1500], ['drugstore', '藥妝', '藥妝', 30, 1500]];
+  const NEAR = [['restaurant', '餐廳'], ['convenience_store', '超商', '超市・超商', 10, 800], ['supermarket,grocery_store', '超市', '超市・超商', 30, 1500], ['cafe', '咖啡', '咖啡甜點', 45],
+    ['ramen_restaurant', '拉麵'], ['sushi_restaurant', '壽司'], ['bakery', '麵包甜點', '咖啡甜點', 30], ['drugstore', '藥妝', '藥妝', 30, 1500]];
   async function findFood(tripId, day, anchor, list, after, track) {
     const card = TH.sheet.open('<h3>' + esc(anchor.name) + ' 附近</h3><div class="chips" id="ff_t">' + NEAR.map((t, i) => '<button data-t="' + i + '" class="' + (i ? '' : 'cur') + '">' + t[1] + '</button>').join('') + '</div><div id="ff" class="muted">查詢中…</div>');
     let turn = 0;
     const run = async (k) => {
-      const [types, label, cat, stay, far] = NEAR[k], shop = k > 4, me = ++turn, R = far || 800, box = TH.$('#ff', card); box.className = 'muted'; box.textContent = '查詢中…';
+      const [types, label, cat, stay, far] = NEAR[k], shop = /超|藥妝/.test(label), me = ++turn, R = far || 800, box = TH.$('#ff', card); box.className = 'muted'; box.textContent = '查詢中…';
       try {
         const r = await TH.api('places.nearby', { lat: anchor.lat, lng: anchor.lng, radius: R, types: types.split(','), max: 15, near: shop }); if (me !== turn) return;   // 已經改看別類
         const m = (p) => (p.lat != null ? Math.round(km(anchor, p) * 1000) : 9e9), L = shop ? r.places.sort((a, b) => m(a) - m(b)).slice(0, 8) : r.places;
         box.className = '';
         box.innerHTML = (L.length ? L.map((p, i) => '<div class="card" style="padding:10px 12px"><div class="row"><div class="grow"><b>' + esc(p.name) + '</b><br><span class="small muted">' +
           [shop && p.openNow != null ? (p.openNow ? '現在有開' : '現在沒開') : '', shop ? '' : p.rating ? '★ ' + p.rating + '（' + Number(p.count).toLocaleString() + '）' : '沒有評分', shop ? '' : p.type && esc(p.type), p.lat != null ? '直線 ' + m(p) + ' 公尺' : ''].filter(Boolean).join('・') + '</span></div>' +
-          '<div class="col">' + (shop || !list ? '<a class="btn small" target="_blank" rel="noopener" href="' + esc(TH.dd.nav(p, null, m(p) < 1200)) + '">導航</a>' : '') + (list ? '<button class="btn small' + (shop ? ' sec' : '') + '" data-add="' + i + '">加入</button>' : '') + (shop ? '' : '<button class="btn sec small" data-info="' + i + '">評論</button>') + '</div></div></div>').join('')
+          '<div style="display:flex;gap:8px;flex:none">' + (shop || !list ? '<a class="btn small" target="_blank" rel="noopener" href="' + esc(TH.dd.nav(p, null, m(p) < 1200)) + '">導航</a>' : '') + (list ? '<button class="btn small' + (shop ? ' sec' : '') + '" data-add="' + i + '">加入</button>' : '') + (shop ? '' : '<button class="btn sec small" data-info="' + i + '">評論</button>') + '</div></div></div>').join('')
           : '<p>' + (R >= 1000 ? R / 1000 + ' 公里' : R + ' 公尺') + '內沒有找到' + label + '。</p>') + '<p class="small muted">資料來源：Google 地圖，' + (shop ? '近的排前面。' : '依評分和評論數排序。') + '</p>';
         box.querySelectorAll('[data-add]').forEach((b) => (b.onclick = async () => {
           b.disabled = true; const p = L[+b.dataset.add], arr = list.slice();
