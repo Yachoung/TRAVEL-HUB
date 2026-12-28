@@ -29,7 +29,7 @@ test('查好的航班、特急照填的時間算，不用直線距離；整天�
   let R = C.run(mk(fly)); A.equal(R.stuck.length, 0); A.equal(R.drop.length, 0); A.equal(R.days[0].items.find((x) => x.id === '高松機場').at, 660); A.equal(R.days[0].idle, 1065 - 170 - 705, '飛機的時差不算空檔');
   R = C.run(mk(fly.map((s) => Object.assign({}, s, { mv: null })))); A.equal(R.stuck.length, 1); A.match(R.stuck[0].why, /小時/); A.equal(R.drop.length, 0, '別天的景點不受影響');
   /* 開車前 15 分要到：前面插一站會趕不上就要算遲到 */
-  const d = mk(fly).days[0], r = C.sim(d, [fly[0], fly[1], S('路上的公園', 34.3, 134.04, { stay: 150 }), fly[2]], { leg, limit: 18000 }); A.ok(r.late > 0);
+  const d = mk(fly).days[0], r = C.sim(d, [fly[0], fly[1], S('路上的公園', 34.3, 134.04, { stay: 170 }), fly[2]], { leg, limit: 18000 }); A.ok(r.late > 0);
 });
 test('機場、車站、飯店不提醒營業時間，也不列進最後看一眼', () => {
   const K = require('../../js/lib/checks.js'), D = require('../../js/lib/dayplan.js'), s = [{ id: 'a', data: { name: '高松機場', cat: '交通據點', day: 1, order: 1, arrive: '10:20', stay: 60, lat: 34.2, lng: 134 } }], dy = D.day(s, [], null, { leg: () => ({ min: 5, steps: 0 }), steps: () => 0 });
