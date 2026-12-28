@@ -1393,7 +1393,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   var SP_ASK = ['下面是介紹「{city}」和附近地區的原文，每段前面有編號。請挑出旅客可以買回家的當地名產，只回 JSON：{"a":[{"s":0,"n":"中文品名","l":"原文品名","c":0,"t":"特色","w":"哪裡買","p":"產地","k":[],"m":"","q":"原文"}]}',
     '1. 只收有名字的商品：零食點心 c=0；茶、麵、調味料、酒、水果等食材或其他特產 c=1；陶器、織品、漆器等手工藝品 c=2；當地特有、可以去逛的品牌或商店（服飾、生活雜貨、文具、保養品、食品）c=3。',
-    '2. 不收：製造公司本身、餐廳現吃的菜、市場和百貨公司、動漫和電器、到處都有的一般商品、只寫得出「蠟燭」「香皂」「聖誕餅乾」這種沒有當地特色的泛稱。c=3 只收這個國家或城市自己的品牌，不收外國品牌、國際精品、台灣很常見的連鎖店、已經停業的。原文說同名的東西在各地都有、不是這裡的特產，也不收。',
+    '2. 不收：製造公司本身、餐廳和路邊攤現吃的東西、冰淇淋、市場和百貨公司、動漫和電器、到處都有的一般商品、只寫得出「蠟燭」「香皂」「聖誕餅乾」這種沒有當地特色的泛稱。c=3 只收這個國家或城市自己的品牌，不收外國品牌、國際精品、台灣很常見的連鎖店、已經停業的。原文說同名的東西在各地都有、不是這裡的特產，也不收。',
     '3. s 是編號；l 照抄原文裡的當地語言或英文名稱；q 從那一段照抄 8～40 個字，證明有這項商品。不要用原文沒有的內容，找不到就空白。',
     '4. n、t、w、p 用繁體中文（台灣用語）。t 用 15～45 字說是什麼、怎麼做、有什麼特色，只寫原文有的事實，不要加「深受歡迎」「甜美可口」「造型精美」這類原文沒有的形容。w、p 的外國地名寫中文。w 只寫原文提到的地點，沒寫就空白。p 是做這個東西的市或町，沒寫就空白。不要寫價錢、營業時間。',
     '5. k 只能放：meat（含肉）、egg（蛋沒全熟）、fruit（新鮮蔬果）、cold（要冷藏）、liquid（液體）、fragile（易碎）。原文看得出來才放。最多 30 項。',
@@ -1409,7 +1409,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (/[0-9０-９,]+ *(?:日圓|円|元|歐元|美元|韓元)|\d{1,2}:\d{2}/.test(t)) return null;
       if (Number(x.c) === 2 && (SP_SMALL.indexOf(String(x.m || '').trim()) < 0 || SP_BIG.test(n + ' ' + l))) return null;   // 手工藝品：平價小件才收
       var k = norm_(l); if (seen[k]) return null; seen[k] = 1; var cat = SP_CAT[Number(x.c)] || SP_CAT[1];
-      return { cat: cat, name: n, local: l, why: t, where: trad_(String(x.w || '')).trim().slice(0, 40), made: trad_(String(x.p || '')).trim().slice(0, 20), carry: spCarry_(cat, n, l, x.k), pick: cat === SP_CAT[2] ? String(x.m).trim() : '', src: [{ name: s.name, url: s.url }] };
+      return { cat: cat, name: n, local: l, why: t, where: cat === SP_CAT[3] && /維基百科/.test(s.name) ? '' : trad_(String(x.w || '')).trim().slice(0, 40), made: trad_(String(x.p || '')).trim().slice(0, 20), carry: spCarry_(cat, n, l, x.k), pick: cat === SP_CAT[2] ? String(x.m).trim() : '', src: [{ name: s.name, url: s.url }] };
     }).filter(Boolean);
   }
   /** 全家收藏的影片、文章裡提到的商品：分析時就整理好了，直接用，不再問 AI */
@@ -1428,6 +1428,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   function spRound_(city, country) {
     city = spName_(city); var info = spCity_(city, country), T = spTexts_(info), busy = netFail, L = spAsk_(city, T).concat(spVideos_(city));
     if (!L.length && busy) throw new Error('維基百科現在沒有回應，之後會再試');
+    if (!L.length && T.length >= 3) throw new Error('這次沒有整理出東西，之後會再試');   // 原文很多卻一項都沒有：不要記成找過了
     var sh = spSheet_(), rows = spRows_(sh), add = 0;
     L.forEach(function (x) { x.city = city; x.country = info.country || country || ''; add += spPut_(sh, rows, x); });
     if (!busy) { var c = spJson_('sp_city'); c[city] = today_(); spSave_('sp_city', c); }
@@ -1462,7 +1463,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 71 }; },
+    'ping': function () { return { pong: true, version: 72 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {

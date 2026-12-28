@@ -77,3 +77,7 @@ test('不只日本：各國輪流；國家有自己的一份（跳過換錢那�
   const g = mk(), seen = []; for (let d = 1; d <= 9; d++) { g.st.day = '2027-01-0' + d; for (let i = 0; i < 4; i++) g.call('tick', {}); } const c = g.call('sp.cities').cities.map((x) => x.country); A.equal(c.length, 18); A.equal(c.filter((x) => x === '日本').length, 1, '前 18 個是 18 個不同國家'); A.equal(new Set(c).size, 18);
 });
 test('手動找城市時，國家那份還沒有就一起找', () => { const f = mk(); f.st.nat = true; f.st.ans = []; f.call('sp.run', { city: '薩爾斯堡', country: '奧地利' }); A.deepEqual(Object.keys(JSON.parse(f.props.sp_city)), ['薩爾斯堡', '奧地利全國']); });
+test('有原文、AI 卻回空的：不記成找過，之後再試（12/28 高松）', () => {
+  const f = mk(); f.st.ans = []; A.throws(() => f.call('sp.run', { city: '松山', country: '日本' }), /沒有整理出東西/); A.ok(!JSON.parse(f.props.sp_city || '{}')['松山']);
+  f.st.ans = ANS; f.call('sp.run', { city: '松山', country: '日本' }); A.equal(JSON.parse(f.props.sp_city)['松山'], '2026-12-29');
+});
