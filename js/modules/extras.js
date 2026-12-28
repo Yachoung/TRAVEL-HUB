@@ -32,7 +32,7 @@
     } catch (e) { console.warn('自動查營業時間', e.message); } finally { busy = false; }
   };
   /** 查過、那天可能沒開的 */
-  X.bad = (o) => o.stops.filter((s) => { const c = s.data.hoursChk; return s.data.day && c && c.bad && c.bad !== '沒有資料' && c.date === DD.dateIso(o.d, s.data.day); }).map((s) => ({ day: s.data.day, name: s.data.name, bad: s.data.hoursChk.bad }));
+  X.bad = (o) => o.stops.filter((s) => { const c = s.data.hoursChk; return s.data.day && !/move|hotel/.test(TH.look.kind(s.data)) && c && c.bad && c.bad !== '沒有資料' && c.date === DD.dateIso(o.d, s.data.day); }).map((s) => ({ day: s.data.day, name: s.data.name, bad: s.data.hoursChk.bad }));
   X.badCard = (o) => { const L = o.d.end && o.d.end < DD.today() ? [] : X.bad(o); return L.length ? '<button class="note amber" data-go="#/plan/' + o.id + '/' + L[0].day + '">' + icon('clock', 22) + '<span><b>' + L.length + ' 個地方那天可能沒開</b><br>' + esc(L.slice(0, 4).map((q) => 'Day ' + q.day + ' ' + q.name + '（' + q.bad + '）').join('、')) + '</span>' + icon('chevron-right', 20) + '</button>' : ''; };
 
   /* ---------- 兩個人改到同一個地方：選要留哪個 ---------- */

@@ -69,7 +69,7 @@
     const from = add(start, -CHECK_DAYS), open = !!start && today >= from, seen = {}, items = [];
     days.forEach((d) => (d.rows || []).forEach((r) => {
       const s = r.s, x = s.data; if (seen[s.id]) return;
-      const why = []; if (x.must) why.push('必去'); if (r.leg && !r.leg.walk && r.leg.min >= FAR) why.push('搭車比較遠');
+      const why = []; if (x.must) why.push('必去'); if (r.leg && !r.leg.walk && r.leg.min >= FAR && !/交通|住宿/.test(x.cat || '')) why.push('搭車比較遠');   // 機場、車站、飯店不會臨時休息
       if (reports.some((p) => !p.data.handled && (p.data.target === s.id || (x.pid && p.data.place === x.pid)))) why.push('有人回報過');
       if (!why.length) return; seen[s.id] = 1;
       const k = x.look, ok = k && k.date === d.date && k.at >= from;

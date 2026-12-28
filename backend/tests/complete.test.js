@@ -20,3 +20,19 @@ test('早餐提醒，說不要就不提醒', () => { const d = { date: '2027-04-
 test('吃完午餐空到晚餐：先逛街再喝咖啡', () => { const r = C.slots([{ id: 'l', kind: 'food', lat: 1, lng: 1, leave: 780 }, { id: 'd', kind: 'food', lat: 1, lng: 1, fixed: true, arrive: 1065, leg: 20 }]); A.equal(r.length, 1); A.equal(r[0].order[0], 'shop'); A.equal(r[0].room, 265); });
 
 test('換飯店那天：早餐在搬之前吃', () => { const C2 = require('../../js/lib/complete.js'), a = { name: 'a', lat: 43, lng: 141 }, b = { name: 'b', lat: 42, lng: 140.7 }, r = C2.sim({ day: 2, start: 510, end: 1230, base: a, endBase: b, bag: b, off: [], pins: [] }, [], { limit: 18000, leg: () => ({ min: 240, steps: 900 }) }); require('node:assert').deepEqual(r.items.slice(0, 2).map((x) => x.meal || x.type), ['早餐', 'bag']); });
+
+test('查好的航班、特急照填的時間算，不用直線距離；整天都約好時間的不會害別天被拿掉（使用者 2026-12-28 截圖：晚 1523 分）', () => {
+  const C = require('../../js/lib/complete.js'), leg = (a, b) => ({ min: Math.round(C.dist(a, b) * 0.8) + 3, steps: 500 }), base = { name: '飯店', lat: 33.838, lng: 132.761 }, off = ['早餐', '午餐', '晚餐'];
+  const S = (id, lat, lng, x) => Object.assign({ id, name: id, lat, lng, stay: 60, steps: 1000, icon: false, periods: null, arrive: null, meal: '', kind: 'sight' }, x), pin = (id, lat, lng, x) => S(id, lat, lng, Object.assign({ pin: true, kind: 'move' }, x));
+  const fly = [pin('小港', 22.577, 120.35, { arrive: 305, stay: 120 }), pin('高松機場', 34.215, 134.015, { arrive: 660, stay: 45, mv: { min: 175, steps: 500, prev: '小港', hard: true, fly: true, dep: 425 } }), pin('松山飯店', 33.838, 132.761, { arrive: 1065, stay: 30, kind: 'hotel', mv: { min: 170, steps: 900, prev: '高松機場', hard: true, dep: 890 } })];
+  const mk = (pins) => ({ days: [{ day: 1, start: 305, end: 1230, edge: true, base: null, endBase: base, off, pins, weekday: 6 }, { day: 2, start: 510, end: 1230, base, endBase: base, off, pins: [], weekday: 0 }], stops: [S('松山城', 33.8456, 132.7656)], limit: 18000, leg });
+  let R = C.run(mk(fly)); A.equal(R.stuck.length, 0); A.equal(R.drop.length, 0); A.equal(R.days[0].items.find((x) => x.id === '高松機場').at, 660); A.ok(R.days[0].idle < 200);
+  R = C.run(mk(fly.map((s) => Object.assign({}, s, { mv: null })))); A.equal(R.stuck.length, 1); A.match(R.stuck[0].why, /小時/); A.equal(R.drop.length, 0, '別天的景點不受影響');
+  /* 開車前 15 分要到：前面插一站會趕不上就要算遲到 */
+  const d = mk(fly).days[0], r = C.sim(d, [fly[0], fly[1], S('路上的公園', 34.3, 134.04, { stay: 150 }), fly[2]], { leg, limit: 18000 }); A.ok(r.late > 0);
+});
+test('機場、車站、飯店不提醒營業時間，也不列進最後看一眼', () => {
+  const K = require('../../js/lib/checks.js'), D = require('../../js/lib/dayplan.js'), s = [{ id: 'a', data: { name: '高松機場', cat: '交通據點', day: 1, order: 1, arrive: '10:20', stay: 60, lat: 34.2, lng: 134 } }], dy = D.day(s, [], null, { leg: () => ({ min: 5, steps: 0 }), steps: () => 0 });
+  const run = (hub) => K.run(D.forChecks(dy, { date: '2026-12-30', limits: {}, booked: () => false, open: () => null, hub: () => hub })); A.equal(run(true).length, 0); A.equal(run(false).length, 2);
+  const P = require('../../js/lib/prep.js'), day = (cat) => [{ day: 1, date: '2027-04-03', rows: [{ s: { id: 'x', data: { name: 'x', cat } }, leg: { min: 90 } }] }]; A.equal(P.finals(day('交通據點'), [], '2027-04-03', '2027-04-01').items.length, 0); A.equal(P.finals(day('餐廳'), [], '2027-04-03', '2027-04-01').items.length, 1);
+});
