@@ -26,7 +26,7 @@ test('查好的航班、特急照填的時間算，不用直線距離；整天�
   const S = (id, lat, lng, x) => Object.assign({ id, name: id, lat, lng, stay: 60, steps: 1000, icon: false, periods: null, arrive: null, meal: '', kind: 'sight' }, x), pin = (id, lat, lng, x) => S(id, lat, lng, Object.assign({ pin: true, kind: 'move' }, x));
   const fly = [pin('小港', 22.577, 120.35, { arrive: 305, stay: 120 }), pin('高松機場', 34.215, 134.015, { arrive: 660, stay: 45, mv: { min: 175, steps: 500, prev: '小港', hard: true, fly: true, dep: 425 } }), pin('松山飯店', 33.838, 132.761, { arrive: 1065, stay: 30, kind: 'hotel', mv: { min: 170, steps: 900, prev: '高松機場', hard: true, dep: 890 } })];
   const mk = (pins) => ({ days: [{ day: 1, start: 305, end: 1230, edge: true, base: null, endBase: base, off, pins, weekday: 6 }, { day: 2, start: 510, end: 1230, base, endBase: base, off, pins: [], weekday: 0 }], stops: [S('松山城', 33.8456, 132.7656)], limit: 18000, leg });
-  let R = C.run(mk(fly)); A.equal(R.stuck.length, 0); A.equal(R.drop.length, 0); A.equal(R.days[0].items.find((x) => x.id === '高松機場').at, 660); A.ok(R.days[0].idle < 200);
+  let R = C.run(mk(fly)); A.equal(R.stuck.length, 0); A.equal(R.drop.length, 0); A.equal(R.days[0].items.find((x) => x.id === '高松機場').at, 660); A.equal(R.days[0].idle, 1065 - 170 - 705, '飛機的時差不算空檔');
   R = C.run(mk(fly.map((s) => Object.assign({}, s, { mv: null })))); A.equal(R.stuck.length, 1); A.match(R.stuck[0].why, /小時/); A.equal(R.drop.length, 0, '別天的景點不受影響');
   /* 開車前 15 分要到：前面插一站會趕不上就要算遲到 */
   const d = mk(fly).days[0], r = C.sim(d, [fly[0], fly[1], S('路上的公園', 34.3, 134.04, { stay: 150 }), fly[2]], { leg, limit: 18000 }); A.ok(r.late > 0);
