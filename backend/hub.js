@@ -1321,7 +1321,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     if (food && has('egg')) out.push('蛋沒全熟，不能帶回台灣');
     if (food && has('fruit') && !/醬|凍|乾|糖|汁|酒|油|醋|茶|餅|糕|ジャム|ゼリー|ジュース|ドライ|\b(?:jam|jelly|dried|juice|candied|tea|syrup)\b|marmelade/i.test(t)) out.push('生鮮蔬果，不能帶回台灣');
     if (has('cold')) out.push('要冷藏');
-    if (has('liquid') || (cat === '特色產品' && /酒|醬油|醤油(?: |$)|油(?: |$)|オイル|ソース|ワイン|ビール|\b(?:wine|beer|oil|sauce|vinegar|liqueur|whisky|brandy|sake|syrup)\b/i.test(t))) out.push('液體，要托運');
+    if ((has('liquid') && !/麵|うどん|そうめん|udon|noodle/i.test(t)) || (cat === '特色產品' && /酒|醬油|醤油(?: |$)|油(?: |$)|オイル|ソース|ワイン|ビール|\b(?:wine|beer|oil|sauce|vinegar|liqueur|whisky|brandy|sake|syrup)\b/i.test(t))) out.push('液體，要托運');
     if ((has('fragile') && !/皂|蠟燭|soap|candle/i.test(t)) || (!food && /焼$|燒$|陶|磁|瓷|ガラス|玻璃|水晶|\b(?:pottery|ceramics?|porcelain|glass|crystal)\b/i.test(t))) out.push('易碎');
     return out;
   }
@@ -1395,14 +1395,18 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     '1. 只收有名字的商品：零食點心 c=0；茶、麵、調味料、酒、水果等食材或其他特產 c=1；陶器、織品、漆器等手工藝品 c=2；當地特有、可以去逛的品牌或商店（服飾、生活雜貨、文具、保養品、食品）c=3。',
     '2. 不收：製造公司本身、餐廳和路邊攤現吃的東西、冰淇淋、市場和百貨公司、動漫和電器、到處都有的一般商品、只寫得出「蠟燭」「香皂」「聖誕餅乾」這種沒有當地特色的泛稱。c=3 只收這個國家或城市自己的品牌，不收外國品牌、國際精品、台灣很常見的連鎖店、已經停業的。原文說同名的東西在各地都有、不是這裡的特產，也不收。',
     '3. s 是編號；l 照抄原文裡的當地語言或英文名稱；q 從那一段照抄 8～40 個字，證明有這項商品。不要用原文沒有的內容，找不到就空白。',
-    '4. n、t、w、p 用繁體中文（台灣用語）。t 用 15～45 字說是什麼、怎麼做、有什麼特色，只寫原文有的事實，不要加「深受歡迎」「甜美可口」「造型精美」這類原文沒有的形容。w、p 的外國地名寫中文。w 只寫原文提到的地點，沒寫就空白。p 是做這個東西的市或町，沒寫就空白。不要寫價錢、營業時間。',
+    '4. 原文是日文或英文，n、t、w、p 一定要翻成繁體中文（台灣用語），不可以照抄日文。t 用 15～45 字說是什麼、怎麼做、有什麼特色，只寫原文有的事實，不要加「深受歡迎」「甜美可口」「造型精美」這類原文沒有的形容。w、p 的外國地名寫中文。w 只寫原文提到的地點，沒寫就空白。p 是做這個東西的市或町，沒寫就空白。不要寫價錢、營業時間。',
     '5. k 只能放：meat（含肉）、egg（蛋沒全熟）、fruit（新鮮蔬果）、cold（要冷藏）、liquid（液體）、fragile（易碎）。原文看得出來才放。最多 30 項。',
     '6. 手工藝品（c=2）只收一般人會順手買、平價、可以放進手提包的小東西，m 從這些選最符合的一種：' + SP_SMALL.join('、') + '。選不出來、或本來就貴、體積大的（家具、和服、地毯、珠寶、古董、大型陶瓷），整項不要列。其他類的 m 空白。c=3 的 n 用大家常叫的名字（沒有中文名就寫原文），t 說賣什麼、是什麼風格。'].join('\n');
   function spAsk_(city, T) {
     if (!T.length) return [];
     use_('ai.bulk');
-    var a = gemini_([{ text: SP_ASK.replace('{city}', city) + '\n\n' + T.map(function (x, i) { return '### ' + i + '\n' + x.text; }).join('\n\n') }], { fast: true, only: true }).data.a || [], seen = {};
+    var ask = [{ text: SP_ASK.replace('{city}', city) + '\n\n' + T.map(function (x, i) { return '### ' + i + '\n' + x.text; }).join('\n\n') }], seen = {}, ja, a, poor = function () { ja = a.filter(function (x) { return /[\u3040-\u30ff]{2}/.test(String(x.t || '')); }).length; return ja > a.length / 3 || (!a.length && T.length >= 3); };
+    try { a = gemini_(ask, { fast: true, only: true }).data.a || []; } catch (e) { a = null; }
+    if (!a || poor()) { a = gemini_(ask).data.a || []; poor(); }   // 快速模型忙線、回空的、沒翻譯：用一般模型再問一次
+    if (ja > a.length / 3) throw new Error('AI 這次沒有翻成中文（' + a.length + ' 項），之後會再試');
     return a.map(function (x) {
+      if (/[\u3040-\u30ff]{2}/.test(String(x.t || ''))) return null;   // 說明沒翻譯的不要
       var s = T[Number(x.s)], q = sq_(x.q), body = s && sq_(s.text), l = String(x.l || '').trim().slice(0, 60), n = trad_(String(x.n || '')).trim().slice(0, 40), t = trad_(String(x.t || '')).trim().slice(0, 80);
       if (!s || q.length < 6 || body.indexOf(q) < 0 || !n || t.length < 4) return null;            // 原文找不到就不要
       if (!l || body.toLowerCase().indexOf(sq_(l).toLowerCase()) < 0) l = s.title.replace(/ *\(.*\)$/, ''); if (!l) return null;
@@ -1463,7 +1467,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 72 }; },
+    'ping': function () { return { pong: true, version: 73 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {

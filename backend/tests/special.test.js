@@ -81,3 +81,8 @@ test('有原文、AI 卻回空的：不記成找過，之後再試（12/28 高�
   const f = mk(); f.st.ans = []; A.throws(() => f.call('sp.run', { city: '松山', country: '日本' }), /沒有整理出東西/); A.ok(!JSON.parse(f.props.sp_city || '{}')['松山']);
   f.st.ans = ANS; f.call('sp.run', { city: '松山', country: '日本' }); A.equal(JSON.parse(f.props.sp_city)['松山'], '2026-12-29');
 });
+test('說明沒翻成中文的不收，太多就整次重來；烏龍麵不是液體（12/28 高松）', () => {
+  const f = mk(), J = (x) => Object.assign({}, x, { t: '愛媛県松山市の銘菓である' }); f.st.ans = ANS.slice(0, 4).map(J); A.throws(() => f.call('sp.run', { city: '松山', country: '日本' }), /沒有翻成中文/); A.equal(list(f).length, 0);
+  f.st.ans = [J(ANS[0])].concat(ANS.slice(1, 4)); f.call('sp.run', { city: '松山', country: '日本' }); A.deepEqual(list(f).map((x) => x.name), ['薄墨羊羹', '砥部燒', '伊予絣']);
+  f.call('sp.import', { items: [{ city: '高松', country: '日本', cat: '特色產品', name: '讚岐烏龍麵', local: 'Sanuki udon', k: ['liquid'], src: [{ name: 't', url: 'https://x.y/u' }] }] }); A.deepEqual(list(f)[3].carry, []);
+});
