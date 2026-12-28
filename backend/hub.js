@@ -632,24 +632,24 @@ var HUB_EXPORT = (function () {
   function hoAsk_(params, words, ok) {
     var cache = CacheService.getScriptCache(), last = null, n = 0, log = [];
     for (var i = 0; i < words.length; i++) {
-      var p = Object.assign({}, params, { q: words[i] }), hk = 'ho3_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(hk), r;
+      var p = Object.assign({}, params, { q: words[i][0], hl: words[i][1] }), hk = 'ho4_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(hk), r;
       if (hit) r = JSON.parse(hit);
       else { var why = ''; try { n++; r = serp_(p); } catch (e) { if (!/any results/i.test(e.message)) throw e; r = {}; why = '（Google 沒結果）'; }
         if (!why && !r.properties) why = '（' + Object.keys(r).join() + '）';
         r = { properties: (r.properties || (r.name && r.gps_coordinates ? [r] : [])).map(hoSlim_), next: (r.serpapi_pagination || {}).next_page_token || '', why: why };
         try { cache.put(hk, JSON.stringify(r), r.properties.length ? 21600 : 900); } catch (e) {} }
-      log.push(words[i] + '：' + r.properties.length + (r.why || '')); if (r.properties.some(ok)) return { r: r, q: words[i], cached: n === 0, used: n, log: log }; last = r;
+      log.push(words[i][0] + '：' + r.properties.length + (r.why || '')); if (r.properties.some(ok)) return { r: r, q: words[i][0], cached: n === 0, used: n, log: log }; last = r;
     }
     return { r: last || { properties: [] }, q: '', cached: n === 0, used: n, log: log };
   }
   function hoSlim_(h) { return { name: h.name, type: h.type, gps_coordinates: h.gps_coordinates, rate_per_night: h.rate_per_night, total_rate: h.total_rate, extracted_hotel_class: h.extracted_hotel_class, overall_rating: h.overall_rating, reviews: h.reviews, location_rating: h.location_rating,
     amenities: h.amenities, essential_info: h.essential_info, images: (h.images || []).slice(0, 1), link: h.link, property_token: h.property_token, check_in_time: h.check_in_time, check_out_time: h.check_out_time, prices: (h.prices || []).slice(0, 4).map(function (p) { return { source: p.source }; }), free_cancellation: h.free_cancellation, description: String(h.description || '').slice(0, 160) }; }
-  /** 城市的英文全名（例：Takamatsu, Kagawa, Japan）。中文城市名 Google 飯店常常查不到，各國都用英文問才穩 */
+  /** 城市的英文名稱 [Takamatsu, Takamatsu Kagawa Japan]。問的字和語言要一致：12/28 實測，英文介面配中文城市名，高松、維也納、紐約都查不到 */
   function hoCity_(city, country, lat, lng) {
-    var c = CacheService.getScriptCache(), k = 'hc_' + Utilities.base64EncodeWebSafe(city + '|' + country + '|' + lat.toFixed(1) + lng.toFixed(1)).slice(0, 200), hit = c.get(k); if (hit !== null && hit !== undefined) return hit;
+    var c = CacheService.getScriptCache(), k = 'hc2_' + Utilities.base64EncodeWebSafe(city + '|' + country + '|' + lat.toFixed(1) + lng.toFixed(1)).slice(0, 200), hit = c.get(k); if (hit !== null && hit !== undefined) return hit;
     var out = ''; try { use_('g.text'); var j = gplaces_('places:searchText', { textQuery: [country, city].filter(Boolean).join(' '), languageCode: 'en', maxResultCount: 5, locationBias: { circle: { center: { latitude: lat, longitude: lng }, radius: 40000 } } }, 'places.formattedAddress,places.displayName,places.location,places.types');
       var x = (j.places || []).filter(function (p) { return p.location && km_(lat, lng, p.location.latitude, p.location.longitude) < 60 && /locality|administrative_area|sublocality/.test((p.types || []).join(' ')); })[0];
-      if (x) out = String(x.formattedAddress || (x.displayName || {}).text || '').replace(/\d{3,}(-\d+)?/g, '').replace(/\s+,/g, ',').trim(); } catch (e) {}
+if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x.formattedAddress || '').replace(/\d{3,}(-\d+)?/g, '').split(',').map(function (y) { return y.trim(); }).filter(function (y) { return y && y !== nm; }); out = /[a-z]/i.test(nm) ? JSON.stringify([nm, [nm].concat(ad.slice(0, 2)).join(' ')]) : ''; } } catch (e) {}
     c.put(k, out, 21600); return out;
   }
   function hoSearch_(a) {
@@ -669,14 +669,15 @@ var HUB_EXPORT = (function () {
     if (!a.rentals && Number(a.cls) >= 2) params.hotel_class = [2, 3, 4, 5].filter(function (n) { return n >= Number(a.cls); }).join(',');
     if (!a.rentals && a.cancel) params.free_cancellation = 'true';
     if (a.page) params.next_page_token = a.page;
-    var tail = a.rentals ? '' : ' 飯店', ec = city ? hoCity_(city, String(a.country || ''), lat, lng) : '', words = [];
-    if (a.q) words.push(String(a.q)); if (ec) words.push((a.rentals ? 'vacation rentals in ' : 'hotels in ') + ec); if (city) words.push(city + (a.rentals ? ' vacation rentals' : ' hotels'), [a.country, city].filter(Boolean).join(' ') + tail); if (label) words.push([label, city].filter(Boolean).join(' ') + tail);
-    words = words.filter(function (x, i) { return x.trim() && words.indexOf(x) === i; }).slice(0, 3); if (!words.length) throw new Error('沒有城市名稱');
+    var ec = city ? hoCity_(city, String(a.country || ''), lat, lng) : '', words = [];
+    var E2 = ec ? JSON.parse(ec) : [], en = a.rentals ? ' vacation rentals' : ' hotels', zh = a.rentals ? ' 民宿' : ' 飯店'; if (a.q) words.push([String(a.q), 'en']);
+    E2.forEach(function (x) { words.push([x + en, 'en']); }); if (city) words.push([city + zh, 'zh-TW'], [[a.country, city].filter(function (x, i, l) { return x && l.indexOf(x) === i; }).join(' ') + zh, 'zh-TW']); else if (label) words.push([label + zh, 'zh-TW']);
+    words = words.filter(function (x, i) { return x[0].trim() && words.findIndex(function (y) { return y[0] === x[0]; }) === i; }).slice(0, 4); if (!words.length) throw new Error('沒有城市名稱');
     var near = function (h) { var g = h.gps_coordinates || {}; return g.latitude != null && km_(lat, lng, g.latitude, g.longitude) < 40; }, A = hoAsk_(params, words, near), r = A.r;
     var list = (r.properties || []).filter(near).map(function (h) {
-      var g = h.gps_coordinates, hl = g.latitude, hg = g.longitude, ess = h.essential_info || [], sl = 0; ess.forEach(function (e) { var m = String(e).match(/Sleeps\s*(\d+)/i); if (m) sl = Number(m[1]); });
+      var g = h.gps_coordinates, hl = g.latitude, hg = g.longitude, ess = h.essential_info || [], sl = 0; ess.forEach(function (e) { var m = String(e).match(/(?:Sleeps|可住|可容納)\s*(\d+)/i); if (m) sl = Number(m[1]); });
       var st = hoNear_(stations, hl, hg), bg = hoNear_(stations, hl, hg, true), wk = function (d) { return Math.max(1, Math.round(d * 1300 / 75)); };
-      return { name: h.name || '', type: h.type || '', lat: hl, lng: hg, km: Math.round(km_(lat, lng, hl, hg) * 100) / 100,
+      return { name: h.name || '', type: a.rentals ? 'vacation rental' : h.type || '', lat: hl, lng: hg, km: Math.round(km_(lat, lng, hl, hg) * 100) / 100,
         price: ((h.rate_per_night || {}).extracted_lowest) || null, total: ((h.total_rate || {}).extracted_lowest) || null, net: ((h.total_rate || {}).extracted_before_taxes_fees) || null,
         cls: h.extracted_hotel_class || null, rating: h.overall_rating ? Math.round(h.overall_rating * 10) / 10 : null, reviews: h.reviews || 0, locRating: h.location_rating || null,
         amen: h.amenities || [], ess: ess, sleeps: sl, img: ((h.images || [])[0] || {}).thumbnail || '', link: h.link || '', token: h.property_token || '',
@@ -1251,7 +1252,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 65 }; },
+    'ping': function () { return { pong: true, version: 66 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
