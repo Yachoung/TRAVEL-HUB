@@ -999,9 +999,22 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     if (k === '紅葉') return okinawa ? '' : north ? '10 月中旬～下旬' : tohoku || hill || kr ? '10 月下旬～11 月上旬' : '11 月中旬～12 月上旬';
     return { 梅花: '2 月～3 月上旬', 繡球花: '6 月', 薰衣草: north ? '7 月' : '6 月～7 月', 紫藤: '4 月下旬～5 月上旬', 螢火蟲: '5 月下旬～6 月', 玩水: okinawa ? '4 月～10 月' : '7 月～8 月', 滑雪: '12 月～3 月', 樹冰: '1 月～2 月' }[k] || '';
   }
-  function seasons_(text, area) {
+  /** 內文提到附近有滑雪場不算，名稱或類型是滑雪場才寫滑雪 */
+  function seasons_(text, area, self) {
     if (/新加坡|曼谷|吉隆坡|河內|馬尼拉/.test(area)) return [];
-    return SEASON.filter(function (x) { return x[1].test(text); }).map(function (x) { return [x[0], seasonMonth_(x[0], area)]; }).filter(function (x) { return x[1]; }).slice(0, 3).map(function (x) { return x[0] + ' ' + x[1]; });
+    return SEASON.filter(function (x) { return x[1].test(text) && (x[0] !== '滑雪' || self === undefined || /スキー|滑雪|ski/i.test(self)); }).map(function (x) { return [x[0], seasonMonth_(x[0], area)]; }).filter(function (x) { return x[1]; }).slice(0, 3).map(function (x) { return x[0] + ' ' + x[1]; });
+  }
+  /** 介紹還是日文嗎：扣掉景點自己的名字，還有 3 個以上平假名就算 */
+  function stillJa_(t, name) { return (String(t || '').split(String(name || '\n')).join('').match(/[\u3041-\u3096]/g) || []).length >= 3; }
+  /** 日文介紹翻成中文。翻完還是日文的再翻一次，仍然不行就空白，不存日文 */
+  function toZh_(list) {
+    var out = {}, ask = function (ks) {
+      use_('ai.bulk');
+      var g = gemini_([{ text: '你是翻譯。把每段日文景點介紹翻成一到兩句繁體中文（台灣用語，40～80 字），說明這是什麼地方、特色是什麼。只用原文有的內容，不要補充。\n輸出一定要是中文句子，不可以照抄日文，不可以出現平假名；店名、地名裡的假名改成漢字或中文意思。\n例：「甲寺は京都市にある寺院で、紅葉の名所として知られる。」→「甲寺是位於京都市的寺院，以紅葉聞名。」\n只回 JSON：{"a":[{"i":0,"t":"中文介紹"}]}\n\n' + ks.map(function (k) { return '### ' + k + '：' + list[k].n + '\n' + list[k].t.slice(0, 500); }).join('\n\n') }], { fast: true, only: true }).data;
+      (g.a || []).forEach(function (o) { var k = Number(o.i), t = trad_(String(o.t || '')).slice(0, 130); if (list[k] && t && !stillJa_(t, list[k].n)) out[k] = t; });
+    }, all = list.map(function (x, k) { return k; });
+    ask(all); var again = all.filter(function (k) { return !out[k]; }); if (again.length) ask(again);
+    return out;
   }
   /** 取前兩三句，約 90 字，不切在句子中間 */
   function lead_(x) {
@@ -1501,7 +1514,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 76 }; },
+    'ping': function () { return { pong: true, version: 77 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1947,23 +1960,21 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         part.forEach(function (x) {
           var m = String(x.r[13] || '').match(/^https?:\/\/(zh|ja)\.wikipedia\.org\/wiki\/(.+)$/), jp = !/新加坡|曼谷|吉隆坡|河內|馬尼拉|首爾|釜山/.test(x.r[6]);
           if (m && m[1] === 'zh') q.push({ x: x, k: 'zh', url: 'https://zh.wikipedia.org/api/rest_v1/page/summary/' + m[2] });
-          var jt = m && m[1] === 'ja' ? m[2] : jp && x.r[2] ? encodeURIComponent(x.r[2]) : ''; if (jt) q.push({ x: x, k: 'ja', url: 'https://ja.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts&explaintext=1&redirects=1&titles=' + jt });
+          var jt = m && m[1] === 'ja' ? m[2] : jp && x.r[2] ? encodeURIComponent(x.r[2]) : ''; if (jt) q.push({ x: x, k: 'ja', url: 'https://ja.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts%7Cpageprops&ppprop=disambiguation&explaintext=1&redirects=1&titles=' + jt });
         });
         var res = q.length ? UrlFetchApp.fetchAll(q.map(function (y) { return { url: y.url, muteHttpExceptions: true, headers: UA }; })) : [], busy = false;
         res.forEach(function (r, k) {
           var c = r.getResponseCode(), y = q[k]; if (c === 429 || c >= 500) { busy = true; y.x.busy = true; return; } if (c !== 200) return;
-          try { var j = JSON.parse(r.getContentText()); if (y.k === 'zh') y.x.zh = j.type === 'disambiguation' ? '' : j.extract || ''; else y.x.ja = ((((j.query || {}).pages || [])[0]) || {}).extract || ''; } catch (e) {}
+          try { var j = JSON.parse(r.getContentText()); if (y.k === 'zh') y.x.zh = j.type === 'disambiguation' ? '' : j.extract || ''; else { var pg = ((j.query || {}).pages || [])[0] || {}; y.x.ja = (pg.pageprops || {}).disambiguation !== undefined ? '' : pg.extract || ''; } } catch (e) {}
         });
         var ask = part.filter(function (x) { return !x.busy && !(x.zh && x.zh.length > 25) && x.ja && x.ja.length > 25; }), tr = {};
         if (ask.length) try {
-          use_('ai.bulk'); ai++;
-          var g = gemini_([{ text: '把每段日文景點介紹濃縮成一到兩句繁體中文（台灣用語，40～80 字），說明這是什麼地方、特色是什麼。只用原文有的內容，不要補充。地名、人名用漢字。只回 JSON：{"a":[{"i":0,"t":"…"}]}\n\n' + ask.map(function (x, k) { return '### ' + k + '：' + x.r[2] + '\n' + x.ja.slice(0, 500); }).join('\n\n') }], { fast: true, only: true }).data;
-          (g.a || []).forEach(function (o) { tr[Number(o.i)] = trad_(String(o.t || '')).slice(0, 130); });
+          ai++; tr = toZh_(ask.map(function (x) { return { n: String(x.r[2] || x.r[1]), t: x.ja }; }));
         } catch (e) { ask.forEach(function (x) { x.busy = true; }); why = String(e.message).slice(0, 220); if (/上限|per ?day|limit: 0/i.test(e.message) || ++miss > 4) { left = []; } else Utilities.sleep(/quota|rate|exhausted/i.test(e.message) ? 30000 : 8000); }   // 只有當天額度用完才停；每分鐘上限、忙線就等一下再試
         ask.forEach(function (x, k) { x.tr = tr[k] || ''; });
         part.forEach(function (x) {
           if (x.busy) { bad++; return; }
-          sh.getRange(x.i + 2, 22, 1, 3).setValues([[x.zh && x.zh.length > 25 ? trad_(lead_(x.zh)) : x.tr || '', seasons_((x.ja || '') + (x.zh || ''), String(x.r[6])).join('；'), Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd')]]); done++;
+          sh.getRange(x.i + 2, 22, 1, 3).setValues([[x.zh && x.zh.length > 25 ? trad_(lead_(x.zh)) : x.tr || '', seasons_((x.ja || '') + (x.zh || ''), String(x.r[6]), [x.r[1], x.r[2], x.r[4]].join(' ')).join('；'), Utilities.formatDate(new Date(), 'Asia/Taipei', 'yyyy-MM-dd')]]); done++;
         });
         Utilities.sleep(busy ? 15000 : 900); if (busy) size = 4;
       }
