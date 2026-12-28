@@ -55,6 +55,11 @@ test('攜帶提醒由程式判斷：肉、半熟蛋、生鮮蔬果不能帶；�
   const C = Object.fromEntries(list(f).map((x) => [x.name, x.carry.join()])); A.match(C['骨付鳥肉'], /含肉/); A.equal(C['牛奶糖'], ''); A.equal(C['雞蛋饅頭'], ''); A.match(C['橄欖油'], /托運/); A.match(C['伊予柑'], /生鮮/); A.match(C['義式火腿'], /含肉/); A.equal(C['水晶杯'], '易碎'); A.equal(C['牛皮錢包'], '');
   A.deepEqual(f.call('sp.import', { items: [{ city: 'X', name: '沒來源', cat: '零食' }] }).bad, ['沒來源']);
 });
+test('真的 AI 12/28 第一次跑出來的錯：醬油餅不是液體、果醬可以帶、蠟燭不算易碎、同一種巧克力球只留一筆', () => {
+  const f = mk(), it = (name, local, cat, k, pick) => ({ city: '奧地利全國', country: '奧地利', cat, name, local, k, pick, src: [{ name: 't', url: 'https://x.y/' + encodeURIComponent(local) }] });
+  f.call('sp.import', { items: [it('醬油餅', '醤油餅', '零食'), it('杏桃果醬', 'Marillenmarmelade', '特色產品', ['fruit', 'liquid']), it('蜂蠟蠟燭', 'candles', '手工藝品', ['fragile'], '蠟燭'), it('莫札特球', 'Mozartkugel', '零食'), it('薩爾斯堡莫札特球', 'Salzburger Mozartkugeln', '零食'), it('醬油', '醤油', '特色產品'), it('鮮草莓', 'Strawberry', '特色產品', ['fruit'])] });
+  const L = list(f), C = Object.fromEntries(L.map((x) => [x.name, x.carry.join()])); A.deepEqual(C, { 醬油餅: '', 杏桃果醬: '液體，要托運', 蜂蠟蠟燭: '', 莫札特球: '', 醬油: '液體，要托運', 鮮草莓: '生鮮蔬果，不能帶回台灣' }); A.equal(L.find((x) => x.name === '莫札特球').src.length, 2);
+});
 test('收藏的影片提到的商品也放進來；表裡沒有的城市自己查縣和英文名；權限', () => {
   const f = mk([{ id: 'src_01MA0Z5SP815D69CF6Q7Z0AX51', kind: 'source', trip: null, v: 1, data: { city: '松山', url: 'https://youtu.be/x', platform: 'YouTube', souvenirs: [{ name: '橘子果凍', where: '道後商店街', note: '一口大小' }, { name: '薄墨羊羹' }] } }]); f.call('sp.run', { city: '松山' });
   const L = list(f), j = L.find((x) => x.name === '橘子果凍'); A.equal(j.src[0].name, '收藏的YouTube'); A.equal(L.find((x) => x.name === '薄墨羊羹').src.length, 2);

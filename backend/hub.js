@@ -1319,10 +1319,10 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     if (cat === '當地品牌') return []; var food = cat !== '手工藝品', clean = t.replace(/牛[奶乳軋]|鶏卵|雞蛋|雞卵|蝸牛|牛皮/g, '');
     if (food && (has('meat') || /肉|牛|豚|豬|猪|鶏|雞|鴨|鵝|ハム|ソーセージ|ベーコン|火腿|香腸|\b(?:ham|sausage|salami|bacon|beef|pork|chicken|duck|jerky|speck|jam[oó]n|prosciutto)\b/i.test(clean))) out.push('含肉，不能帶回台灣');
     if (food && has('egg')) out.push('蛋沒全熟，不能帶回台灣');
-    if (food && has('fruit')) out.push('生鮮蔬果，不能帶回台灣');
+    if (food && has('fruit') && !/醬|凍|乾|糖|汁|酒|油|醋|茶|餅|糕|ジャム|ゼリー|ジュース|ドライ|\b(?:jam|jelly|dried|juice|candied|tea|syrup)\b|marmelade/i.test(t)) out.push('生鮮蔬果，不能帶回台灣');
     if (has('cold')) out.push('要冷藏');
-    if (has('liquid') || (food && /酒|醬油|醤油(?: |$)|油(?: |$)|オイル|ソース|ワイン|ビール|\b(?:wine|beer|oil|sauce|vinegar|liqueur|whisky|brandy|sake|syrup)\b/i.test(t))) out.push('液體，要托運');
-    if (has('fragile') || (!food && /焼$|燒$|陶|磁|瓷|ガラス|玻璃|水晶|\b(?:pottery|ceramics?|porcelain|glass|crystal)\b/i.test(t))) out.push('易碎');
+    if (has('liquid') || (cat === '特色產品' && /酒|醬油|醤油(?: |$)|油(?: |$)|オイル|ソース|ワイン|ビール|\b(?:wine|beer|oil|sauce|vinegar|liqueur|whisky|brandy|sake|syrup)\b/i.test(t))) out.push('液體，要托運');
+    if ((has('fragile') && !/皂|蠟燭|soap|candle/i.test(t)) || (!food && /焼$|燒$|陶|磁|瓷|ガラス|玻璃|水晶|\b(?:pottery|ceramics?|porcelain|glass|crystal)\b/i.test(t))) out.push('易碎');
     return out;
   }
   /** 放進名產庫。同一個城市、名稱很像的算同一項：只補空白、加來源、更新日期；你們按過的「不要」不會被改掉 */
@@ -1343,7 +1343,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     sh.appendRow(n); rows.push(n); return 1;
   }
   /** 只差一兩個字的寫法（坊っちゃん団子／坊ちゃん団子）。「羊羹」和「薄墨羊羹」這種包含關係不算同一項 */
-  function spNear_(a, b) { return a.length >= 4 && b.length >= 4 && Math.abs(a.length - b.length) <= 1 && a.charAt(0) === b.charAt(0) && a.slice(-1) === b.slice(-1) && sim_(a, b) >= 0.7; }
+  function spNear_(a, b) {
+    var s = a.length < b.length ? a : b, l = s === a ? b : a; if (s.length >= 8 && /^[a-z\u00c0-\u024f]+$/.test(l) && l.indexOf(s) >= 0) return true;   // Mozartkugel／Salzburger Mozartkugeln
+    return a.length >= 4 && b.length >= 4 && Math.abs(a.length - b.length) <= 1 && a.charAt(0) === b.charAt(0) && a.slice(-1) === b.slice(-1) && sim_(a, b) >= 0.7; }
   /** 沒有列在表裡的城市：到維基百科查英文名和（日本的）縣 */
   function spCity_(city, country) {
     var nat = /^(.+)全國$/.exec(city); if (nat) return { country: nat[1], nat: SP_NAT[nat[1]] || null, en: '', pref: '' };
@@ -1391,9 +1393,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   var SP_ASK = ['下面是介紹「{city}」和附近地區的原文，每段前面有編號。請挑出旅客可以買回家的當地名產，只回 JSON：{"a":[{"s":0,"n":"中文品名","l":"原文品名","c":0,"t":"特色","w":"哪裡買","p":"產地","k":[],"m":"","q":"原文"}]}',
     '1. 只收有名字的商品：零食點心 c=0；茶、麵、調味料、酒、水果等食材或其他特產 c=1；陶器、織品、漆器等手工藝品 c=2；當地特有、可以去逛的品牌或商店（服飾、生活雜貨、文具、保養品、食品）c=3。',
-    '2. 不收：製造公司本身、餐廳現吃的菜、市場和百貨公司、動漫和電器、到處都有的一般商品。c=3 只收這個國家或城市自己的品牌，不收外國品牌、國際精品、台灣很常見的連鎖店、已經停業的。原文說同名的東西在各地都有、不是這裡的特產，也不收。',
+    '2. 不收：製造公司本身、餐廳現吃的菜、市場和百貨公司、動漫和電器、到處都有的一般商品、只寫得出「蠟燭」「香皂」「聖誕餅乾」這種沒有當地特色的泛稱。c=3 只收這個國家或城市自己的品牌，不收外國品牌、國際精品、台灣很常見的連鎖店、已經停業的。原文說同名的東西在各地都有、不是這裡的特產，也不收。',
     '3. s 是編號；l 照抄原文裡的當地語言或英文名稱；q 從那一段照抄 8～40 個字，證明有這項商品。不要用原文沒有的內容，找不到就空白。',
-    '4. n、t、w、p 用繁體中文（台灣用語）。t 用 15～45 字說是什麼、有什麼特色。w 只寫原文提到的地點，沒寫就空白。p 是做這個東西的市或町，沒寫就空白。不要寫價錢、營業時間。',
+    '4. n、t、w、p 用繁體中文（台灣用語）。t 用 15～45 字說是什麼、怎麼做、有什麼特色，只寫原文有的事實，不要加「深受歡迎」「甜美可口」「造型精美」這類原文沒有的形容。w、p 的外國地名寫中文。w 只寫原文提到的地點，沒寫就空白。p 是做這個東西的市或町，沒寫就空白。不要寫價錢、營業時間。',
     '5. k 只能放：meat（含肉）、egg（蛋沒全熟）、fruit（新鮮蔬果）、cold（要冷藏）、liquid（液體）、fragile（易碎）。原文看得出來才放。最多 30 項。',
     '6. 手工藝品（c=2）只收一般人會順手買、平價、可以放進手提包的小東西，m 從這些選最符合的一種：' + SP_SMALL.join('、') + '。選不出來、或本來就貴、體積大的（家具、和服、地毯、珠寶、古董、大型陶瓷），整項不要列。其他類的 m 空白。c=3 的 n 用大家常叫的名字（沒有中文名就寫原文），t 說賣什麼、是什麼風格。'].join('\n');
   function spAsk_(city, T) {
@@ -1460,7 +1462,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 70 }; },
+    'ping': function () { return { pong: true, version: 71 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
