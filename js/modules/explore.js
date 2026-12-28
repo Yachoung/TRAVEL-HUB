@@ -31,7 +31,7 @@
       if (parts[1]) return TH.video.result(view, parts[1]);
       await TH.video.home(view, segHTML()); return bindSeg(view);
     }
-    if (parts[0] === 'gift') { mode = 'gift'; await TH.souvenir.render(view, segHTML()); return bindSeg(view); }
+    if (parts[0] === 'gift') { mode = 'gift'; await TH.souvenir.render(view, segHTML(), parts); return bindSeg(view); }
     if (mode === 'video' || mode === 'gift') mode = 'mine';
     return mode === 'lib' ? lib(view) : list(view);
   }

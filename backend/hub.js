@@ -1281,16 +1281,226 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     });
     return { wrote: n, looked: todo.length, left: total - todo.length };
   }
+  /* ---------- 名產庫：每天 2 個城市，記各地可以買回家的名產（使用者 2026-12-28） ----------
+   * 來源只用可以自由使用的：維基百科（日本各縣的土產點心和國家指定工藝品、各國的點心分類）、維基導遊的 Buy／Eat，加上全家收藏的影片裡提到的商品。
+   * 不用 Reddit（2025-11 起要審核，2026-10-31 起不收新申請）、不抓部落格。AI 只負責翻譯和分類，每一項都要在原文找得到。
+   * 工作表 special 只記「有哪些名產」；要買、已買記在各自的伴手禮清單（souvenir），更新名產不會動到。 */
+  var SP_COLS = 15;   // id, country, city, cat, name, local, why, where, made, carry, src, first, last, hide, pick
+  var SP_CAT = ['零食', '特色產品', '手工藝品', '當地品牌'], SP_DAY = 2, SP_TRY = 4;
+  /* 手工藝品只收平價、小件的（使用者 2026-12-28）。一定要選得出下面其中一種小東西才收；大件、貴重的直接不要。來源沒有價錢，所以是照種類判斷 */
+  var SP_SMALL = '小碟、杯子、小碗、筷子、筷架、湯匙、扇子、手帕、頭巾、襪子、零錢包、小布包、書籤、明信片、便條紙、磁鐵、吊飾、鑰匙圈、胸針、耳環、髮飾、手環、杯墊、桌巾、小盒子、香皂、蠟燭、線香、小玩偶、小擺飾、木頭玩具、餅乾模、鈴鐺、口簧琴、童玩'.split('、');
+  var SP_BIG = /家具|箪笥|衣櫃|櫃子|桌子|椅子|佛壇|仏壇|神轎|屏風|地毯|絨毯|掛毯|和服|着物|韓服|訂製|西裝|長袍|石灯籠|石燈籠|石材|石工|瓦$|障子|欄間|榻榻米|畳|大鼓|太鼓|和傘|珠寶|鑽石|寶石|黃金|古董|手錶|名錶|皮草|盔甲|刀劍|日本刀|\b(?:furniture|carpets?|rugs?|kilims?|tapestr\w+|kimonos?|hanbok|suits?|jewel\w*|diamonds?|gold|antiques?|watch(?:es)?|furs?|swords?|chandeliers?|paintings?)\b/i;
+  /* 城市 → [國家, 維基導遊英文名, 日本的縣]。行程裡有、這裡沒有的城市會自己去維基百科查 */
+  var SP_CITY = (function () {
+    var o = {};
+    ('日本:東京 Tokyo 東京都,京都 Kyoto 京都府,大阪 Osaka 大阪府,札幌 Sapporo 北海道,小樽 Otaru 北海道,函館 Hakodate 北海道,高松 Takamatsu 香川県,松山 Matsuyama 愛媛県,福岡 Fukuoka 福岡県,沖繩 Naha 沖縄県,名古屋 Nagoya 愛知県,金澤 Kanazawa 石川県,廣島 Hiroshima 広島県,神戶 Kobe 兵庫県,奈良 Nara 奈良県,仙台 Sendai 宮城県,青森 Aomori 青森県,盛岡 Morioka 岩手県,橫濱 Yokohama 神奈川県,熊本 Kumamoto 熊本県,長崎 Nagasaki 長崎県,鹿兒島 Kagoshima 鹿児島県,別府 Beppu 大分県,岡山 Okayama 岡山県,高知 Kochi 高知県,德島 Tokushima 徳島県,高山 Takayama 岐阜県,富山 Toyama 富山県,靜岡 Shizuoka 静岡県,伊勢 Ise 三重県' +
+      ';韓國:首爾 Seoul,釜山 Busan,慶州 Gyeongju,全州 Jeonju;越南:河內 Hanoi,峴港 Da_Nang,會安 Hoi_An,胡志明市 Ho_Chi_Minh_City;泰國:曼谷 Bangkok,清邁 Chiang_Mai,普吉 Phuket;新加坡:新加坡 Singapore;馬來西亞:吉隆坡 Kuala_Lumpur,檳城 George_Town_(Malaysia),馬六甲 Malacca;印尼:峇里島 Bali' +
+      ';奧地利:維也納 Vienna,薩爾斯堡 Salzburg;德國:慕尼黑 Munich,柏林 Berlin;捷克:布拉格 Prague;瑞士:蘇黎世 Zurich,琉森 Lucerne;法國:巴黎 Paris,里昂 Lyon;義大利:羅馬 Rome,佛羅倫斯 Florence,威尼斯 Venice,米蘭 Milan;英國:倫敦 London,愛丁堡 Edinburgh;西班牙:巴塞隆納 Barcelona,馬德里 Madrid;葡萄牙:里斯本 Lisbon,波多 Porto;荷蘭:阿姆斯特丹 Amsterdam;比利時:布魯塞爾 Brussels;匈牙利:布達佩斯 Budapest;土耳其:伊斯坦堡 Istanbul' +
+      ';美國:紐約 New_York_City,舊金山 San_Francisco,洛杉磯 Los_Angeles;加拿大:溫哥華 Vancouver,多倫多 Toronto;澳洲:雪梨 Sydney,墨爾本 Melbourne;紐西蘭:奧克蘭 Auckland,皇后鎮 Queenstown_(New_Zealand);菲律賓:馬尼拉 Manila,宿霧 Cebu_City;柬埔寨:暹粒 Siem_Reap;希臘:雅典 Athens;波蘭:克拉科夫 Kraków;克羅埃西亞:杜布羅夫尼克 Dubrovnik;丹麥:哥本哈根 Copenhagen;瑞典:斯德哥爾摩 Stockholm;挪威:奧斯陸 Oslo;芬蘭:赫爾辛基 Helsinki;冰島:雷克雅維克 Reykjavík;摩洛哥:馬拉喀什 Marrakech;台灣:台北 Taipei,花蓮 Hualien,澎湖 Penghu').split(';').forEach(function (g) {
+      var c = g.split(':'); c[1].split(',').forEach(function (x) { var p = x.split(' '); o[p[0]] = [c[0], p[1], p[2] || '']; });
+    });
+    return o;
+  })();
+  /* 國家 → [維基導遊的國家頁, 維基百科的點心、當地品牌分類]。每個國家記成「奧地利全國」一份，各城市共用。日本的點心用縣，這裡只抓品牌 */
+  var SP_NAT = { 日本: ['', 'Clothing brands of Japan'], 韓國: ['South Korea', 'Korean confectionery|South Korean snack foods|Korean handicrafts|Clothing brands of South Korea|Cosmetics brands of South Korea'], 越南: ['Vietnam', 'Vietnamese snack foods'], 泰國: ['Thailand', 'Thai desserts and snacks|Clothing companies of Thailand'], 新加坡: ['Singapore', ''], 馬來西亞: ['Malaysia', 'Malaysian snack foods'], 印尼: ['Indonesia', 'Indonesian snack foods'], 奧地利: ['Austria', 'Austrian confectionery'], 德國: ['Germany', 'German confectionery|Clothing brands of Germany'], 捷克: ['Czech Republic', ''], 瑞士: ['Switzerland', 'Swiss confectionery|Clothing companies of Switzerland'], 法國: ['France', 'French confectionery|Clothing brands of France'], 義大利: ['Italy', 'Italian confectionery|Clothing brands of Italy'], 英國: ['United Kingdom', 'British confectionery|Clothing brands of the United Kingdom'], 西班牙: ['Spain', 'Spanish confectionery|Clothing brands of Spain'], 葡萄牙: ['Portugal', 'Portuguese confectionery|Clothing brands of Portugal'], 荷蘭: ['Netherlands', 'Dutch confectionery|Clothing brands of the Netherlands'], 比利時: ['Belgium', 'Belgian confectionery|Clothing brands of Belgium'], 匈牙利: ['Hungary', 'Hungarian confectionery'], 土耳其: ['Turkey', 'Turkish confectionery|Clothing brands of Turkey'], 美國: ['United States of America', 'American confectionery|Clothing brands of the United States'], 加拿大: ['Canada', 'Canadian confectionery|Clothing brands of Canada'], 澳洲: ['Australia', 'Australian confectionery|Clothing brands of Australia'], 紐西蘭: ['New Zealand', 'New Zealand confectionery|Clothing companies of New Zealand'], 菲律賓: ['Philippines', 'Clothing brands of the Philippines'], 柬埔寨: ['Cambodia', ''], 希臘: ['Greece', ''], 波蘭: ['Poland', ''], 克羅埃西亞: ['Croatia', 'Clothing brands of Croatia'], 丹麥: ['Denmark', 'Clothing brands of Denmark'], 瑞典: ['Sweden', 'Clothing brands of Sweden'], 挪威: ['Norway', 'Clothing companies of Norway'], 芬蘭: ['Finland', ''], 冰島: ['Iceland', ''], 摩洛哥: ['Morocco', ''], 台灣: ['Taiwan', 'Taiwanese confectionery|Clothing brands of Taiwan'] };
+  /** 排隊順序：各國輪流，不會先抓完日本才輪到別國（使用者 2026-12-28：不要只有日本） */
+  function spOrder_() {
+    var g = {}, out = []; Object.keys(SP_CITY).forEach(function (c) { var n = SP_CITY[c][0]; (g[n] = g[n] || (SP_NAT[n] ? [n + '全國'] : [])).push(c); });
+    for (var i = 0, more = true; more; i++) { more = false; Object.keys(g).forEach(function (n) { if (g[n][i]) { out.push(g[n][i]); more = true; } }); } return out;
+  }
+  function spSheet_() { var sh = sheet_('special'); if (!sh) { sh = ss_().insertSheet('special'); sh.appendRow(['id', 'country', 'city', 'cat', 'name', 'local', 'why', 'where', 'made', 'carry', 'src', 'first', 'last', 'hide', 'pick']); } return sh; }
+  function spRows_(sh) { var n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, SP_COLS).getValues(); }
+  function spJson_(k) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(k) || '{}'); } catch (e) { return {}; } }
+  function spSave_(k, o) { PropertiesService.getScriptProperties().setProperty(k, JSON.stringify(o)); }
+  function spName_(c) { c = String(c || '').trim(); if (SP_CITY[c]) return c; var s = c.replace(/[市縣县府]$/, ''); return s.length >= 2 ? s : c; }
+  /** 攜帶提醒。用程式判斷，不讓 AI 決定能不能帶：寧可多提醒。規定來源：防檢署（2026-03 說明，2026-12-28 查） */
+  function spCarry_(cat, name, local, kinds) {
+    var t = name + ' ' + local, k = kinds || [], has = function (x) { return k.indexOf(x) >= 0; }, out = [];
+    if (cat === '當地品牌') return []; var food = cat !== '手工藝品', clean = t.replace(/牛[奶乳軋]|鶏卵|雞蛋|雞卵|蝸牛|牛皮/g, '');
+    if (food && (has('meat') || /肉|牛|豚|豬|猪|鶏|雞|鴨|鵝|ハム|ソーセージ|ベーコン|火腿|香腸|\b(?:ham|sausage|salami|bacon|beef|pork|chicken|duck|jerky|speck|jam[oó]n|prosciutto)\b/i.test(clean))) out.push('含肉，不能帶回台灣');
+    if (food && has('egg')) out.push('蛋沒全熟，不能帶回台灣');
+    if (food && has('fruit')) out.push('生鮮蔬果，不能帶回台灣');
+    if (has('cold')) out.push('要冷藏');
+    if (has('liquid') || (food && /酒|醬油|醤油(?: |$)|油(?: |$)|オイル|ソース|ワイン|ビール|\b(?:wine|beer|oil|sauce|vinegar|liqueur|whisky|brandy|sake|syrup)\b/i.test(t))) out.push('液體，要托運');
+    if (has('fragile') || (!food && /焼$|燒$|陶|磁|瓷|ガラス|玻璃|水晶|\b(?:pottery|ceramics?|porcelain|glass|crystal)\b/i.test(t))) out.push('易碎');
+    return out;
+  }
+  /** 放進名產庫。同一個城市、名稱很像的算同一項：只補空白、加來源、更新日期；你們按過的「不要」不會被改掉 */
+  function spPut_(sh, rows, x) {
+    var t = today_(), nl = norm_(x.local), nn = norm_(x.name), hit = -1;
+    for (var i = 0; i < rows.length && hit < 0; i++) {
+      var r = rows[i]; if (r[2] !== x.city) continue; var a = norm_(r[5]), b = norm_(r[4]);
+      if ((nl && a && (a === nl || spNear_(a, nl))) || (nn && b && b === nn) || (nl && b === nl) || (nn && a === nn)) hit = i;
+    }
+    if (hit >= 0) {
+      var o = rows[hit], src = JSON.parse(o[10] || '[]');
+      (x.src || []).forEach(function (s) { if (!src.some(function (q) { return q.url === s.url; })) src.push(s); });
+      [[5, 'local'], [6, 'why'], [7, 'where'], [8, 'made'], [14, 'pick']].forEach(function (m) { if (!o[m[0]] && x[m[1]]) o[m[0]] = x[m[1]]; });
+      var c = o[9] ? String(o[9]).split('、') : []; (x.carry || []).forEach(function (q) { if (c.indexOf(q) < 0) c.push(q); });
+      o[9] = c.join('、'); o[10] = JSON.stringify(src.slice(0, 8)); o[12] = t; sh.getRange(hit + 2, 1, 1, SP_COLS).setValues([o]); return 0;
+    }
+    var n = [newId_('spc'), x.country, x.city, x.cat, x.name, x.local, x.why || '', x.where || '', x.made || '', (x.carry || []).join('、'), JSON.stringify((x.src || []).slice(0, 8)), t, t, '', x.pick || ''];
+    sh.appendRow(n); rows.push(n); return 1;
+  }
+  /** 只差一兩個字的寫法（坊っちゃん団子／坊ちゃん団子）。「羊羹」和「薄墨羊羹」這種包含關係不算同一項 */
+  function spNear_(a, b) { return a.length >= 4 && b.length >= 4 && Math.abs(a.length - b.length) <= 1 && a.charAt(0) === b.charAt(0) && a.slice(-1) === b.slice(-1) && sim_(a, b) >= 0.7; }
+  /** 沒有列在表裡的城市：到維基百科查英文名和（日本的）縣 */
+  function spCity_(city, country) {
+    var nat = /^(.+)全國$/.exec(city); if (nat) return { country: nat[1], nat: SP_NAT[nat[1]] || null, en: '', pref: '' };
+    if (SP_CITY[city]) return { country: SP_CITY[city][0], en: SP_CITY[city][1], pref: SP_CITY[city][2] };
+    var out = { country: country || '', en: '', pref: '' };
+    var p = ((getJson_('https://zh.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=langlinks&lllang=en&redirects=1&titles=' + encodeURIComponent(city)).query || {}).pages || [])[0];
+    out.en = String((((p || {}).langlinks || [])[0] || {}).title || '').replace(/,.*$/, '').replace(/ /g, '_');
+    if (/日本/.test(out.country)) {
+      ((getJson_('https://ja.wikipedia.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts&exintro=1&explaintext=1&exlimit=max&exchars=200&redirects=1&titles=' + [city + '市', city + '町', city].map(encodeURIComponent).join('%7C')).query || {}).pages || []).some(function (q) {
+        var m = String(q.extract || '').match(/(北海道|東京都|(?:京都|大阪)府|(?:神奈川|和歌山|鹿児島)県|[\u4e00-\u9fff]{2}県)/); if (m) out.pref = m[1]; return !!m;
+      });
+    }
+    return out;
+  }
+  /** 一個城市的原文，每段都有名稱和網址 */
+  function spTexts_(info) {
+    var out = [], ja = 'https://ja.wikipedia.org/w/api.php?format=json&formatversion=2&action=', ex = 'query&prop=extracts&exintro=1&explaintext=1&exlimit=max&exchars=300&redirects=1', page = function (p) { return { name: '維基百科（日文）', url: 'https://ja.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')), title: p.title, text: p.title + '：' + String(p.extract || '').trim() }; };
+    netFail = false;
+    if (info.pref) {
+      ((getJson_(ja + ex + '&generator=categorymembers&gcmlimit=20&gcmnamespace=0&gcmtitle=' + encodeURIComponent('Category:' + info.pref + 'の土産菓子')).query || {}).pages || []).forEach(function (p) { if (String(p.extract || '').trim().length >= 12) out.push(page(p)); });
+      var wt = String((getJson_(ja + 'parse&prop=wikitext&redirects=1&page=' + encodeURIComponent('日本の伝統工芸品の一覧')).parse || {}).wikitext || '');
+      var sec = wt.split(/\n(?==+ *[^=\n]+ *=+)/).filter(function (s) { var h = (s.match(/^=+ *([^=\n]+?) *=+/) || [])[1]; return h && (h === info.pref || h === info.pref.replace(/[都府県]$/, '') || (info.pref === '北海道' && h === '北海道地方')); })[0] || '';
+      var L = []; sec.replace(/'''\[\[([^\]|#]+)(?:\|[^\]]*)?\]\]'''/g, function (m, a) { L.push(a); return m; });   // 粗體＝國家指定
+      if (L.length) ((getJson_(ja + ex + '&titles=' + L.slice(0, 15).map(encodeURIComponent).join('%7C')).query || {}).pages || []).forEach(function (p) { if (String(p.extract || '').trim().length >= 12) out.push(page(p)); });
+    }
+    var voy = function (title, parts) {
+      var v = ((getJson_('https://en.wikivoyage.org/w/api.php?format=json&formatversion=2&action=query&prop=extracts&explaintext=1&redirects=1&titles=' + encodeURIComponent(title.replace(/_/g, ' '))).query || {}).pages || [])[0];
+      var body = String((v || {}).extract || '').split(/\n(?=== [^=])/);
+      parts.forEach(function (s) {
+        var x = body.filter(function (q) { return q.indexOf('== ' + s[0] + ' ==') === 0; })[0]; if (x) x = x.split(/\n(?====)/).filter(function (q) { return !/^=+ *(?:Money|ATMs?|Currency|Costs?|Tipping|Tax|Credit|Banks?|Banking|Bargaining|Cashless|Price|Acceptance|Opening|Exchange|Dietary|Restaurants|Etiquette)/i.test(q); }).join('\n');
+        if (x && x.length > 80) out.push({ name: '維基導遊（英文）', url: 'https://en.wikivoyage.org/wiki/' + encodeURIComponent(v.title.replace(/ /g, '_')) + '#' + s[0], title: '', text: x.slice(0, s[1]) });
+      });
+    };
+    if (info.en) voy(info.en, [['Buy', 6500], ['Eat', 3500]]);
+    if (info.nat) {
+      if (info.nat[0]) voy(info.nat[0], [['Buy', 8000]]);
+      var en = 'https://en.wikipedia.org/', seen = {};
+      info.nat[1].split('|').filter(Boolean).forEach(function (c) {
+        ((getJson_(en + 'w/api.php?format=json&formatversion=2&action=query&prop=extracts&exintro=1&explaintext=1&exlimit=max&exchars=260&generator=search&gsrlimit=20&gsrsort=incoming_links_desc&gsrsearch=' + encodeURIComponent('incategory:"' + c + '"')).query || {}).pages || []).forEach(function (p) {   // 知名的先
+          if (seen[p.title] || String(p.extract || '').length < 30 || /^List of/.test(p.title)) return; seen[p.title] = 1; out.push({ name: '維基百科（英文）', url: en + 'wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')), title: p.title, text: p.title + '：' + p.extract });
+        });
+      });
+    }
+    return out;
+  }
+  var SP_ASK = ['下面是介紹「{city}」和附近地區的原文，每段前面有編號。請挑出旅客可以買回家的當地名產，只回 JSON：{"a":[{"s":0,"n":"中文品名","l":"原文品名","c":0,"t":"特色","w":"哪裡買","p":"產地","k":[],"m":"","q":"原文"}]}',
+    '1. 只收有名字的商品：零食點心 c=0；茶、麵、調味料、酒、水果等食材或其他特產 c=1；陶器、織品、漆器等手工藝品 c=2；當地特有、可以去逛的品牌或商店（服飾、生活雜貨、文具、保養品、食品）c=3。',
+    '2. 不收：製造公司本身、餐廳現吃的菜、市場和百貨公司、動漫和電器、到處都有的一般商品。c=3 只收這個國家或城市自己的品牌，不收外國品牌、國際精品、台灣很常見的連鎖店、已經停業的。原文說同名的東西在各地都有、不是這裡的特產，也不收。',
+    '3. s 是編號；l 照抄原文裡的當地語言或英文名稱；q 從那一段照抄 8～40 個字，證明有這項商品。不要用原文沒有的內容，找不到就空白。',
+    '4. n、t、w、p 用繁體中文（台灣用語）。t 用 15～45 字說是什麼、有什麼特色。w 只寫原文提到的地點，沒寫就空白。p 是做這個東西的市或町，沒寫就空白。不要寫價錢、營業時間。',
+    '5. k 只能放：meat（含肉）、egg（蛋沒全熟）、fruit（新鮮蔬果）、cold（要冷藏）、liquid（液體）、fragile（易碎）。原文看得出來才放。最多 30 項。',
+    '6. 手工藝品（c=2）只收一般人會順手買、平價、可以放進手提包的小東西，m 從這些選最符合的一種：' + SP_SMALL.join('、') + '。選不出來、或本來就貴、體積大的（家具、和服、地毯、珠寶、古董、大型陶瓷），整項不要列。其他類的 m 空白。c=3 的 n 用大家常叫的名字（沒有中文名就寫原文），t 說賣什麼、是什麼風格。'].join('\n');
+  function spAsk_(city, T) {
+    if (!T.length) return [];
+    use_('ai.bulk');
+    var a = gemini_([{ text: SP_ASK.replace('{city}', city) + '\n\n' + T.map(function (x, i) { return '### ' + i + '\n' + x.text; }).join('\n\n') }], { fast: true, only: true }).data.a || [], seen = {};
+    return a.map(function (x) {
+      var s = T[Number(x.s)], q = sq_(x.q), body = s && sq_(s.text), l = String(x.l || '').trim().slice(0, 60), n = trad_(String(x.n || '')).trim().slice(0, 40), t = trad_(String(x.t || '')).trim().slice(0, 80);
+      if (!s || q.length < 6 || body.indexOf(q) < 0 || !n || t.length < 4) return null;            // 原文找不到就不要
+      if (!l || body.toLowerCase().indexOf(sq_(l).toLowerCase()) < 0) l = s.title.replace(/ *\(.*\)$/, ''); if (!l) return null;
+      if (/[0-9０-９,]+ *(?:日圓|円|元|歐元|美元|韓元)|\d{1,2}:\d{2}/.test(t)) return null;
+      if (Number(x.c) === 2 && (SP_SMALL.indexOf(String(x.m || '').trim()) < 0 || SP_BIG.test(n + ' ' + l))) return null;   // 手工藝品：平價小件才收
+      var k = norm_(l); if (seen[k]) return null; seen[k] = 1; var cat = SP_CAT[Number(x.c)] || SP_CAT[1];
+      return { cat: cat, name: n, local: l, why: t, where: trad_(String(x.w || '')).trim().slice(0, 40), made: trad_(String(x.p || '')).trim().slice(0, 20), carry: spCarry_(cat, n, l, x.k), pick: cat === SP_CAT[2] ? String(x.m).trim() : '', src: [{ name: s.name, url: s.url }] };
+    }).filter(Boolean);
+  }
+  /** 全家收藏的影片、文章裡提到的商品：分析時就整理好了，直接用，不再問 AI */
+  function spVideos_(city) {
+    var out = [];
+    readDocs_().rows.forEach(function (r) {
+      if (r[1] !== 'source' || r[5]) return; var d = JSON.parse(r[3]).data || {}; if (String(d.city || '').indexOf(city) < 0 || !/^https?:/.test(d.url || '')) return;
+      (d.souvenirs || []).forEach(function (x) {
+        var n = String(x.name || '').trim().slice(0, 40); if (n.length < 2) return; var t = n + (x.note || '');
+        var cat = /餅|糖|菓|巧克力|チョコ|仙貝|煎餅|蛋糕|羊羹|饅頭|团子|團子|軟糖|洋芋片|薯條/.test(t) ? '零食' : /燒$|焼$|陶|瓷|漆|織|染|和紙|木雕|扇|傘|手作|刺繡/.test(n) ? '手工藝品' : '特色產品'; if (cat === SP_CAT[2] && SP_BIG.test(n)) return;
+        out.push({ cat: cat, name: n, local: '', why: String(x.note || '').slice(0, 80), where: String(x.where || '').slice(0, 40), made: '', carry: spCarry_(cat, n, '', []), src: [{ name: '收藏的' + (d.platform || '影片'), url: d.url }] });
+      });
+    });
+    return out;
+  }
+  function spRound_(city, country) {
+    city = spName_(city); var info = spCity_(city, country), T = spTexts_(info), busy = netFail, L = spAsk_(city, T).concat(spVideos_(city));
+    if (!L.length && busy) throw new Error('維基百科現在沒有回應，之後會再試');
+    var sh = spSheet_(), rows = spRows_(sh), add = 0;
+    L.forEach(function (x) { x.city = city; x.country = info.country || country || ''; add += spPut_(sh, rows, x); });
+    if (!busy) { var c = spJson_('sp_city'); c[city] = today_(); spSave_('sp_city', c); }
+    return { city: city, found: L.length, added: add, texts: T.length };
+  }
+  /** 輪到誰：還沒出發的旅程先（每 30 天更新），再來是沒抓過的熱門城市，最後是超過 180 天的 */
+  function spNext_() {
+    var done = spJson_('sp_city'), fail = spJson_('sp_fail'), t = today_(), old = function (c, n) { return !done[c] || days_(done[c], t) >= n; }, ok = function (c) { return !fail[c] || days_(fail[c], t) >= 3; }, trips = [];
+    readDocs_().rows.forEach(function (r) {
+      if ((r[1] !== 'trip' && r[1] !== 'gather') || r[5]) return; var d = JSON.parse(r[3]).data || {}; if (d.stage === 'review' || d.on === false || (d.start && d.start <= t)) return;
+      var ns = String(d.country || '').split(/[、，,\/\s]+/).filter(Boolean), cs = (r[1] === 'trip' ? String(d.city || '').split(/[、，,\/・\s]+/) : d.areas || []).filter(Boolean).map(spName_);
+      cs.forEach(function (c) { trips.push({ c: c, n: (SP_CITY[c] || [ns[0] || ''])[0], s: d.start || '9999' }); }); ns.forEach(function (n) { if (SP_NAT[n]) trips.push({ c: n + '全國', n: n, s: d.start || '9999' }); });
+    });
+    trips.sort(function (a, b) { return a.s < b.s ? -1 : a.s > b.s ? 1 : 0; });
+    var hit = trips.filter(function (x) { return x.c.length >= 2 && x.c.length <= 12 && old(x.c, 30) && ok(x.c); })[0]; if (hit) return { city: hit.c, country: hit.n };
+    var all = spOrder_().filter(ok), c = all.filter(function (x) { return !done[x]; })[0] || all.filter(function (x) { return old(x, 180); }).sort(function (a, b) { return done[a] < done[b] ? -1 : 1; })[0];
+    return c ? { city: c, country: (SP_CITY[c] || [c.replace(/全國$/, '')])[0] } : null;
+  }
+  /** 手動找一個城市：這個國家還沒有「全國」那份，就一起找 */
+  function spBoth_(city, country) {
+    var r = spRound_(city, country), n = (SP_CITY[r.city] || [country])[0], k = n + '全國';
+    if (SP_NAT[n] && r.city !== k && !spJson_('sp_city')[k]) try { var q = spRound_(k, n); r.found += q.found; r.added += q.added; } catch (e) { r.why = String(e.message || e).slice(0, 160); }
+    return r;
+  }
+  function spDaily_() {
+    if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) < 5) return null;
+    var t = today_(), s = spJson_('sp_day'); if (s.at !== t) s = { at: t, ok: 0, n: 0 }; if (s.ok >= SP_DAY || s.n >= SP_TRY) return null;
+    var x = spNext_(); s.n++; if (!x) { s.ok = SP_DAY; spSave_('sp_day', s); return null; } spSave_('sp_day', s);   // 先記次數：中途斷掉也不會一直重跑
+    var f = spJson_('sp_fail');
+    try { var r = spRound_(x.city, x.country); s.ok++; spSave_('sp_day', s); if (f[x.city]) { delete f[x.city]; spSave_('sp_fail', f); } return r; }
+    catch (e) { f[x.city] = t; spSave_('sp_fail', f); return { city: x.city, why: String(e.message || e).slice(0, 160) }; }
+  }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 69 }; },
+    'ping': function () { return { pong: true, version: 70 }; },
+    /* ---------- 名產庫 ---------- */
+    /** 有哪些城市、各幾項、最後更新 */
+    'sp.cities': function (a, who) {
+      need_(who, 'viewer'); var o = {}, done = spJson_('sp_city');
+      spRows_(spSheet_()).forEach(function (r) { if (r[13]) return; var k = r[2], x = o[k] = o[k] || { city: k, country: r[1], n: 0, at: done[k] || gaDate_(r[12]) }; x.n++; });
+      Object.keys(done).forEach(function (k) { if (!o[k]) o[k] = { city: k, country: (SP_CITY[k] || [/全國$/.test(k) ? k.replace(/全國$/, '') : ''])[0], n: 0, at: done[k] }; });
+      return { cities: Object.keys(o).map(function (k) { return o[k]; }) };
+    },
+    'sp.list': function (a, who) {
+      need_(who, 'viewer');
+      return { items: spRows_(spSheet_()).filter(function (r) { return (!a.country || r[1] === a.country) && (!a.city || r[2] === spName_(a.city)); }).map(function (r) {
+        return { id: r[0], country: r[1], city: r[2], cat: r[3], name: String(r[4]), local: String(r[5]), why: r[6], where: r[7], made: r[8], carry: r[9] ? String(r[9]).split('、') : [], src: JSON.parse(r[10] || '[]'), first: gaDate_(r[11]), last: gaDate_(r[12]), hide: !!r[13], pick: r[14] || '' };
+      }) };
+    },
+    /** 馬上找一個城市（全家一天最多 6 次） */
+    'sp.run': function (a, who) {
+      need_(who, 'editor'); var c = spName_(a.city), s = spJson_('sp_man'), t = today_(); if (!c || c.length > 20) throw new Error('請填城市');
+      if (s.at !== t) s = { at: t, n: 0 }; if (s.n >= 6) throw new Error('今天已經找過 6 個城市，明天再試'); s.n++; spSave_('sp_man', s);
+      return spBoth_(c, String(a.country || '').slice(0, 20));
+    },
+    /** 不要、放回來 */
+    'sp.hide': function (a, who) {
+      need_(who, 'editor'); var sh = spSheet_(), rows = spRows_(sh);
+      for (var i = 0; i < rows.length; i++) if (rows[i][0] === a.id) { sh.getRange(i + 2, 14).setValue(a.off ? '' : '不要'); return { id: a.id, hide: !a.off }; }
+      throw new Error('找不到這一項');
+    },
+    /** 匯入查好的（只有管理員） */
+    'sp.import': function (a, who) {
+      need_(who, 'owner'); var sh = spSheet_(), rows = spRows_(sh), n = 0, bad = [];
+      (a.items || []).slice(0, 300).forEach(function (x) { if (!x.city || !x.name || SP_CAT.indexOf(x.cat) < 0 || !(x.src || []).some(function (s) { return /^https?:/.test(s.url || ''); })) { bad.push(x.name || '?'); return; } if (x.cat === SP_CAT[2] && (!x.pick || SP_BIG.test(x.name + ' ' + (x.local || '')))) { bad.push(x.name); return; } x.carry = spCarry_(x.cat, x.name, x.local || '', x.k); n += spPut_(sh, rows, x); });
+      return { added: n, merged: (a.items || []).length - n - bad.length, bad: bad };
+    },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
       var sh = sheet_('commands'), rows = sh.getDataRange().getValues(), me = -1, other = [];
       for (var i = 1; i < rows.length; i++) if (rows[i][0] === 'tick') { if (!rows[i][2] && me < 0) me = i; else other.push(i); }
       other.forEach(function (k) { sh.getRange(k + 1, 3, 1, 3).setValues([['', '', '']]); });
-      var r = gaDaily_(); if (!r.target) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
+      var r = gaDaily_(); if (!r.target) try { var sp = spDaily_(); if (sp) r.special = sp; } catch (e) { r.spWhy = String(e.message || e).slice(0, 200); }   // 名產庫：每天 2 個城市
+      if (!r.target && !r.special) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
       if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) >= 6) try { var mk = mkDaily_(); if (mk) r.market = mk; } catch (e) { r.mkWhy = String(e.message || e).slice(0, 200); }   // 每天一個目的地的行情
       try { var hd = hoDaily_(); if (hd) r.hotel = hd; } catch (e) { r.hotelWhy = String(e.message || e).slice(0, 200); }
       return r;
