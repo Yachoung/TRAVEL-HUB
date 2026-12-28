@@ -27,10 +27,10 @@ import photo_sorter as ps
 BACKEND = "https://script.google.com/macros/s/AKfycbwx4hOkAAmWbtPzf06MwTajgOQv19Pkvcz1kbg2_Yl3pnJf6pCwLDUkqfaABNGG45Rn6g/exec"
 
 
-def call(url: str, key: str, op: str, **args):
+def call(url: str, key: str, op: str, api: str = "up.nas", **args):
     ts = int(time.time())
     msg = f"{op}|{ts}|{json.dumps(args, sort_keys=True, separators=(',', ':'), ensure_ascii=True)}"
-    body = {"api": "up.nas", "args": {"op": op, "ts": ts, "body": msg.split("|", 2)[2], "sig": hmac.new(key.encode(), msg.encode(), hashlib.sha256).hexdigest()}}
+    body = {"api": api, "args": {"op": op, "ts": ts, "body": msg.split("|", 2)[2], "sig": hmac.new(key.encode(), msg.encode(), hashlib.sha256).hexdigest()}}
     req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "text/plain;charset=utf-8"})
     for wait in (5, 20, None):                                   # Google 偶爾忙線
         try:

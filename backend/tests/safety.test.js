@@ -55,3 +55,15 @@ test('B1：小外殼：第一次從 Drive 拿、之後用暫存；暫存缺一�
   const k = Object.keys(cache); delete cache[k[2]]; ping(); assert.equal(reads, 2); cache[k[0]] = 'x'; ping(); assert.equal(reads, 3);
   Object.keys(cache).forEach((x) => delete cache[x]); file = code.slice(0, 100); assert.throws(run, /不完整/);
 });
+test('備份：NAS 簽章才拿得到，權杖和邀請碼不給，只能拿用到的圖', () => {
+  const key = 'a'.repeat(64), sign = (op, b, k) => { const ts = Math.floor(Date.now() / 1000), body = JSON.stringify(b || {}); return { op, ts, body, sig: require('crypto').createHmac('sha256', k || key).update(op + '|' + ts + '|' + body).digest('hex') }; };
+  const f = mk({}); f.props.NAS_IMG = 'https://x.ts.net#' + key; f.sheets.tokens.rows.push(['SECRET', 'per_x', 'viewer', '', '', '名字', 'ABC234', 1, 0]);
+  const pic = 'data:image/jpeg;base64,AAAA'; f.call('sync.push', { docs: [doc(1, { shots: [pic] }, 'exp')], priv: 1 });
+  f.sheets.docs.rows[1][3] = f.sheets.docs.rows[1][3].replace('priv:F1', 'priv:F1234567890'); const go = (op, b, k) => f.call('db.nas', sign(op, b, k), '');
+  assert.throws(() => go('list', {}, 'b'.repeat(64)), /簽章/); assert.throws(() => f.call('db.nas', Object.assign(sign('list'), { ts: 1 }), ''), /簽章/);
+  const l = go('list'); assert.deepEqual(l.sheets, ['docs', 'tokens']); assert.deepEqual(l.files, ['F1234567890']);
+  assert.deepEqual(go('sheet', { name: 'docs' }).rows, f.sheets.docs.rows);
+  const t = JSON.stringify(go('sheet', { name: 'tokens' })); assert.ok(!/SECRET|ABC234|"ED"/.test(t) && /名字/.test(t));
+  assert.throws(() => go('sheet', { name: 'commands' }), /沒有這張表/); assert.throws(() => go('file', { id: '別的' }), /沒有這個檔案/); assert.throws(() => go('刪除'), /沒有這個動作/);
+  go('done', { docs: 1, files: 0, code: 'x' }); assert.equal(f.call('stats').backup.docs, 1);
+});

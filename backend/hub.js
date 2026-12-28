@@ -535,6 +535,19 @@ var HUB_EXPORT = (function () {
   function hmac_(msg, key) { return Utilities.computeHmacSha256Signature(msg, key).map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join(''); }
 
   /* ---------- 外部服務的用量保險：每月（或每天）計數，超過就停 ---------- */
+  /** NAS 來的要求：不用權杖，要有照片出口密鑰的簽章，10 分鐘內有效 */
+  function nasSigned_(a) {
+    var m = /#([0-9a-f]{64})$/.exec(PropertiesService.getScriptProperties().getProperty('NAS_IMG') || '');
+    if (!m || Math.abs(Date.now() / 1000 - Number(a.ts)) > 600 || hmac_(a.op + '|' + a.ts + '|' + a.body, m[1]) !== a.sig) throw new Error('簽章不對');
+  }
+  /** 資料庫備份：哪些工作表要備份。commands 只是執行紀錄，不備份 */
+  var DB_SHEETS = ['docs', 'faces', 'shares', 'gather', 'hotels', 'special', 'guides', 'uploads', 'tokens'];
+  /** 行程、票券、記帳用到的圖（drive:、priv:） */
+  function dbFiles_() {
+    var o = {}; readDocs_().rows.forEach(function (r) { (String(r[3]).match(/"(?:drive|priv):[\w-]{10,}"/g) || []).forEach(function (x) { o[x.slice(1, -1).split(':')[1]] = 1; }); });
+    return Object.keys(o);
+  }
+
   var LIMITS = {   // 都低於 Google／SerpApi 的免費額度
     'g.text': { per: 'month', max: 4000 },      // Text Search（Pro 每月免費 5,000）
     'g.details': { per: 'month', max: 800 },    // Place Details 含評論（Enterprise+Atmosphere 每月免費 1,000）
@@ -1488,7 +1501,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 75 }; },
+    'ping': function () { return { pong: true, version: 76 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2695,8 +2708,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     },
     /** NAS 專用：list／get／wait／done。不用權杖，要有照片出口密鑰的簽章，10 分鐘內有效 */
     'up.nas': function (a) {
-      var m = /#([0-9a-f]{64})$/.exec(PropertiesService.getScriptProperties().getProperty('NAS_IMG') || ''), msg = a.op + '|' + a.ts + '|' + a.body;
-      if (!m || Math.abs(Date.now() / 1000 - Number(a.ts)) > 600 || hmac_(msg, m[1]) !== a.sig) throw new Error('簽章不對');
+      nasSigned_(a);
       var b = JSON.parse(a.body), sh = upSheet_(), n = sh.getLastRow(), rows = n >= 2 ? sh.getRange(2, 1, n - 1, UP_COLS).getValues() : [], at = function (id) { for (var i = 0; i < rows.length; i++) if (rows[i][0] === id) return i; throw new Error('找不到這個檔案'); };
       if (a.op === 'list') return { files: rows.filter(function (r) { return r[9] === 'ready' || r[9] === 'wait' && r[10].indexOf('NAS 收件夾') < 0; }).slice(0, 2000).map(function (r) {
         var ps = JSON.parse(r[8]), sha = []; for (var i = 0; i < Number(r[7]); i++) sha.push(ps[i][1]);
@@ -2712,6 +2724,26 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         });
         return { ok: 1 };
       }
+      throw new Error('沒有這個動作');
+    },
+
+    /** NAS 專用：每天把資料庫抓回家存（使用者 2026-12-28）。list／sheet／file／done，簽章跟 up.nas 一樣。只能讀，不能改資料。
+     *  權杖和邀請碼不給：備份外流也進不了 App */
+    'db.nas': function (a) {
+      nasSigned_(a); var b = JSON.parse(a.body), p = PropertiesService.getScriptProperties();
+      if (a.op === 'list') return { version: API.ping().version, sheets: DB_SHEETS.filter(function (n) { return sheet_(n); }), files: dbFiles_() };
+      if (a.op === 'sheet') {
+        if (DB_SHEETS.indexOf(b.name) < 0) throw new Error('沒有這張表');
+        return { name: b.name, rows: sheet_(b.name).getDataRange().getValues().map(function (r, i) {
+          r = r.map(function (v) { return v instanceof Date ? { $d: v.toISOString() } : v; });
+          if (b.name === 'tokens' && i) { r[0] = ''; if (r.length > 6) r[6] = ''; } return r;
+        }) };
+      }
+      if (a.op === 'file') {
+        if (dbFiles_().indexOf(b.id) < 0) throw new Error('沒有這個檔案');
+        var f = DriveApp.getFileById(b.id).getBlob(); return { type: f.getContentType(), data: Utilities.base64Encode(f.getBytes()) };
+      }
+      if (a.op === 'done') { p.setProperty('DB_BACKUP', JSON.stringify({ at: Date.now(), docs: Number(b.docs) || 0, files: Number(b.files) || 0, code: String(b.code || '').slice(0, 40) })); return { ok: 1 }; }
       throw new Error('沒有這個動作');
     },
 
@@ -2761,7 +2793,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       need_(who, 'owner');
       var t = readDocs_(), byKind = {};
       t.rows.forEach(function (r) { if (!r[5]) byKind[r[1]] = (byKind[r[1]] || 0) + 1; });
-      return { total: t.rows.length, byKind: byKind };
+      return { total: t.rows.length, byKind: byKind, backup: JSON.parse(PropertiesService.getScriptProperties().getProperty('DB_BACKUP') || 'null') };   // backup：NAS 上次備份資料庫
     },
   };
 
@@ -2769,7 +2801,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     handle: function (req) {
       ACC = null; var fn = API[req.api];
       if (!fn) throw new Error('沒有這個接口：' + req.api);
-      if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared' || req.api === 'up.nas') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
+      if (req.api === 'invite.redeem' || req.api === 'admin.unlock' || req.api === 'album.shared' || req.api === 'up.nas' || req.api === 'db.nas') return fn(req.args || {});   // 不用權杖的接口（都有錯誤次數限制）
       var args = req.args || {}, who = auth_(req.token), job = /^[0-9a-f]{32}$/.test(args._job || '') && JOBS.indexOf(req.api) >= 0 ? args._job : '';
       if (!job) return fn(args, who);
       jobSet_(job, { state: 'run' });

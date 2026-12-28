@@ -11,7 +11,7 @@ echo "L=$SORTER_LONG S=$(date -d @${SORTER_STOP:-0} +%H%M) $*" >> calls.txt
 [ -f slow ] && [[ "$*" == *photo_sorter.py* ]] && { rm slow; touch busy; for i in $(seq 100); do [ -f busy ] || exit 137; sleep .1; done; }
 exit 0
 D
-chmod +x "$T/bin/docker"; cp "$SRC"/{run,restart}.sh "$SRC"/{retouch_standard.json,display_video.py,people.py,phone_import.py,trip_scan.py,thumbs.py,upload_pull.py,photo_server.conf,places.json.gz} "$T/nas/"; cd "$T/nas"
+chmod +x "$T/bin/docker"; cp "$SRC"/{run,restart}.sh "$SRC"/{retouch_standard.json,display_video.py,people.py,phone_import.py,trip_scan.py,thumbs.py,upload_pull.py,backup.py,photo_server.conf,places.json.gz} "$T/nas/"; cd "$T/nas"
 sed "s#^export PATH=.*#export PATH=$T/bin:\$PATH#" -i run.sh restart.sh; export SORTER_UPDATED=1
 printf '#!/bin/bash\necho "SERVER $*" >> calls.txt\n' > photo_server.sh; echo 1 > display_work/index.json; touch state/nas_images
 touch nodocker; if bash restart.sh > o.txt; then exit 1; fi; grep -q root o.txt; [ ! -f calls.txt ]; rm nodocker

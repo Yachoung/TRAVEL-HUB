@@ -7,7 +7,7 @@
   const EU = /奧地利|德國|捷克|瑞士|法國|義大利|西班牙|荷蘭|英國|匈牙利|波蘭|比利時|葡萄牙|丹麥|挪威|瑞典|芬蘭/;
   const eu = (t) => EU.test(t.country || '');
   const cat = (x) => X.catOf(x.cat || x.type, x.name);
-  L.kind = (x) => { const c = cat(x); return /交通/.test(c) ? 'move' : c === '住宿' ? 'hotel' : X.CATS[c][0] === '吃喝' && c !== '市場' ? 'food' : c === '伴手禮' || c === '藥妝' || c === '百貨・商場' ? 'shop' : 'sight'; };
+  L.kind = (x) => { const c = cat(x); return /交通/.test(c) ? 'move' : c === '住宿' ? 'hotel' : X.CATS[c][0] === '吃喝' && c !== '市場' ? 'food' : c === '伴手禮' || c === '藥妝' || c === '超市・超商' || c === '百貨・商場' ? 'shop' : 'sight'; };
   /** 類別插畫都是日本樣子，只給日本用；其他國家沒有自己的圖就用小圖示，不拿日本的城和庭園充數 */
   const jp = (x, t) => (t && t.country ? /日本/.test(t.country) : x.lng == null || (+x.lng > 129 && +x.lat > 30));
   L.sceneOf = (x, t) => { if (x.art && !A.BY[x.art]) return src(x.art); const f = SC.find((q) => q[0] === cat(x)); return f && jp(x, t) ? src(f[1]) : ''; };

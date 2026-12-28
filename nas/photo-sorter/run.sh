@@ -16,6 +16,14 @@ if [ -z "$SORTER_KEEP_STOP" ] && [[ " $* " == *" --execute "* && " $* " != *" --
   export SORTER_LONG=1; [ "$H" -ge 5 ] && export SORTER_STOP=$(date -d 'tomorrow 05:30' +%s) || export SORTER_STOP=$(date -d 05:30 +%s)
 fi
 docker() { if [ "$1" = run ]; then shift; command docker run --cpu-shares 128 -e SORTER_LONG -e SORTER_STOP "$@"; else command docker "$@"; fi; }
+# 每天把資料庫和程式存到 backups/（使用者 2026-12-28）。放最前面：照片整理還在跑、或後面出錯都不影響；一天只做一次
+db_backup() {
+  [ -f backup.py ] && [ -s photo-server/key ] && docker image inspect photo-sorter:1 >/dev/null 2>&1 || return 0
+  docker run --rm --name hub-backup --memory 512m -e TZ=Asia/Taipei \
+    -v "$PWD":/app -v "$PWD/photo-server/key":/run/photo-key:ro photo-sorter:1 python /app/backup.py run >> logs/資料庫備份.txt 2>&1
+  tail -n 1 logs/資料庫備份.txt
+}
+if [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]]; then db_backup; fi
 # 上一次還沒跑完就不要再開一次（不更新、不動檔案）
 if [[ " $* " == *" --execute "* ]] && [ -n "$(docker ps -q -f name=photo-sorter- -f name=phone-import)" ]; then
   echo "上一次的照片整理還在跑，這次先不執行。" | tee logs/skip.txt; exit 0
@@ -28,7 +36,8 @@ if [ -z "$SORTER_UPDATED" ] && [[ " $* " == *" --execute "* ]]; then
   exec bash ./run.sh "$@"
 fi
 # 舊版 update.sh 的清單沒有新加的檔案：剛升級的那一次再抓一遍
-[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f thumbs.py ] && [ -f upload_pull.py ] && [ -f photo_server.sh ] && [ -f photo_server.conf ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
+[ -f retouch_standard.json ] && [ -f display_video.py ] && [ -f people.py ] && [ -f phone_import.py ] && [ -f trip_scan.py ] && [ -f thumbs.py ] && [ -f upload_pull.py ] && [ -f backup.py ] && [ -f photo_server.sh ] && [ -f photo_server.conf ] && [ -f places.json.gz ] || bash ./update.sh "$PWD" >> logs/update.txt 2>&1
+if [[ " $* " == *" --execute "* && " $* " != *" --clock "* ]] && [ ! -d backups ]; then db_backup; fi   # 剛裝上的那一次
 if ! docker image inspect photo-sorter:1 >/dev/null 2>&1; then
   echo "第一次執行：建立 Python 環境（約 1～3 分鐘）"
   docker build -t photo-sorter:1 . || exit 1

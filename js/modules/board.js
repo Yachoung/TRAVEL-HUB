@@ -39,7 +39,7 @@
             '<div class="vchips"><button data-tg="must" data-id="' + s.id + '" aria-pressed="' + !!x.must + '">必去</button><button data-tg="needBook" data-id="' + s.id + '" aria-pressed="' + !!x.needBook + '">要預約或買票</button><button data-lg="' + s.id + '">填班次</button><button data-rm="' + s.id + '">' + icon('trash-2', 16) + '刪除</button></div>' : '') +
           tk.map((b) => '<button class="lnb" data-tk="' + b.id + '">' + icon('ticket', 18) + esc(b.data.name) + icon('chevron-right', 18) + '</button>').join('') +
           '<div class="act3"><a target="_blank" rel="noopener" href="' + esc(DD.nav(x, pv, DD.isWalk(r.leg))) + '">' + icon('navigation', 20) + '導航</a><button data-gr="' + s.id + '">' + icon('star', 20) + '評論</button><button data-rp="' + s.id + '">' + icon('flag', 20) + '回報</button>' +
-          (o.edit ? '<button data-food="' + s.id + '">' + icon('utensils', 20) + '附近吃</button><button data-ntk="' + s.id + '">' + icon('ticket', 20) + '加票券</button><button data-ed="' + i + '">' + icon('arrow-up-down', 20) + '調整順序</button>' : '') + '</div>';
+          (o.edit ? '<button data-food="' + s.id + '">' + icon('utensils', 20) + '附近找店</button><button data-ntk="' + s.id + '">' + icon('ticket', 20) + '加票券</button><button data-ed="' + i + '">' + icon('arrow-up-down', 20) + '調整順序</button>' : '') + '</div>';
       });
       if (!rt.rows.length) h += '<div class="vcard pad mid"><p class="cap">這天還沒有安排</p></div>';
     }
