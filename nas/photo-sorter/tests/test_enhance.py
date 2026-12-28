@@ -72,10 +72,10 @@ def boom(img, *a):
 E.enhance = boom
 class RC:
     def __init__(self, c): self.returncode = c
-def fake(cmd):
+def fake(cmd, timeout=None):
     try: return RC(E._worker(Path(cmd[-1])))
     except Killed: return RC(-9)
-sys.modules["enhance"], E.subprocess = E, type("S", (), {"run": staticmethod(fake)})
+sys.modules["enhance"], E.subprocess = E, type("S", (), {"run": staticmethod(fake), "TimeoutExpired": __import__("subprocess").TimeoutExpired})
 iso = lambda: E.run_isolated([day2], {"workers": 1}, st2, tmp, log, tmp / "trips.json", chunk=2)
 r = iso(); ok = [x for x in r if x["status"] == "已修圖"]
 assert len(ok) == 6 and bad["n"] == 2 and len(list(day2.glob("*_edit.jpg"))) == 6, (r, bad)
@@ -114,6 +114,21 @@ assert [E.quiet(dt2.datetime(2026, 12, 28, h, m)) for h, m in ((8, 29), (8, 30),
 rq = E.quiet; E.enhance = slow; E.quiet = lambda now=None: True; assert go(2, 1)[:3] == (8, 8, 1); E.quiet = lambda now=None: False   # 盤中一次一張
 one, two, big = go(1), go(2), go(2, 40)
 assert one[:3] == (8, 8, 1) and two[:3] == (8, 8, 2) and big[:3] == (8, 8, 1) and one[3] == two[3] == big[3] and len(one[3]) == 8, (one[:3], two[:3], big[:3])
+# 大小不一的照片修完，剩下的大檔要排得進去（12/27 小數誤差卡了一整天）；卡住也會在收工後停掉
+import signal
+def late(*a): raise SystemExit("排隊卡住")
+signal.signal(signal.SIGALRM, late); keep = E._megapixels
+for q in (False, True):                                 # 盤中也不能卡
+    signal.alarm(40); st6 = tmp / f"state6_{q}"; st6.mkdir(); E.BIG_MP = 30; E.quiet = lambda now=None: q and len(list(day4.glob("*_edit.jpg"))) >= 6
+    for f in day4.glob("*_edit.jpg"): f.unlink()
+    E._megapixels = lambda p: 40 if p.stem[-1] in "78" else (24.385536, 3.145728)[int(p.stem[-1]) % 2]
+    assert len(E.run_enhance([day4], {}, st6, tmp, True, log, ps, trips)) == 8; signal.alarm(0)
+E._megapixels, E.BIG_MP = keep, 50; E.quiet = lambda now=None: False
+rs_, runs = E.subprocess.run, []
+def hang(*a, timeout, **k): runs.append(timeout); raise E.subprocess.TimeoutExpired("x", timeout)
+E.subprocess.run = hang; os.environ["SORTER_STOP"] = str(time.time() + 60)
+assert E.run_isolated([day4], {}, tmp / "state6_True", tmp, log, tmp / "trips.json") == [] and len(runs) == 10 and all(1800 < t < 1861 for t in runs), runs
+E.subprocess.run = rs_; del os.environ["SORTER_STOP"]
 st5 = tmp / "state5"; st5.mkdir(); target = np.asarray(Image.open(day4 / "12-14_120003_粗勇_IMG_3.jpg"))[:, :, ::-1]; hit = [0]
 def boom2(img, *a):
     if np.array_equal(img, target): hit[0] += 1; raise Killed

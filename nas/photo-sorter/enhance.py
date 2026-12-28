@@ -38,6 +38,7 @@ MAX_MINUTES, MAX_PER_RUN, LEAVE_SEC = (1200, 20000, 3 * 3600) if LONG else (600,
 # 同時修幾張（使用者 2026-12-27：記憶體用到約 80% 可以）；兩張加起來超過 BIG_MP 百萬畫素就一次一張（單眼 4,000 萬、手機 4,800 萬），記憶體才不會爆
 # 50：手機 2,400 萬的也能兩張一起（雲端量最高約 1.2 GB，比單獨修一張 4,000 萬的還少）。12/27 用 30 時，首爾那種照片幾乎都變成一次一張
 WORKERS, BIG_MP = 2, 50
+STUCK_SEC = 1800
 # 照片沒有 GPS 時，用旅程時區的大概位置算日落
 TZ_PLACE = {"Asia/Tokyo": (35.0, 135.7), "Asia/Taipei": (23.7, 121.0), "Europe/Vienna": (48.2, 16.4), "Asia/Seoul": (37.5, 127.0)}
 
@@ -566,7 +567,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
     end = time.time() + cfg["max_minutes"] * 60
     if os.environ.get("SORTER_STOP"):                   # 白天跑的：留時間做展示版和認臉，不拖過收工時間
         end = min(end, float(os.environ["SORTER_STOP"]) - LEAVE_SEC)
-    lock, room, busy, load, queue, crash = threading.Lock(), threading.Condition(), set(), [0.0], [], []
+    lock, room, busy, load, queue, crash = threading.Lock(), threading.Condition(), set(), [], [], []
 
     def mark(r, on):                                    # 正在修的記在檔案裡（呼叫時要拿著 lock）
         (busy.add if on else busy.discard)(r)
@@ -621,9 +622,9 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
                 job = queue.pop(0)
             mp = min(BIG_MP, _megapixels(job[0]))
             with room:
-                while not (load[0] + mp <= BIG_MP and not (load[0] and quiet()) or crash):
+                while not (not load or sum(load) + mp <= BIG_MP and not quiet() or crash):   # 沒有別張在修就一定能修
                     room.wait(60)                           # 盤中結束沒有人會通知，自己每分鐘看一次
-                load[0] += mp
+                load.append(mp)                         # 記每張的大小，不用加減：小數誤差會讓大檔永遠排不進去（12/27 20:30 卡了一整天）
             try:
                 if not crash:
                     one(*job)
@@ -631,7 +632,7 @@ def run_enhance(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, exe
                 crash.append(e)
             finally:
                 with room:
-                    load[0] -= mp
+                    load.remove(mp)
                     room.notify_all()
 
     # 曾經中斷的最後單獨修，才知道是不是它的問題
@@ -664,7 +665,11 @@ def run_isolated(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, lo
         n = min(chunk, left)
         _save(job, dict(days=[str(d) for d in day_folders], state=str(state_dir), model=str(model_dir), trips=str(trips_file), rows=str(res),
                         cfg={**cfg_in, "max_per_run": n, "max_minutes": max(0, (end - time.time()) / 60)}))
-        rc = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(job)]).returncode
+        stop = min(end, float(os.environ.get("SORTER_STOP") or end))
+        try:                                            # 萬一卡住：過了收工時間 30 分鐘就停掉，不擋到隔天早上的整理
+            rc = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--worker", str(job)], timeout=max(0, stop - time.time()) + STUCK_SEC).returncode
+        except subprocess.TimeoutExpired:
+            rc = "卡住"
         got = [json.loads(x) for x in res.read_text(encoding="utf-8").splitlines() if x.endswith("}")] if res.exists() else []
         rows += got
         left -= len(got)
@@ -672,7 +677,7 @@ def run_isolated(day_folders, cfg_in: dict, state_dir: Path, model_dir: Path, lo
             break
         if rc != 0:
             dead += 1
-            log.warning("修圖程式中斷（代碼 %d），接著做下一批", rc)
+            log.warning("修圖程式中斷（代碼 %s），接著做下一批", rc)
     for f in (job, res):
         f.unlink(missing_ok=True)
     for r, (_, k) in _json(state_dir / "retouch_state.json", {}).get("hurt", {}).items():
