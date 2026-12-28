@@ -26,6 +26,7 @@ photo/收件夾/粗勇/IMG_5547.jpg
 | `enhance.py` | 自動修圖（成品 `_edit.jpg`，原檔不動） |
 | `retouch_standard.json` | 修圖標準（環境、臉部的數值） |
 | `display.py` | 展示版（長邊 2560、品質 88）＋清單檔 `manifest.json`，給 TRAVEL-HUB 讀 |
+| `backup.py` | 每天把 TRAVEL-HUB 的資料庫、用到的圖片、整套程式存到 `backups/`；`python backup.py export 日期 資料夾` 轉成 CSV 還原 |
 | `trips.json` | 旅程設定：資料夾名稱、起訖日期、時區、每天資料夾名稱、相機時鐘 |
 | `config.json` | NAS 路徑（只在第一次安裝時下載，之後更新不會覆蓋） |
 | `run.sh` | 任務排程呼叫的指令（第一次會自動建立 Python 環境） |
