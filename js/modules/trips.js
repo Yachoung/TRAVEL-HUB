@@ -187,7 +187,7 @@
         };
         const del = TH.$('#m_del', card);
         if (del) del.onclick = async () => {
-          const ex = (await TH.docs.list('expense', { trip: tripId })).filter((e) => e.data.payer === doc.id || (e.data.parts || []).includes(doc.id));
+          const ex = (await TH.docs.list('expense', { trip: tripId })).filter((e) => e.data.payer === doc.id || e.data.to === doc.id || (e.data.parts || []).includes(doc.id) || doc.id in (e.data.shares || {}) || doc.id in (e.data.self || {}));
           if (ex.length) return alert(d.name + ' 有 ' + ex.length + ' 筆帳（' + ex.slice(0, 3).map((e) => e.data.title).join('、') + (ex.length > 3 ? '…' : '') + '），移除後分帳會算錯。\n請先到「預算記帳」把這些帳改給別人，再移除。');
           if (!confirm('把「' + d.name + '」從這趟移除？')) return;
           await TH.docs.remove(doc.id); TH.sheet.close(); await TH.render(); TH.undo('已移除 ' + d.name, '', async () => { await TH.docs.restore(doc.id); TH.render(); });

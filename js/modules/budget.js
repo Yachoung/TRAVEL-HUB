@@ -1,22 +1,17 @@
-/* 模組：預算・記帳
- * 路徑：#/budget/<旅程編號>
- * - 預估：行程站點的費用（來自口袋名單的 costs，或在這裡補）＋手動大項（機票、住宿、交通票）。
- * - 每一項都有「✅ 已下單・記帳」：確認買了才變成真正的帳（kind='expense'，status='paid'）。
- * - 記帳：金額＋幣別、實際台幣（含手續費）、付款人（成員或公款）、參與的人、截圖存證。
- * - 結算規則（使用者要求）：零頭和手續費不能讓付錢的人吃虧 → 其他人的份額無條件進位到整數台幣，付款人自己負擔剩下的。
- * 註：訂單截圖只當存證，不送免費版 AI（隱私規則：票券、收據不送免費版）。
+/* 模組：記帳、分帳。#/budget/<旅程編號>[/pre|trip|sum]
+ * 三本帳（規則在 js/lib/split.js）：出發前（機票、飯店、機場接送，台幣，可以先結）→ 旅途中（公款、個人代墊）→ 結算（合起來轉一次）。
+ * 還沒付的項目跟「預估花費」頁是同一份（TH.cost.calc），付了就變成帳，不用填兩次。
+ * 訂單、收據照片只當存證，不送免費版 AI。
  */
 (function () {
   'use strict';
-  const { esc } = TH;
+  const { esc, icon } = TH, X = window.TH_SPLIT, FUND = X.FUND;
   const CURS = ['TWD', 'JPY', 'KRW', 'THB', 'USD', 'EUR', 'SGD', 'MYR', 'VND', 'PHP', 'HKD', 'CNY', 'GBP', 'CHF', 'CZK', 'HUF', 'DKK', 'SEK', 'NOK', 'PLN', 'ISK', 'TRY'];
   const CUR_NAME = { TWD: '台幣', JPY: '日圓', KRW: '韓元', THB: '泰銖', USD: '美元', EUR: '歐元', SGD: '新幣', MYR: '馬幣', VND: '越南盾', PHP: '披索', HKD: '港幣', CNY: '人民幣', GBP: '英鎊', CHF: '瑞士法郎', CZK: '捷克克朗', HUF: '匈牙利福林', DKK: '丹麥克朗', SEK: '瑞典克朗', NOK: '挪威克朗', PLN: '波蘭茲羅提', ISK: '冰島克朗', TRY: '土耳其里拉' };
-  const CATS = [['flight', '✈️ 機票'], ['hotel', '🏨 住宿'], ['home', '🚕 台灣機場來回'], ['port', '🚌 當地機場來回'], ['transit', '🚃 交通'], ['ticket', '🎫 門票・體驗'], ['food', '🍜 餐飲'], ['shop', '🛍️ 購物'], ['other', '📌 其他']];
-  const CATN = Object.fromEntries(CATS);
-  const FUND = 'fund';
-  const ntd = (n) => 'NT$' + Math.round(n || 0).toLocaleString();
-  const fmt = (amt, cur) => (cur === 'TWD' ? ntd(amt) : Number(amt || 0).toLocaleString() + ' ' + (CUR_NAME[cur] || cur));
-  const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  const CATS = [['flight', '機票', 'plane'], ['hotel', '住宿', 'hotel'], ['home', '台灣機場來回', 'car'], ['port', '當地機場來回', 'bus'], ['transit', '交通', 'train-front'], ['ticket', '門票、體驗', 'ticket'], ['food', '餐飲', 'utensils'], ['shop', '購物', 'gift'], ['other', '其他', 'receipt-text']];
+  const CATN = Object.fromEntries(CATS.map((c) => [c[0], c[1]])), CATI = Object.fromEntries(CATS.map((c) => [c[0], c[2]])), FROM = { long: 'transit', city: 'transit' };
+  const nn = (n) => Math.round(n || 0).toLocaleString(), ntd = (n) => 'NT$ ' + nn(n), money = (a, c) => (c === 'TWD' ? ntd(a) : nn(a) + ' ' + (CUR_NAME[c] || c)), sg = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + nn(Math.abs(n));
+  const today = () => TH.dd.today(), md = (d) => (d ? +d.slice(5, 7) + '/' + +d.slice(8, 10) : '沒寫日期');
 
   /* ---------- 匯率（1 外幣 = ? 台幣），一天抓一次 ---------- */
   async function rates() {
@@ -28,255 +23,144 @@
       await TH.meta.set('fx', { day: today(), r }); return r;
     } catch (e) { return (c && c.r) || { TWD: 1, JPY: 0.21, KRW: 0.023, THB: 0.9, USD: 32, EUR: 35 }; }
   }
-  const catOfStop = (s) => (/餐|咖啡|甜點|食/.test(s.cat || '') ? 'food' : /購物|百貨|伴手禮/.test(s.cat || '') ? 'shop' : 'ticket');
 
-  async function load(tripId) {
-    const [trip, members, stops, exps, fx] = await Promise.all([TH.docs.get(tripId), TH.docs.list('member', { trip: tripId, asc: true }), TH.docs.list('stop', { trip: tripId }), TH.docs.list('expense', { trip: tripId }), rates()]);
-    const n = Math.max(1, members.length);
-    const paidByRef = {};
-    exps.forEach((e) => { if (e.data.status === 'paid' && e.data.ref) paidByRef[e.data.ref] = e; });
-    // 行程站點的預估（每一個費用項目一列）
-    const lines = [];
-    stops.filter((s) => s.data.day > 0).sort((a, b) => a.data.day - b.data.day || a.data.order - b.data.order).forEach((s) => {
-      (s.data.costs || []).forEach((c, i) => {
-        const total = c.amt * (c.per === 'group' ? 1 : n);
-        lines.push({ ref: 'stop:' + s.id + ':' + i, stop: s, i, label: c.label || '費用', amt: c.amt, cur: c.cur, per: c.per, total, twd: total * (fx[c.cur] || 0), cat: catOfStop(s.data), paid: paidByRef['stop:' + s.id + ':' + i] });
-      });
-    });
-    const planned = exps.filter((e) => e.data.status === 'planned');
-    const paid = exps.filter((e) => e.data.status === 'paid').sort((a, b) => String(b.data.date).localeCompare(String(a.data.date)) || b.updated - a.updated);
-    const estOf = (e) => e.data.amt * (e.data.per === 'group' ? 1 : n) * (fx[e.data.cur] || 0);
-    return { trip, members, stops, exps, fx, n, lines, planned, paid, estOf };
-  }
-
-  /* ---------- 結算：誰該給誰 ---------- */
-  function settle(paid, members, keeper) {
-    const bal = {}; members.forEach((m) => (bal[m.id] = 0));
-    let fundIn = 0, fundSpent = 0; const fundShare = {}; members.forEach((m) => (fundShare[m.id] = 0));
-    paid.forEach((e) => {
-      const d = e.data, twd = Math.round(d.twd || 0);
-      if (!twd) return;
-      if (d.cat === 'deposit') { if (d.payer in bal) { bal[d.payer] += twd; fundIn += twd; } return; }
-      const parts = (d.parts || []).filter((p) => p in bal);
-      if (!parts.length) return;
-      if (d.payer === FUND) { fundSpent += twd; parts.forEach((p) => { fundShare[p] += twd / parts.length; bal[p] -= twd / parts.length; }); return; }
-      const others = parts.filter((p) => p !== d.payer);
-      const each = Math.ceil(twd / parts.length);            // 零頭進位，由被代墊的人負擔
-      if (d.payer in bal) bal[d.payer] += each * others.length;
-      others.forEach((p) => (bal[p] -= each));
-    });
-    const left = fundIn - fundSpent;                         // 公款剩下的錢在保管人手上（負數＝保管人先墊了）
-    if ((fundIn || fundSpent) && keeper in bal) bal[keeper] -= left;
-    Object.keys(bal).forEach((k) => (bal[k] = Math.round(bal[k])));
-    const pos = [], neg = [];
-    Object.keys(bal).forEach((k) => { if (bal[k] > 0) pos.push([k, bal[k]]); else if (bal[k] < 0) neg.push([k, -bal[k]]); });
-    pos.sort((a, b) => b[1] - a[1]); neg.sort((a, b) => b[1] - a[1]);
-    const tx = [];
-    let i = 0, j = 0;
-    while (i < neg.length && j < pos.length) {
-      const v = Math.min(neg[i][1], pos[j][1]);
-      if (v > 0) tx.push([neg[i][0], pos[j][0], v]);
-      neg[i][1] -= v; pos[j][1] -= v;
-      if (!neg[i][1]) i++; if (!pos[j][1]) j++;
-    }
-    return { bal, tx, fundIn, fundSpent, fundLeft: left, fundShare };
+  const LOCAL = { 日本: 'JPY', 韓國: 'KRW', 泰國: 'THB', 越南: 'VND', 新加坡: 'SGD', 馬來西亞: 'MYR', 菲律賓: 'PHP', 香港: 'HKD', 奧地利: 'EUR', 德國: 'EUR', 法國: 'EUR', 義大利: 'EUR', 西班牙: 'EUR', 荷蘭: 'EUR', 捷克: 'CZK', 匈牙利: 'HUF', 瑞士: 'CHF', 英國: 'GBP', 美國: 'USD' };
+  async function load(id) {
+    const [trip, members, exps, fx, st, me] = await Promise.all([TH.docs.get(id), TH.docs.list('member', { trip: id, asc: true }), TH.docs.list('expense', { trip: id }), rates(), TH.settings.all(), TH.people ? TH.people.me().catch(() => null) : null]);
+    if (!trip || trip.deleted) return { trip: null };
+    const paid = exps.filter((e) => e.data.status === 'paid').sort((a, b) => String(b.data.date).localeCompare(String(a.data.date)) || b.updated - a.updated), pid = me ? me.id : st.personId, mine = members.find((m) => pid && m.data.personId === pid) || members[0], d = trip.data;
+    const keeper = members.some((m) => m.id === d.fundKeeper) ? d.fundKeeper : (mine || {}).id, c = Object.keys(LOCAL).find((k) => String(d.country || '').includes(k));
+    const S = { id, trip, members, exps, fx, paid, mine, keeper, edit: st.role !== 'viewer', local: LOCAL[c] || 'TWD', name: (i) => (i === FUND ? '公款' : ((members.find((m) => m.id === i) || {}).data || {}).name || '？') };
+    S.R = X.calc({ paid, ids: members.map((m) => m.id), keeper, start: d.start, units: d.units }); S.live = !!d.start && today() >= d.start; S.over = !!d.end && today() > d.end; return S;
   }
 
   /* ---------- 畫面 ---------- */
+  const U = {};
   async function render(view, args) {
-    const tripId = args[0];
-    const S = await load(tripId);
-    if (!S.trip) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
-    TH.setTitle('預算・記帳', '#/trips/' + tripId);
-    const name = (id) => (id === FUND ? '公款' : ((S.members.find((m) => m.id === id) || {}).data || {}).name || '？');
-    const estLines = S.lines.reduce((a, l) => a + l.twd, 0), estPlanned = S.planned.reduce((a, e) => a + S.estOf(e), 0);
-    const paidTotal = S.paid.filter((e) => e.data.cat !== 'deposit').reduce((a, e) => a + (e.data.twd || 0), 0);
-    const keeper = (S.trip.data.fundKeeper && S.members.some((m) => m.id === S.trip.data.fundKeeper)) ? S.trip.data.fundKeeper : (S.members[0] || {}).id;
-    const todo = S.lines.filter((l) => !l.paid).reduce((a, l) => a + l.twd, 0) + estPlanned;
+    const id = args[0], S = await load(id); if (!S.trip) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
+    const u = (U[id] = U[id] || { more: {} }), t = args[1] || (S.over ? 'sum' : S.live ? 'trip' : 'pre'), R = S.R, again = () => render(view, args); TH.setTitle('記帳', '#/trips/' + id);
+    const all = R.sum.pre + R.sum.trip + R.sum.fund + R.sum.self;
+    let h = '<div class="v2 cost mny"><div class="vseg" style="grid-template-columns:repeat(3,1fr)">' + [['pre', '出發前', nn(R.sum.pre + R.sum.self)], ['trip', '旅途中', nn(R.sum.trip + R.sum.fund)], ['sum', '結算', '共 ' + nn(all)]].map((x) => '<button data-t="' + x[0] + '" aria-pressed="' + (t === x[0]) + '"><b>' + x[1] + '</b><small>' + x[2] + '</small></button>').join('') + '</div>';
+    if (S.edit) h += '<button class="vbtn main" id="b_new">' + icon('plus', 20) + (t === 'pre' ? '記一筆出發前的錢' : '記一筆') + '</button>';
+    if (S.members.length < 2) h += '<button class="note amber" data-go="#/trips/' + id + '"><span>這趟只有你一個人。先到旅程頁加成員，才算得出分帳。沒有帳號的人也可以加。</span></button>';
+    if (R.bad.length) h += '<div class="note amber sm"><span>' + R.bad.length + ' 筆沒算進去：' + esc(R.bad.map((e) => e.data.title).join('、')) + '。點開補上台幣金額或要分的人。</span></div>';
+    h += t === 'pre' ? await pre(S, u) : t === 'trip' ? trip(S) : sum(S, all);
+    view.innerHTML = h + '</div>'; const q = (s, f) => view.querySelectorAll(s).forEach((b) => (b.onclick = () => f(b)));
+    q('[data-t]', (b) => TH.go('#/budget/' + id + '/' + b.dataset.t)); q('[data-go]', (b) => TH.go(b.dataset.go)); q('[data-ope]', (b) => { const e = S.exps.find((x) => x.id === b.dataset.ope); (e.data.cat === 'deposit' ? depositForm : e.data.cat === 'repay' ? repayForm : payForm)(id, S, e.data.cat ? { doc: e } : { doc: e }); });
+    q('#b_new', () => payForm(id, S, t === 'pre' ? { cat: 'other', cur: 'TWD', book: 'pre' } : { cat: 'food', cur: S.local, book: 'trip' }));
+    q('[data-due]', (b) => { const x = u.due.find((y) => y.key === b.dataset.due); payForm(id, S, { due: x, title: x.name, amt: x.amt, cur: x.cur, cat: CATN[x.cat] ? x.cat : FROM[x.cat] || 'other', book: 'pre' }); });
+    q('[data-rp]', (b) => { const [a, c, v, k] = b.dataset.rp.split('|'); repayForm(id, S, { from: a, to: c, twd: +v, book: k }); }); q('#b_dep', () => collect(id, S)); q('#b_pot', () => potForm(id, S)); q('#b_unit', () => units(id, S)); q('#b_csv', () => exportCsv(S)); q('#b_more', () => { u.more.due = true; again(); });
+  }
+  const row = (S, e) => { const d = e.data, dep = d.cat === 'deposit', rp = d.cat === 'repay', n = Object.keys(X.shares(d, S.members.map((m) => m.id), 1)).length, sf = Object.keys(d.self || {}); return '<button class="cl" data-ope="' + e.id + '"' + (S.edit ? '' : ' disabled') + '><span class="bx">' + icon(dep ? 'wallet' : rp ? 'check' : CATI[d.cat] || 'receipt-text', 20) + '</span><span class="grow">' + esc(d.title) + '<small>' + esc(rp ? S.name(d.payer) + ' 給 ' + S.name(d.to) : dep ? S.name(d.payer) + ' 交' : S.name(d.payer) + (d.payer === FUND ? '付' : ' 先付') + '，' + n + ' 人分' + (sf.length ? '，' + sf.map(S.name).join('、') + ' 自己付' : '') + (Object.keys(d.shares || {}).length ? '，各付各的金額' : '')) + ((d.shots || []).length ? '，有收據' : '') + '</small></span><b>' + (d.cur && d.cur !== 'TWD' ? money(d.amt, d.cur) + '<small>' + ntd(d.twd) + '</small>' : nn(d.twd)) + '</b></button>'; };
+  const list = (S, L) => { const by = {}; L.forEach((e) => (by[e.data.date || ''] = by[e.data.date || ''] || []).push(e)); return Object.keys(by).sort().reverse().map((k) => '<section><h2 class="sec">' + md(k) + '</h2><div class="vcard rows">' + by[k].map((e) => row(S, e)).join('') + '</div></section>').join(''); };
+  const txs = (S, L, book) => L.map((t) => '<div class="txr"><span class="grow"><b>' + esc(S.name(t[0])) + '</b> 給 <b>' + esc(S.name(t[1])) + '</b></span><b class="v">' + nn(t[2]) + '</b>' + (S.edit ? '<button data-rp="' + [t[0], t[1], t[2], book].join('|') + '">轉好了</button>' : '') + '</div>').join('');
 
-    let h = '<div class="card"><div class="row" style="justify-content:space-between;text-align:center">' +
-      '<div><div class="small muted">預估總花費</div><div class="big2">' + ntd(paidTotal + todo) + '</div></div>' +
-      '<div><div class="small muted">已記帳</div><div class="big2" style="color:var(--ok,#15803d)">' + ntd(paidTotal) + '</div></div>' +
-      '<div><div class="small muted">還沒買</div><div class="big2" style="color:var(--accent)">' + ntd(todo) + '</div></div></div>' +
-      (S.members.length < 2 ? '<div class="small" style="margin-top:6px;text-align:center;color:var(--accent)">👥 這趟只有你一個人。先回旅程頁「＋ 加成員」（家人或虛擬成員），分帳才算得出來。</div>' : '') +
-      '<div class="small muted" style="margin-top:6px;text-align:center">' + S.n + ' 人・每人約 ' + ntd((paidTotal + todo) / S.n) + '・外幣用今天的匯率估算</div></div><button class="btn block" id="b_new" style="margin-top:12px">＋ 記一筆</button>';
-
-    // 大項
-    h += '<h2>大項（機票、住宿、交通票…）</h2>';
-    h += S.planned.map((e) => '<div class="card bline"><div class="grow"><b>' + esc(CATN[e.data.cat] || '') + ' ' + esc(e.data.title) + '</b><div class="small muted">預估 ' + fmt(e.data.amt, e.data.cur) + (e.data.per === 'group' ? '（全部）' : ' × ' + S.n + ' 人') + ' ≈ ' + ntd(S.estOf(e)) + '</div></div>' +
-      '<div class="bbtns"><button class="btn small" data-paye="' + e.id + '">✅ 已下單・記帳</button><button class="btn sec small" data-edite="' + e.id + '">改</button></div></div>').join('');
-    h += '<div class="chips">' + CATS.filter((c) => /^(flight|hotel|transit)$/.test(c[0])).map((c) => '<button data-newp="' + c[0] + '">＋ ' + c[1] + '</button>').join('') + '<button data-newp="other">＋ 其他</button></div>';
-
-    // 行程裡的費用
-    h += '<h2>行程裡的門票・餐費</h2>';
-    const days = [...new Set(S.stops.filter((s) => s.data.day > 0).map((s) => s.data.day))].sort((a, b) => a - b);
-    if (!days.length) h += '<div class="card muted small">還沒有行程草稿。先用「🧭 引導規劃」排行程，口袋名單填過的預估費用會自動帶過來。</div>';
-    days.forEach((day) => {
-      const ss = S.stops.filter((s) => s.data.day === day).sort((a, b) => a.data.order - b.data.order);
-      h += '<div class="card"><div class="small muted" style="font-weight:700">第 ' + day + ' 天</div>' + ss.map((s) => {
-        const ls = S.lines.filter((l) => l.stop.id === s.id);
-        return '<div class="sline"><div class="row"><div class="grow">' + esc(s.data.name) + '</div><button class="lnk" data-addc="' + s.id + '">＋ 費用</button></div>' +
-          ls.map((l) => '<div class="row small cline"><span class="grow">' + esc(l.label) + ' ' + fmt(l.amt, l.cur) + (l.per === 'group' ? '（全部）' : ' × ' + S.n) + ' ≈ ' + ntd(l.twd) + '</span>' +
-            (l.paid ? '<span class="paid">✅ 已記 ' + ntd(l.paid.data.twd) + '</span>' : '<button class="btn small" data-payl="' + l.ref + '">✅ 已下單・記帳</button><button class="cx" data-delc="' + l.ref + '" aria-label="刪除這項">✕</button>') + '</div>').join('') + '</div>';
-      }).join('') + '</div>';
-    });
-
-    // 已記帳
-    h += '<h2>已記帳（' + S.paid.length + ' 筆）</h2>';
-    h += S.paid.map((e) => { const d = e.data; return '<div class="card tap bline" data-ope="' + e.id + '"><div class="grow"><b>' + esc(d.title) + '</b><div class="small muted">' + esc(d.date || '') + '・' + (d.cat === 'deposit' ? name(d.payer) + ' 存入公款' : esc(CATN[d.cat] || '') + '・' + name(d.payer) + ' 付・' + (d.parts || []).length + ' 人分') + ((d.shots || []).length ? '・📎' : '') + '</div></div>' +
-      '<div style="text-align:right"><b>' + ntd(d.twd) + '</b>' + (d.cur !== 'TWD' ? '<div class="small muted">' + fmt(d.amt, d.cur) + '</div>' : '') + '</div></div>'; }).join('');
-
-    // 結算
-    h += '<h2>公款與結算</h2><div class="card">';
-    const st = settle(S.paid, S.members, keeper);
-    h += '<div class="row small" style="gap:6px;flex-wrap:wrap"><span class="grow">💰 公款：存入 ' + ntd(st.fundIn) + '・花掉 ' + ntd(st.fundSpent) + '・<b>剩 ' + ntd(st.fundLeft) + '</b></span>' +
-      '<label>保管人 <select id="b_keeper">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === keeper ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '</select></label></div>' +
-      '<div class="row" style="gap:6px;margin:8px 0"><button class="btn sec small" id="b_dep">＋ 存入公款</button><button class="btn sec small" id="b_csv">📤 匯出帳目</button></div>';
-    if (st.fundSpent) h += '<div class="small muted">公款每人花了：' + S.members.map((m) => esc(m.data.name) + ' ' + ntd(st.fundShare[m.id])).join('、') + '</div>';
-    if (S.paid.length) {
-      h += '<div style="margin-top:8px;font-weight:700">要怎麼轉帳</div>' + (st.tx.length ? st.tx.map((t) => '<div class="row" style="margin:4px 0"><span class="grow"><b>' + esc(name(t[0])) + '</b> → <b>' + esc(name(t[1])) + '</b></span><b>' + ntd(t[2]) + '</b></div>').join('') : '<div class="muted">目前不用互相轉帳。</div>') +
-        '<p class="small muted" style="margin:8px 0 0">規則：分不完的零頭由被代墊的人進位負擔，付錢的人不會吃虧；公款剩下的錢算在保管人手上，結算時退給大家。</p>';
-    }
-    h += '</div>';
-    view.innerHTML = h;
-
-    view.querySelectorAll('[data-newp]').forEach((b) => (b.onclick = () => planForm(tripId, S, null, b.dataset.newp)));
-    view.querySelectorAll('[data-edite]').forEach((b) => (b.onclick = () => planForm(tripId, S, S.exps.find((e) => e.id === b.dataset.edite))));
-    view.querySelectorAll('[data-paye]').forEach((b) => (b.onclick = () => { const e = S.exps.find((x) => x.id === b.dataset.paye); payForm(tripId, S, { doc: e, title: e.data.title, amt: e.data.per === 'group' ? e.data.amt : e.data.amt * S.n, cur: e.data.cur, cat: e.data.cat }); }));
-    view.querySelectorAll('[data-payl]').forEach((b) => (b.onclick = () => { const l = S.lines.find((x) => x.ref === b.dataset.payl); payForm(tripId, S, { ref: l.ref, title: l.stop.data.name + ' ' + l.label, amt: l.total, cur: l.cur, cat: l.cat }); }));
-    view.querySelectorAll('[data-addc]').forEach((b) => (b.onclick = () => costForm(tripId, S.stops.find((s) => s.id === b.dataset.addc))));
-    view.querySelectorAll('[data-delc]').forEach((b) => (b.onclick = async () => {
-      const [, sid, i] = b.dataset.delc.split(':'); const s = S.stops.find((x) => x.id === sid);
-      const costs = (s.data.costs || []).slice(); costs.splice(+i, 1);
-      await TH.docs.save('stop', Object.assign({}, s.data, { costs }), { id: s.id, trip: tripId }); render(view, args);
-    }));
-    view.querySelectorAll('[data-ope]').forEach((b) => (b.onclick = () => { const e = S.exps.find((x) => x.id === b.dataset.ope); if (e.data.cat === 'deposit') depositForm(tripId, S, e); else payForm(tripId, S, { doc: e }); }));
-    TH.$('#b_keeper', view).onchange = async (e) => { await TH.docs.save('trip', Object.assign({}, S.trip.data, { fundKeeper: e.target.value }), { id: S.trip.id }); render(view, args); };
-    TH.$('#b_dep', view).onclick = () => depositForm(tripId, S);
-    TH.$('#b_csv', view).onclick = () => exportCsv(S, name, settle(S.paid, S.members, keeper));
-    TH.$('#b_new', view).onclick = () => payForm(tripId, S, { title: '', cur: S.trip.data.country === '日本' ? 'JPY' : 'TWD', cat: 'food' });
+  async function pre(S, u) {
+    const R = S.R, mine = S.paid.filter((e) => X.book(e.data, S.trip.data.start) === 'pre'), spent = mine.some((e) => e.data.cat !== 'repay'); let h = '';
+    h += '<div class="vcard pad"><h2>先把台幣結清</h2>' + (R.tx.pre.length ? '<p class="cap">機票、住宿、機場接送這些先付的錢。出發前轉好，旅途中就不用再算。</p>' + txs(S, R.tx.pre, 'pre') : '<p class="cap">' + (spent ? '出發前的錢都結清了。之後再加或改價格，這裡只會算差額。' : '還沒有帳。誰先付了機票或住宿，記下來就會算出要給誰多少。') + '</p>') + '</div>';
+    u.due = []; if (TH.cost) { const o = await TH.dd.load(S.id); if (o) u.due = (await TH.cost.calc(o)).items.filter((x) => x.st !== 'paid' && !/^(food|citybus)$/.test(x.key) && (/^(flight|hotel|home|long)$/.test(x.cat) || (x.st !== 'none' && x.cat !== 'food' && x.cat !== 'city'))); }
+    if (u.due.length) { const all = u.more.due || u.due.length < 7; h += '<section><div class="btw"><h2 class="sec">還沒付的</h2><button class="lk" data-go="#/cost/' + S.id + '">看預估花費</button></div><div class="vcard rows">' + u.due.slice(0, all ? 99 : 5).map((x) => '<div class="cl"><span class="grow">' + esc(x.name) + '<small>' + (x.st === 'none' ? '還沒有價格' : '約 ' + ntd(x.twd) + (x.cur !== 'TWD' ? '（' + money(x.amt, x.cur) + '）' : '')) + '</small></span>' + (S.edit ? '<button class="pd" data-due="' + esc(x.key) + '">付了</button>' : '') + '</div>').join('') + (all ? '' : '<button class="lk" id="b_more">再看 ' + (u.due.length - 5) + ' 項</button>') + '</div></section>'; }
+    return h + list(S, mine);
+  }
+  function trip(S) {
+    const R = S.R, f = R.fund, low = +S.trip.data.fundLow || 0, has = f.in > 0 || f.spent > 0, L = S.paid.filter((e) => X.book(e.data, S.trip.data.start) !== 'pre' && !(e.data.cat === 'repay')), warn = has && (f.amt.left < 0 || (low && f.amt.left < low)); let h = '<div class="vcard pad sumc">';
+    if (has) h += '<div class="btw"><span class="cap">公款還剩</span>' + (S.edit ? '<button class="lk" id="b_pot">設定</button>' : '') + '</div><h1 class="serif' + (warn ? ' hot' : '') + '">' + (f.amt.left < 0 ? '−' : '') + money(Math.abs(f.amt.left), f.cur) + '</h1><div class="bgb"><i' + (warn ? ' class="over"' : '') + ' style="width:' + Math.max(0, Math.min(100, Math.round(f.amt.left / (f.amt.in || 1) * 100))) + '%"></i></div><p class="cap">收了 ' + nn(f.amt.in) + '，花掉 ' + nn(f.amt.spent) + '。錢在 ' + esc(S.name(R.keeper)) + ' 那裡</p>' + (warn ? '<p class="hot">' + (f.amt.left < 0 ? '公款不夠了，' + esc(S.name(R.keeper)) + ' 先墊。' : '剩不到 ' + nn(low) + '，') + '該再收一次</p>' : '');
+    else h += '<h2>公款</h2><p class="cap">到當地大家先交一樣多，吃飯、門票從公款付。記帳時選「公款」就會自己扣。</p>';
+    h += (S.edit ? '<button class="vbtn soft" id="b_dep" style="margin-top:12px">' + icon('wallet', 20) + (has ? '再收一次公款' : '收公款') + '</button>' : '') + '</div>';
+    return h + (L.length ? list(S, L) : '<p class="cap mid">旅途中還沒有帳</p>');
+  }
+  function sum(S, all) {
+    const R = S.R, f = R.fund, rp = S.paid.filter((e) => e.data.cat === 'repay'), un = S.trip.data.units || {}, any = S.paid.length; let h = '<div class="vcard pad"><h2>最後這樣轉</h2>';
+    h += R.tx.all.length ? '<p class="cap">出發前、公款、旅途中代墊的全部合起來，次數最少。' + (f.left > 1 ? '公款剩的 ' + money(f.amt.left, f.cur) + ' 也算進去了，由 ' + esc(S.name(R.keeper)) + ' 退給大家。' : '') + '</p>' + txs(S, R.tx.all, 'all') : '<p class="cap">' + (any ? '大家都結清了，不用轉帳。' : '還沒有帳。') + '</p>';
+    h += (S.edit && S.members.length > 2 ? '<button class="lk" id="b_unit">' + (Object.keys(un).length ? '改哪些人算在一起' : '夫妻、一家人算在一起') + '</button>' : '') + '</div>';
+    h += '<section><h2 class="sec">每個人</h2><div class="vcard rows">' + S.members.map((m) => { const w = R.who[m.id], v = R.all[m.id]; return '<div class="cl"><span class="grow">' + esc(m.data.name) + (un[m.id] ? '<small>跟 ' + esc(S.name(un[m.id])) + ' 一起算</small>' : '') + '<small>' + ['這趟花了 ' + nn(w.share + w.self), w.paid && '先付 ' + nn(w.paid), w.self && '自己的 ' + nn(w.self), w.fund && '交公款 ' + nn(w.fund), w.sent && '轉出 ' + nn(w.sent), w.got && '收到 ' + nn(w.got)].filter(Boolean).join('，') + '</small></span><b class="' + (v > 0 ? 'good' : v < 0 ? 'hot' : '') + '">' + (v > 0 ? '收 ' + nn(v) : v < 0 ? '付 ' + nn(-v) : '結清') + '</b></div>'; }).join('') + '</div></section>';
+    const C = {}; S.paid.forEach((e) => { const d = e.data; if (d.cat === 'deposit' || d.cat === 'repay') return; C[CATN[d.cat] ? d.cat : 'other'] = (C[CATN[d.cat] ? d.cat : 'other'] || 0) + (+d.twd || 0) + Object.values(d.self || {}).reduce((m, x) => m + (+x || 0), 0); });
+    if (all) h += '<section><h2 class="sec">錢花在哪裡</h2><div class="vcard rows">' + CATS.filter((c) => C[c[0]]).sort((a, b) => C[b[0]] - C[a[0]]).map((c) => '<div class="cl"><span class="bx">' + icon(c[2], 20) + '</span><span class="grow">' + c[1] + '</span><b>' + nn(C[c[0]]) + '</b></div>').join('') + '</div></section>';
+    if (rp.length) h += '<section><h2 class="sec">已經轉的</h2><div class="vcard rows">' + rp.map((e) => row(S, e)).join('') + '</div></section>';
+    return h + (any ? '<button class="vbtn soft" id="b_csv">' + icon('download', 20) + '匯出帳目</button>' : '') + '<p class="cap">分不完的零頭由被代墊的人進位。公款用收錢時換的匯率算。</p>';
   }
 
-  const curSel = (id, cur) => '<select id="' + id + '">' + CURS.map((k) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + CUR_NAME[k] + '</option>').join('') + '</select>';
-  const catSel = (id, cat) => '<select id="' + id + '">' + CATS.map((c) => '<option value="' + c[0] + '"' + (c[0] === cat ? ' selected' : '') + '>' + c[1] + '</option>').join('') + '</select>';
+  /* ---------- 表單 ---------- */
+  const curSel = (id, cur, L) => '<select id="' + id + '">' + [...new Set([L, 'TWD'].concat(CURS).filter(Boolean))].map((k) => '<option value="' + k + '"' + (k === cur ? ' selected' : '') + '>' + CUR_NAME[k] + '</option>').join('') + '</select>';
+  const done = (msg) => { TH.sheet.close(); if (msg) TH.toast(msg); TH.render(); };
+  const drop = async (doc, msg) => { await TH.docs.remove(doc.id); done(); TH.undo(msg || '已刪除', '', async () => { await TH.docs.restore(doc.id); TH.render(); }); };
 
-  /* 預估大項（還沒買） */
-  function planForm(tripId, S, doc, cat) {
-    const d = Object.assign({ title: { flight: '機票', hotel: '住宿', transit: '交通票' }[cat] || '', amt: '', cur: cat === 'flight' || cat === 'hotel' ? 'TWD' : (S.trip.data.country === '日本' ? 'JPY' : 'TWD'), per: cat === 'hotel' ? 'group' : 'person', cat: cat || 'other' }, doc && doc.data);
-    const c = TH.sheet.open('<h3>' + (doc ? '修改預估' : '新增預估項目') + '</h3>' +
-      '<label class="f"><span>項目</span><input id="q_t" value="' + esc(d.title) + '" placeholder="例如 去程機票、難波飯店 7 晚、JR Pass"></label>' +
-      '<div class="grid2"><label class="f"><span>預估金額</span><input id="q_a" type="number" inputmode="decimal" value="' + esc(d.amt) + '"></label><label class="f"><span>幣別</span>' + curSel('q_c', d.cur) + '</label></div>' +
-      '<div class="grid2"><label class="f"><span>算法</span><select id="q_p"><option value="person"' + (d.per !== 'group' ? ' selected' : '') + '>每人</option><option value="group"' + (d.per === 'group' ? ' selected' : '') + '>全部人總價</option></select></label><label class="f"><span>分類</span>' + catSel('q_k', d.cat) + '</label></div>' +
-      '<div class="row"><button class="btn sec" id="q_x" style="flex:1">' + (doc ? '刪除' : '取消') + '</button><button class="btn" id="q_s" style="flex:2">儲存</button></div>');
-    TH.$('#q_x', c).onclick = async () => { if (doc) { if (!confirm('刪除這個預估？')) return; await TH.docs.remove(doc.id); } TH.sheet.close(); TH.render(); };
-    TH.$('#q_s', c).onclick = async () => {
-      const amt = parseFloat(TH.$('#q_a', c).value), title = TH.$('#q_t', c).value.trim();
-      if (!title || !(amt > 0)) return TH.toast('填項目和金額');
-      await TH.docs.save('expense', Object.assign({}, d, { title, amt, cur: TH.$('#q_c', c).value, per: TH.$('#q_p', c).value, cat: TH.$('#q_k', c).value, status: 'planned' }), { id: doc && doc.id, trip: tripId });
-      TH.sheet.close(); TH.render();
+  /** 記一筆。每個人選：要分／自己付／沒有 */
+  function payForm(id, S, o) {
+    const base = o.doc ? o.doc.data : {}, had = base.status === 'paid', hasPot = S.R.fund.in > 0, d = Object.assign({ title: o.title || '', amt: o.amt == null ? '' : Math.round(o.amt * 100) / 100, cur: o.cur || 'TWD', cat: o.cat || 'other', payer: hasPot && o.book === 'trip' ? FUND : (S.mine || {}).id || FUND, parts: S.members.map((m) => m.id), date: today(), shots: [], note: '', self: {}, shares: {} }, had ? base : {});
+    if (!had && o.book === 'trip' && S.trip.data.start && today() < S.trip.data.start) d.date = S.trip.data.start;
+    let shots = (d.shots || []).slice(), item = Object.keys(d.shares || {}).length > 0, cat = d.cat, payer = d.payer; const st = {}; S.members.forEach((m) => (st[m.id] = (d.self || {})[m.id] != null ? 'self' : d.parts.includes(m.id) || (d.shares || {})[m.id] ? 'in' : 'out'));
+    const chips = (k, L, v) => '<div class="vchips" id="' + k + '">' + L.map((x) => '<button type="button" data-v="' + x[0] + '" aria-pressed="' + (x[0] === v) + '">' + esc(x[1]) + '</button>').join('') + '</div>';
+    const c = TH.sheet.open('<div class="v2 cost bkf"><h1 class="serif">' + (had ? '改這筆帳' : '記一筆') + '</h1><div class="grid2"><label class="f"><span>金額（這個人付的總共）</span><input id="e_a" type="number" inputmode="decimal" value="' + esc(d.amt) + '"></label><label class="f"><span>幣別</span>' + curSel('e_c', d.cur, S.local) + '</label></div>' +
+      '<label class="f"><span>項目</span><input id="e_t" type="text" value="' + esc(d.title) + '" placeholder="例如 午餐、來回機票"></label><div class="f"><span>誰付的</span>' + chips('e_p', S.members.map((m) => [m.id, m.data.name]).concat([[FUND, '公款']]), payer) + '</div>' +
+      '<div class="f"><div class="btw"><span>誰要分</span><button type="button" class="lk" id="e_i"></button></div><div class="vcard rows" id="e_m"></div><p class="cap" id="e_h"></p></div><div class="f"><span>分類</span>' + chips('e_k', CATS.map((x) => [x[0], x[1]]), cat) + '</div>' +
+      '<details' + (d.twdManual || shots.length || d.note ? ' open' : '') + '><summary>日期、實際台幣、收據、備註</summary><div class="grid2"><label class="f"><span>日期</span><input id="e_d" type="date" value="' + esc(d.date) + '"></label><label class="f"><span>實際台幣（刷卡金額）</span><input id="e_w" type="number" inputmode="decimal" value="' + esc(d.twdManual ? d.twd : '') + '"></label></div>' +
+      '<label class="f"><span>算在哪一本</span><select id="e_b"><option value="">看日期（出發日以前算出發前）</option><option value="pre"' + (d.book === 'pre' ? ' selected' : '') + '>出發前</option><option value="trip"' + (d.book === 'trip' ? ' selected' : '') + '>旅途中</option></select></label><label class="f"><span>收據或訂單照片（最多 3 張）</span><input type="file" id="e_f" accept="image/*" multiple></label><div class="thumbs" id="e_th"></div><label class="f"><span>備註</span><input id="e_n" type="text" value="' + esc(d.note || '') + '" placeholder="訂位代號、哪張卡"></label></details>' +
+      '<button class="vbtn main" id="e_s">' + (had ? '儲存' : '記帳') + '</button>' + (had ? '<button class="vbtn bad" id="e_x">刪除這筆</button>' : '') + '</div>'), $ = (k) => c.querySelector('#e_' + k), val = Object.assign({}, d.shares), own = Object.assign({}, d.self);
+    const rate = (k) => (payer === FUND && S.R.fund.cur === k && S.R.fund.in ? S.R.fund.rate : S.fx[k] || 0), twd = () => { const w = parseFloat($('w').value); return w > 0 && !(payer === FUND && S.R.fund.in && S.R.fund.cur === $('c').value) ? w : Math.round((parseFloat($('a').value) || 0) * rate($('c').value)); };
+    const read = () => c.querySelectorAll('[data-n]').forEach((i) => { const p = i.dataset.n; (i.dataset.k === 'self' ? own : val)[p] = i.value === '' ? '' : parseFloat(i.value) || 0; });
+    const hint = () => {
+      read(); const a = parseFloat($('a').value) || 0, L = S.members.filter((m) => st[m.id] === 'in').map((m) => m.id), cu = $('c').value, t = twd(), used = item ? L.reduce((m, p) => m + (+val[p] || 0), 0) : 0, open = item ? L.filter((p) => !(+val[p])) : L, rest = a - used; $('w').placeholder = a && rate(cu) ? '估 ' + nn(a * rate(cu)) : '';
+      $('h').className = 'cap' + (rest < -0.5 ? ' hot' : ''); $('h').textContent = !a ? '' : rest < -0.5 ? '每個人加起來多了 ' + nn(-rest) : item ? (rest > 0.5 ? '還有 ' + nn(rest) + (open.length ? '，由沒填金額的 ' + open.length + ' 人均分' : '，由要分的人均分') : '剛好分完') : L.length ? '每人 ' + (cu === 'TWD' ? '' : money(a / L.length, cu) + '，約 ') + ntd(Math.ceil(t / L.length)) : '至少要有一個人分';
     };
-  }
-
-  /* 站點補費用 */
-  function costForm(tripId, s) {
-    const cur = (s.data.costs || [])[0] ? s.data.costs[0].cur : 'JPY';
-    const c = TH.sheet.open('<h3>' + esc(s.data.name) + '：加預估費用</h3>' +
-      '<div class="grid2"><label class="f"><span>項目</span><input id="c_l" value="' + (/餐|咖啡|甜點/.test(s.data.cat || '') ? '餐費' : '門票') + '" list="c_list"><datalist id="c_list"><option>門票</option><option>特展</option><option>套票</option><option>餐費</option><option>體驗</option><option>交通</option></datalist></label>' +
-      '<label class="f"><span>金額</span><input id="c_a" type="number" inputmode="decimal"></label></div>' +
-      '<div class="grid2"><label class="f"><span>幣別</span>' + curSel('c_c', cur) + '</label><label class="f"><span>算法</span><select id="c_p"><option value="person">每人</option><option value="group">全部人總價</option></select></label></div>' +
-      '<button class="btn block" id="c_s">加入</button>');
-    setTimeout(() => TH.$('#c_a', c).focus(), 200);
-    TH.$('#c_s', c).onclick = async () => {
-      const amt = parseFloat(TH.$('#c_a', c).value); if (!(amt > 0)) return TH.toast('填金額');
-      const costs = (s.data.costs || []).concat([{ label: TH.$('#c_l', c).value.trim() || '費用', amt, cur: TH.$('#c_c', c).value, per: TH.$('#c_p', c).value }]);
-      await TH.docs.save('stop', Object.assign({}, s.data, { costs }), { id: s.id, trip: tripId });
-      if (s.data.pid) { const p = await TH.docs.get(s.data.pid); if (p && !(p.data.costs || []).length) await TH.docs.save('place', Object.assign({}, p.data, { costs }), { id: p.id, trip: null }); }
-      TH.sheet.close(); TH.render();
+    const draw = () => {
+      $('i').textContent = item ? '改成平均分' : '每個人金額不一樣'; $('i').hidden = false;
+      $('m').innerHTML = S.members.map((m) => { const s = st[m.id]; return '<div class="pm"><span class="grow">' + esc(m.data.name) + '</span><span class="sg3" role="group">' + [['in', '要分']].concat(payer === FUND ? [] : [['self', '自己付']], [['out', '沒有']]).map((x) => '<button type="button" data-m="' + m.id + '" data-s="' + x[0] + '" aria-pressed="' + (s === x[0]) + '">' + x[1] + '</button>').join('') + '</span>' + (s === 'self' ? '<label class="pa2">他自己付了多少台幣<input type="number" inputmode="decimal" data-k="self" data-n="' + m.id + '" value="' + esc(own[m.id] || '') + '" placeholder="可以不填"></label>' : item && s === 'in' ? '<label class="pa2">他的份（' + CUR_NAME[$('c').value] + '）<input type="number" inputmode="decimal" data-k="sh" data-n="' + m.id + '" value="' + esc(val[m.id] || '') + '" placeholder="不填就均分"></label>' : '') + '</div>'; }).join('');
+      c.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { read(); st[b.dataset.m] = b.dataset.s; draw(); })); c.querySelectorAll('[data-n]').forEach((i) => (i.oninput = hint)); hint();
     };
-  }
-
-  /* 記帳（真的付了） */
-  function payForm(tripId, S, o) {
-    const base = o.doc ? o.doc.data : {};
-    const def = { title: '', amt: '', cur: 'TWD', cat: 'other', payer: (S.members[0] || {}).id || FUND, parts: S.members.map((m) => m.id), date: today(), shots: [], note: '' };
-    const d = base.status === 'paid' ? Object.assign(def, base) : Object.assign(def, { title: o.title || '', amt: o.amt || '', cur: o.cur || 'TWD', cat: o.cat || 'other' });
-    let shots = (d.shots || []).slice();
-    const rate = (cur) => S.fx[cur] || 0;
-    const c = TH.sheet.open('<h3>' + (base.status === 'paid' ? '修改這筆帳' : '✅ 記帳') + '</h3>' +
-      '<label class="f"><span>項目</span><input id="e_t" value="' + esc(d.title) + '" placeholder="例如 去程機票（虎航）"></label>' +
-      '<div class="grid2"><label class="f"><span>金額（全部人）</span><input id="e_a" type="number" inputmode="decimal" value="' + esc(d.amt) + '"></label><label class="f"><span>幣別</span>' + curSel('e_c', d.cur) + '</label></div>' +
-      '<label class="f"><span>實際台幣（刷卡含手續費；不知道就用估算）</span><input id="e_w" type="number" inputmode="decimal" value="' + esc(d.twdManual ? d.twd : '') + '" placeholder=""></label>' +
-      '<div class="grid2"><label class="f"><span>誰付的</span><select id="e_p">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === d.payer ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '<option value="fund"' + (d.payer === FUND ? ' selected' : '') + '>公款</option></select></label>' +
-      '<label class="f"><span>日期</span><input id="e_d" type="date" value="' + esc(d.date) + '"></label></div>' +
-      '<div class="f"><span>誰要分（沒參加的取消勾選）</span><div class="chips">' + S.members.map((m) => '<label class="chip"><input type="checkbox" data-pt="' + m.id + '"' + (d.parts.includes(m.id) ? ' checked' : '') + '> ' + esc(m.data.name) + (m.data.virtual ? '（虛擬）' : '') + '</label>').join('') + '</div></div>' +
-      '<label class="f"><span>分類</span>' + catSel('e_k', d.cat) + '</label>' +
-      '<label class="f"><span>訂單或收據截圖（存證，只存在你的雲端）</span><input type="file" id="e_f" accept="image/*" multiple></label><div class="thumbs" id="e_th"></div>' +
-      '<label class="f"><span>備註</span><input id="e_n" value="' + esc(d.note || '') + '" placeholder="訂位代號、刷哪張卡…"></label>' +
-      '<div class="row"><button class="btn sec" id="e_x" style="flex:1">' + (base.status === 'paid' ? '刪除' : '取消') + '</button><button class="btn" id="e_s" style="flex:2">記帳</button></div>');
-    const $ = (id) => TH.$('#e_' + id, c);
-    const hint = () => { const a = parseFloat($('a').value), r = rate($('c').value); $('w').placeholder = a > 0 && r ? '估算 ' + ntd(a * r) : ''; };
-    $('a').oninput = hint; $('c').onchange = hint; hint();
-    const draw = () => { $('th').innerHTML = shots.map((s, i) => '<img src="' + esc(TH.fileUrl(s)) + '" data-i="' + i + '" alt="截圖，點一下移除">').join(''); c.querySelectorAll('#e_th img').forEach((im) => (im.onclick = () => { shots.splice(+im.dataset.i, 1); draw(); })); };
-    draw();
-    $('f').onchange = async (ev) => { for (const f of [...ev.target.files]) { if (shots.length >= 3) break; shots.push(await TH.shrinkImage(f, 1400)); } draw(); };
-    $('x').onclick = async () => { if (base.status === 'paid') { if (!confirm('刪除這筆帳？')) return; await TH.docs.remove(o.doc.id); } TH.sheet.close(); TH.render(); };
+    const pic = () => { $('th').innerHTML = shots.map((s, i) => '<img src="' + esc(TH.fileUrl(s)) + '" data-i="' + i + '" alt="收據，點一下移除">').join(''); c.querySelectorAll('#e_th img').forEach((im) => (im.onclick = () => { shots.splice(+im.dataset.i, 1); pic(); })); };
+    const pick = (k, f) => $(k).querySelectorAll('button').forEach((b) => (b.onclick = () => { $(k).querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); f(b.dataset.v); }));
+    pick('p', (v) => { read(); payer = v; if (v === FUND) S.members.forEach((m) => { if (st[m.id] === 'self') st[m.id] = 'out'; }); draw(); }); pick('k', (v) => { cat = v; }); $('i').onclick = () => { read(); item = !item; draw(); }; $('a').oninput = $('w').oninput = hint; $('c').onchange = () => { read(); draw(); }; draw(); pic(); if (!had && !d.amt) setTimeout(() => $('a') && $('a').focus(), 250);
+    $('f').onchange = async (ev) => { for (const f of [...ev.target.files]) { if (shots.length >= 3) { TH.toast('最多 3 張'); break; } shots.push(await TH.shrinkImage(f, 1400)); } ev.target.value = ''; pic(); };
+    if ($('x')) $('x').onclick = () => drop(o.doc, '已刪除 ' + d.title);
     $('s').onclick = async () => {
-      const amt = parseFloat($('a').value), title = $('t').value.trim(), cur = $('c').value, w = parseFloat($('w').value);
-      const parts = [...c.querySelectorAll('[data-pt]')].filter((x) => x.checked).map((x) => x.dataset.pt);
-      if (!title || !(amt > 0)) return TH.toast('填項目和金額');
-      if (!parts.length) return TH.toast('至少勾一個人');
-      const twd = w > 0 ? w : Math.round(amt * rate(cur));
-      await TH.docs.save('expense', Object.assign({}, base, {
-        title, amt, cur, twd, twdManual: w > 0, rate: rate(cur), payer: $('p').value, parts, date: $('d').value, cat: $('k').value, shots, note: $('n').value.trim(),
-        status: 'paid', ref: base.ref || o.ref || '', per: 'group',
-      }), { id: o.doc && o.doc.id, trip: tripId });
-      TH.sheet.close(); TH.toast('已記帳 ' + ntd(twd)); TH.render();
+      read(); const amt = parseFloat($('a').value), title = $('t').value.trim() || CATN[cat], cur = $('c').value, L = S.members.filter((m) => st[m.id] === 'in').map((m) => m.id), t = twd(), shares = {}, self = {};
+      if (!(amt > 0)) return TH.toast('填金額'); if (!L.length) return TH.toast('至少要有一個人分'); if (!t) return TH.toast('查不到匯率，請在下面填實際台幣');
+      if (item) { let u = 0; L.forEach((p) => { if (+val[p] > 0) { shares[p] = +val[p]; u += +val[p]; } }); if (u - amt > 0.5) return TH.toast('每個人加起來超過總額'); }
+      S.members.forEach((m) => { if (st[m.id] === 'self') self[m.id] = +own[m.id] || 0; }); const open = item ? L.filter((p) => !shares[p]) : L, plan = o.due && /^plan:/.test(o.due.key) ? o.due.key.slice(5) : '', keep = plan ? ((await TH.docs.get(plan)) || {}).data : base;
+      await TH.docs.save('expense', Object.assign({}, keep, { title, amt, cur, twd: t, twdManual: parseFloat($('w').value) > 0, rate: rate(cur), payer, parts: open.length ? open : L, shares, self, date: $('d').value, cat, book: $('b').value, shots, note: $('n').value.trim(), status: 'paid', ref: base.ref || (o.due && !plan ? o.due.key : ''), per: 'group' }), { id: plan || (o.doc && o.doc.id), trip: id });
+      done('記好了，' + ntd(t));
     };
   }
 
-
-  /* 存入公款 */
-  function depositForm(tripId, S, doc) {
-    const d = Object.assign({ payer: (S.members[0] || {}).id, amt: '', cur: 'TWD', date: today(), note: '' }, doc && doc.data);
-    const c = TH.sheet.open('<h3>💰 ' + (doc ? '修改存入' : '存入公款') + '</h3>' +
-      '<div class="grid2"><label class="f"><span>誰存的</span><select id="d_p">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === d.payer ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '</select></label>' +
-      '<label class="f"><span>日期</span><input id="d_d" type="date" value="' + esc(d.date) + '"></label></div>' +
-      '<div class="grid2"><label class="f"><span>金額</span><input id="d_a" type="number" inputmode="decimal" value="' + esc(d.amt) + '"></label><label class="f"><span>幣別</span>' + curSel('d_c', d.cur) + '</label></div>' +
-      '<label class="f"><span>換成台幣多少（外幣才要填，照實際換匯）</span><input id="d_w" type="number" inputmode="decimal" value="' + esc(d.twdManual ? d.twd : '') + '"></label>' +
-      '<label class="f"><span>備註</span><input id="d_n" value="' + esc(d.note) + '" placeholder="例如 出發前每人先放 1 萬"></label>' +
-      '<div class="row"><button class="btn sec" id="d_x" style="flex:1">' + (doc ? '刪除' : '取消') + '</button><button class="btn" id="d_s" style="flex:2">存入</button></div>');
-    TH.$('#d_x', c).onclick = async () => { if (doc) { if (!confirm('刪除這筆存入？')) return; await TH.docs.remove(doc.id); } TH.sheet.close(); TH.render(); };
-    TH.$('#d_s', c).onclick = async () => {
-      const amt = parseFloat(TH.$('#d_a', c).value), cur = TH.$('#d_c', c).value, w = parseFloat(TH.$('#d_w', c).value);
-      if (!(amt > 0)) return TH.toast('填金額');
-      const twd = w > 0 ? w : Math.round(amt * (S.fx[cur] || 0));
-      const payer = TH.$('#d_p', c).value;
-      await TH.docs.save('expense', Object.assign({}, d, { title: '存入公款', cat: 'deposit', amt, cur, twd, twdManual: w > 0, payer, parts: [], date: TH.$('#d_d', c).value, note: TH.$('#d_n', c).value.trim(), status: 'paid', per: 'group' }), { id: doc && doc.id, trip: tripId });
-      TH.sheet.close(); TH.toast('已存入 ' + ntd(twd)); TH.render();
-    };
+  /** 收公款：一次記全部人，金額一樣；有人不一樣再點那筆改 */
+  function collect(id, S) {
+    const n = new Set(S.paid.filter((e) => e.data.cat === 'deposit').map((e) => e.data.title)).size + 1, on = {}, cur = S.R.fund.in ? S.R.fund.cur : S.local; S.members.forEach((m) => (on[m.id] = true));
+    const c = TH.sheet.open('<div class="v2 cost bkf"><h1 class="serif">收公款</h1><div class="grid2"><label class="f"><span>每人交多少</span><input id="d_a" type="number" inputmode="decimal"></label><label class="f"><span>幣別</span>' + curSel('d_c', cur, S.local) + '</label></div><div class="f"><span>誰交了</span><div class="vchips">' + S.members.map((m) => '<button type="button" data-w="' + m.id + '" aria-pressed="true">' + esc(m.data.name) + '</button>').join('') + '</div></div><label class="f"><span>錢放在誰那裡</span><select id="d_k">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === S.keeper ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '</select></label><label class="f"><span>每人換了多少台幣（照換錢的收據，不知道就空著）</span><input id="d_w" type="number" inputmode="decimal"></label><p class="cap" id="d_h"></p><button class="vbtn main" id="d_s">收好了</button></div>'), $ = (k) => c.querySelector('#d_' + k);
+    const h = () => { const a = parseFloat($('a').value) || 0, cu = $('c').value, k = Object.values(on).filter(Boolean).length; $('w').placeholder = a && S.fx[cu] ? '估 ' + nn(a * S.fx[cu]) : ''; $('h').textContent = a ? k + ' 人共 ' + money(a * k, cu) : ''; }; $('a').oninput = h; $('c').onchange = h; c.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => { on[b.dataset.w] = !on[b.dataset.w]; b.setAttribute('aria-pressed', on[b.dataset.w]); h(); }));
+    $('s').onclick = async () => { const a = parseFloat($('a').value), cu = $('c').value, w = parseFloat($('w').value), L = S.members.filter((m) => on[m.id]), t = w > 0 ? w : Math.round(a * (S.fx[cu] || 0)); if (!(a > 0)) return TH.toast('填金額'); if (!L.length) return TH.toast('選誰交了'); if (!t) return TH.toast('查不到匯率，請填換了多少台幣'); $('s').disabled = true; if ($('k').value !== S.trip.data.fundKeeper) await TH.docs.patch(id, { fundKeeper: $('k').value }); for (const m of L) await TH.docs.save('expense', { title: '第 ' + n + ' 次公款', cat: 'deposit', amt: a, cur: cu, twd: t, twdManual: w > 0, payer: m.id, parts: [], date: today(), note: '', status: 'paid', per: 'group' }, { trip: id }); done('收了 ' + L.length + ' 人，共 ' + money(a * L.length, cu)); };
+  }
+  function depositForm(id, S, o) {
+    const d = o.doc.data, c = TH.sheet.open('<div class="v2 cost bkf"><h1 class="serif">' + esc(S.name(d.payer)) + ' 交的公款</h1><div class="grid2"><label class="f"><span>金額</span><input id="d_a" type="number" inputmode="decimal" value="' + esc(d.amt) + '"></label><label class="f"><span>幣別</span>' + curSel('d_c', d.cur, S.local) + '</label></div><label class="f"><span>換了多少台幣</span><input id="d_w" type="number" inputmode="decimal" value="' + esc(d.twd) + '"></label><button class="vbtn main" id="d_s">儲存</button><button class="vbtn bad" id="d_x">刪除這筆</button></div>'), $ = (k) => c.querySelector('#d_' + k);
+    $('a').oninput = () => { const a = parseFloat($('a').value); if (a > 0 && d.amt) $('w').value = Math.round(a * d.twd / d.amt); }; $('x').onclick = () => drop(o.doc); $('s').onclick = async () => { const a = parseFloat($('a').value), w = parseFloat($('w').value); if (!(a > 0) || !(w > 0)) return TH.toast('填金額'); await TH.docs.patch(o.doc.id, { amt: a, cur: $('c').value, twd: w, twdManual: true }); done('已儲存'); };
+  }
+  function potForm(id, S) {
+    const c = TH.sheet.open('<div class="v2 cost bkf"><h1 class="serif">公款設定</h1><label class="f"><span>錢放在誰那裡</span><select id="d_k">' + S.members.map((m) => '<option value="' + m.id + '"' + (m.id === S.keeper ? ' selected' : '') + '>' + esc(m.data.name) + '</option>').join('') + '</select></label><label class="f"><span>剩多少要提醒（' + CUR_NAME[S.R.fund.cur] + '）</span><input id="d_l" type="number" inputmode="decimal" value="' + (+S.trip.data.fundLow || '') + '"></label><button class="vbtn main" id="d_s">儲存</button></div>');
+    c.querySelector('#d_s').onclick = async () => { await TH.docs.patch(id, { fundKeeper: c.querySelector('#d_k').value, fundLow: parseFloat(c.querySelector('#d_l').value) || 0 }); done('已儲存'); };
+  }
+  /** 記「已經轉了」，這樣之後改價格只會算差額 */
+  function repayForm(id, S, o) {
+    const d = o.doc ? o.doc.data : { payer: o.from, to: o.to, twd: o.twd, book: o.book, date: today() }, c = TH.sheet.open('<div class="v2 cost bkf"><h1 class="serif">' + esc(S.name(d.payer)) + ' 給 ' + esc(S.name(d.to)) + '</h1><label class="f"><span>轉了多少台幣</span><input id="r_a" type="number" inputmode="decimal" value="' + esc(d.twd) + '"></label><button class="vbtn main" id="r_s">' + (o.doc ? '儲存' : '轉好了') + '</button>' + (o.doc ? '<button class="vbtn bad" id="r_x">刪除這筆</button>' : '<p class="cap">只是記錄，App 不會真的轉錢。</p>') + '</div>');
+    if (o.doc) c.querySelector('#r_x').onclick = () => drop(o.doc); c.querySelector('#r_s').onclick = async () => { const a = parseFloat(c.querySelector('#r_a').value); if (!(a > 0)) return TH.toast('填金額'); await TH.docs.save('expense', Object.assign({}, d, { title: '轉帳', cat: 'repay', twd: a, amt: a, cur: 'TWD', parts: [], status: 'paid', per: 'group' }), { id: o.doc && o.doc.id, trip: id }); done('記好了'); };
+  }
+  function units(id, S) {
+    const un = S.trip.data.units || {}, c = TH.sheet.open('<div class="v2 cost bkf"><h1 class="serif">誰算在一起</h1><p class="cap">算在一起的人之間不用轉帳，只跟其他人結一次。每個人花了多少還是分開看得到。</p>' + S.members.map((m) => '<label class="f"><span>' + esc(m.data.name) + '</span><select data-u="' + m.id + '"><option value="">自己算</option>' + S.members.filter((x) => x.id !== m.id).map((x) => '<option value="' + x.id + '"' + (un[m.id] === x.id ? ' selected' : '') + '>跟 ' + esc(x.data.name) + ' 一起</option>').join('') + '</select></label>').join('') + '<button class="vbtn main" id="u_s">儲存</button></div>');
+    c.querySelector('#u_s').onclick = async () => { const o = {}; c.querySelectorAll('[data-u]').forEach((s) => { if (s.value) o[s.dataset.u] = s.value; }); const bad = Object.keys(o).find((k) => o[o[k]]); if (bad) return TH.toast('「' + S.name(o[bad]) + '」要選自己算，其他人再跟他一起'); await TH.docs.patch(id, { units: o }); done('已儲存'); };
   }
 
   /* 匯出帳目（CSV，Excel、Google 試算表、Numbers 都能開） */
-  async function exportCsv(S, name, st) {
-    const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-    const rows = [['日期', '項目', '分類', '幣別', '金額', '台幣', '付款人', '分攤的人', '備註']];
-    S.paid.slice().sort((a, b) => String(a.data.date).localeCompare(String(b.data.date))).forEach((e) => {
-      const d = e.data;
-      rows.push([d.date, d.title, d.cat === 'deposit' ? '存入公款' : (CATN[d.cat] || '').replace(/^\S+ /, ''), d.cur, d.amt, Math.round(d.twd || 0), name(d.payer), (d.parts || []).map(name).join('、'), d.note || '']);
-    });
-    rows.push([]); rows.push(['結算']);
-    st.tx.forEach((t) => rows.push(['', name(t[0]) + ' → ' + name(t[1]), '', 'TWD', '', t[2]]));
-    if (st.fundIn || st.fundSpent) rows.push(['', '公款：存入 ' + st.fundIn + '、花掉 ' + st.fundSpent + '、剩 ' + Math.round(st.fundLeft)]);
-    const csv = '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n');
-    const fname = (S.trip.data.name || '旅程').replace(/[\\/:*?"<>|#&']/g, ' ').trim() + ' 帳目.csv';
-    const file = new File([csv], fname, { type: 'text/csv' });
+  async function exportCsv(S) {
+    const R = S.R, M = S.members, name = S.name, q = (v) => { let s = String(v == null ? '' : v); if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; }, B = { pre: '出發前', trip: '旅途中', fund: '公款' }, rows = [['日期', '哪一本', '項目', '分類', '幣別', '金額', '台幣', '誰付的'].concat(M.map((m) => m.data.name + ' 的份'), ['自己付自己的', '備註'])];
+    S.paid.slice().reverse().forEach((e) => { const d = e.data, x = d.cat === 'deposit' || d.cat === 'repay', sh = x ? {} : X.shares(d, M.map((m) => m.id), +d.twd || 0); rows.push([d.date, B[X.book(d, S.trip.data.start)], d.title, d.cat === 'deposit' ? '交公款' : d.cat === 'repay' ? '轉帳給 ' + name(d.to) : CATN[d.cat] || '其他', d.cur, d.amt, Math.round(d.twd || 0), name(d.payer)].concat(M.map((m) => (sh[m.id] ? Math.round(sh[m.id]) : '')), [Object.keys(d.self || {}).map((p) => name(p) + ' ' + d.self[p]).join('、'), d.note || ''])); });
+    rows.push([], ['每個人', '這趟花了', '先付', '自己的', '交公款', '轉出', '收到', '要收（負數是要付）']); M.forEach((m) => { const w = R.who[m.id]; rows.push([m.data.name, Math.round(w.share + w.self), Math.round(w.paid), w.self, w.fund, w.sent, w.got, R.all[m.id]]); });
+    rows.push([], ['要怎麼轉']); R.tx.all.forEach((t) => rows.push([name(t[0]) + ' 給 ' + name(t[1]), t[2]])); if (R.fund.in) rows.push(['公款剩下', Math.round(R.fund.amt.left), CUR_NAME[R.fund.cur]]);
+    const csv = '\ufeff' + rows.map((r) => r.map(q).join(',')).join('\r\n'), fname = (S.trip.data.name || '旅程').replace(/[\\/:*?"<>|#&']/g, ' ').trim() + ' 帳目.csv', file = new File([csv], fname, { type: 'text/csv' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: fname }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = fname; document.body.appendChild(a); a.click(); a.remove();
   }
 
-  TH.register({ id: 'budget', title: '預算・記帳', tab: null, render });
-  /** 今天頁直接記一筆：分類先選餐飲，幣別用這趟的 */
-  const CUR = { 日本: 'JPY', 韓國: 'KRW', 泰國: 'THB', 越南: 'VND', 新加坡: 'SGD', 馬來西亞: 'MYR', 菲律賓: 'PHP', 香港: 'HKD', 奧地利: 'EUR', 德國: 'EUR', 法國: 'EUR', 義大利: 'EUR', 捷克: 'CZK' };
-  async function quick(tripId) { const S = await load(tripId); if (!S.trip) return; const last = S.paid[0], c = Object.keys(CUR).find((k) => String(S.trip.data.country || '').includes(k)); payForm(tripId, S, { cur: last ? last.data.cur : CUR[c] || 'TWD', cat: 'food' }); }
-  TH.budget = { settle, exportCsv, quick, rates }; // 測試用
+  TH.register({ id: 'budget', title: '記帳', tab: null, render });
+  /** 今天頁直接記一筆 */
+  async function quick(id) { const S = await load(id); if (S.trip) payForm(id, S, { cur: S.local, cat: 'food', book: 'trip' }); }
+  TH.budget = { load, exportCsv, quick, rates };
 })();
