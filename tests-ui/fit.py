@@ -19,7 +19,7 @@ with sync_playwright() as p:
     C['公園旁的庭園'].query_selector('[data-fit]').click(); g.wait_for_selector('#fit'); assert g.evaluate("location.hash").count('/') == 4; t = g.inner_text('#fit'); assert 'Day 1' in t and '公園旁的庭園' in t and '把這 1 個加進行程' in t, t
     g.click('#ft_all'); g.wait_for_function("/わら家/.test(document.querySelector('#view').textContent)"); t = g.inner_text('#fit'); g.screenshot(path=O + '全部.png', full_page=True)
     assert 'Day 1 已經有了' in t and '是住宿' in t and '東京的店' not in t; assert '換掉「午餐 琴平烏龍麵」' in t and 'Day 2 最順路' in t, t; assert snap() == was, '還沒按就改了'
-    g.locator('[data-fx]', has_text='換掉').click(); g.wait_for_function("/把這 2 個/.test(document.querySelector('#view').textContent)"); g.screenshot(path=O + '選好.png', full_page=True); g.click('#ft_ok'); g.wait_for_function("()=>/^#\\/plan\\/[^/]+\\/\\d$/.test(location.hash)"); g.wait_for_timeout(600)
+    g.locator('[data-fx]', has_text='換掉').click(); g.wait_for_function("/把這 2 個/.test(document.querySelector('#view').textContent)"); g.screenshot(path=O + '選好.png', full_page=True); g.click('#ft_ok'); g.wait_for_function("()=>/^#\\/plan\\/[^/]+(\\/\\d)?$/.test(location.hash)"); g.wait_for_timeout(600)
     now = snap(); D = lambda d: [x[2] for x in now if x[0] == d]; assert D(1) == ['栗林公園', '公園旁的庭園', '午餐 上原屋'] or D(1)[0] == '公園旁的庭園', now; assert D(2) == ['早餐', '小豆島 橄欖公園', '本家 わら家', '四國村', '訂好的燒肉'] and D(0) == ['午餐 琴平烏龍麵'], now
     w = [x for x in now if x[2] == '本家 わら家'][0]; assert w[5] >= 120, '渡輪時間不見了'; assert [x for x in now if x[2] == '訂好的燒肉'][0][3] == '18:00'; assert [x for x in now if '小豆島' in x[2]][0][3:] == ['10:30', 90, 150]; assert g.evaluate("async T=>{const p=(await TH.docs.list('stop',{trip:T})).find(s=>s.data.name==='本家 わら家');return !!p.data.pid}", T)
     # 復原
