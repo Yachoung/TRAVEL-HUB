@@ -17,7 +17,7 @@ with sync_playwright() as p:
     g.goto('http://127.0.0.1:8765/');g.evaluate("()=>TH.settings.set({backendUrl:location.origin+'/exec',token:'OWN',myName:'我'})");g.reload();g.wait_for_timeout(500);g.evaluate(MOCK);g.evaluate("TH.go('#/watch')");g.wait_for_selector('[data-c]')
     # 小旅行：出發地、國家篩選；開關
     assert g.locator('[data-c]').count()==5;shot('f1-trip');g.click('[data-f=from][data-v=TNN]');g.wait_for_timeout(200);t=g.inner_text('#view');assert g.locator('[data-c]').count()==3 and '河內' in t and '平日出發' in t;g.click('[data-f=ct][data-v=越南]');g.wait_for_timeout(200);assert g.locator('[data-c]').count()==1;g.click('[data-f=ct][data-v=""]');g.click('[data-f=from][data-v=""]')
-    g.click('#w_sw');g.wait_for_timeout(400);assert '已關閉' in g.inner_text('#view') and g.get_attribute('#w_sw','aria-checked')=='false'
+    g.click('#w_sw');g.wait_for_timeout(400);assert '暫停中' in g.inner_text('#view') and g.get_attribute('#w_sw','aria-checked')=='false'
     # 管理航線：暫停、加一條；中國、香港找不到
     g.click('#w_mng');g.wait_for_timeout(300);g.click('[data-rt="KHH>KIX"]');g.wait_for_timeout(300);assert '現在 4 條' in g.inner_text('#mng');g.click('[data-ld=日本]');g.wait_for_timeout(400);t=g.inner_text('#mng');assert '已暫停，共 5 條' in t and '現在 1 條' in t,t;shot('f2-land');g.click('[data-ld=日本]');g.wait_for_timeout(400);g.click('#n_add');g.fill('#n_q','香港');assert '不列' in g.inner_text('#n_l');g.fill('#n_q','曼谷');shot('f2-manage');g.click('[data-to=BKK]');g.wait_for_timeout(400);assert '台南 → 曼谷' in g.inner_text('#mng');g.click('.sheet-x');g.wait_for_timeout(400)
     # 找目的地：查之前顯示幾次；香港轉機的不出現；太趕要提醒

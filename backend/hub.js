@@ -520,7 +520,7 @@ var HUB_EXPORT = (function () {
     'g.placename': { per: 'month', max: 2500 }, // Nearby Search 只要名字（Pro 每月免費 5,000）
     'g.photo': { per: 'month', max: 800 },      // 照片（每月免費 1,000）
     'g.route': { per: 'month', max: 4000 },     // Routes（每月免費 5,000 以上）
-    'serp': { per: 'day', max: 20 },            // SerpApi 確認價格（和機票雷達共用每月 250 次）
+    'serp': { per: 'day', max: 40 },            // SerpApi 查價（每月 250 次，另有 1,000 次額外的；真的剩幾次看 serpLeft_）
     'ai': { per: 'day', max: 30 },
     'ai.bulk': { per: 'day', max: 150 },        // 景點介紹日翻中（快速模型，一次 8 個，只送維基百科原文）
     'dwell': { per: 'day', max: 8 },            // 停留時間（用 SerpApi，從 serp 每天 20 次裡最多撥 8 次）
@@ -634,10 +634,11 @@ var HUB_EXPORT = (function () {
     for (var i = 0; i < words.length; i++) {
       var p = Object.assign({}, params, { q: words[i] }), hk = 'ho3_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(p))), hit = cache.get(hk), r;
       if (hit) r = JSON.parse(hit);
-      else { try { n++; r = serp_(p); } catch (e) { if (!/any results/i.test(e.message)) throw e; r = {}; }
-        r = { properties: (r.properties || (r.name && r.gps_coordinates ? [r] : [])).map(hoSlim_), next: (r.serpapi_pagination || {}).next_page_token || '' };
-        try { cache.put(hk, JSON.stringify(r), 21600); } catch (e) {} }
-      log.push(words[i] + '：' + r.properties.length); if (r.properties.some(ok)) return { r: r, q: words[i], cached: n === 0, used: n, log: log }; last = r;
+      else { var why = ''; try { n++; r = serp_(p); } catch (e) { if (!/any results/i.test(e.message)) throw e; r = {}; why = '（Google 沒結果）'; }
+        if (!why && !r.properties) why = '（' + Object.keys(r).join() + '）';
+        r = { properties: (r.properties || (r.name && r.gps_coordinates ? [r] : [])).map(hoSlim_), next: (r.serpapi_pagination || {}).next_page_token || '', why: why };
+        try { cache.put(hk, JSON.stringify(r), r.properties.length ? 21600 : 900); } catch (e) {} }
+      log.push(words[i] + '：' + r.properties.length + (r.why || '')); if (r.properties.some(ok)) return { r: r, q: words[i], cached: n === 0, used: n, log: log }; last = r;
     }
     return { r: last || { properties: [] }, q: '', cached: n === 0, used: n, log: log };
   }
@@ -1250,7 +1251,7 @@ var HUB_EXPORT = (function () {
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 64 }; },
+    'ping': function () { return { pong: true, version: 65 }; },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
     'tick': function (a, who) {
       need_(who, 'owner');
@@ -1493,6 +1494,8 @@ var HUB_EXPORT = (function () {
     },
     /** 查一段住宿並存起來。a：{trip, key, q}，q 是搜尋條件 */
     'hotels.run': function (a, who) { need_(who, 'editor'); hoTrip_(who, a.trip); var r = hoRun_(a.trip, a.key, a.q || {}); r.left = serpLeft_(); return r; },
+    /** 查不到飯店時看原因用（只有管理員）：回傳 Google 飯店的原始狀態，不含金鑰 */
+    'hotels.raw': function (a, who) { need_(who, 'owner'); var p = Object.assign({ engine: 'google_hotels', currency: 'TWD', gl: 'tw', hl: 'en', adults: 2 }, a); try { var j = serp_(p); return { keys: Object.keys(j), n: (j.properties || []).length, info: j.search_information, names: (j.properties || []).slice(0, 5).map(function (h) { return [h.name, h.gps_coordinates, (h.rate_per_night || {}).extracted_lowest]; }), one: j.name || '', url: String((j.search_metadata || {}).google_hotels_url || '').slice(0, 300) }; } catch (e) { return { error: e.message }; } },
     /** 把查到的詳情（可訂的價格）存回候選清單，家人也看得到 */
     'hotels.offers': function (a, who) {
       need_(who, 'editor'); hoTrip_(who, a.trip); var d = hoDetail_(a.q || {}), sh = hoSheet_(), rows = hoRows_(sh);
