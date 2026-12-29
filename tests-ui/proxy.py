@@ -25,31 +25,30 @@ with sync_playwright() as p:
     # 截圖一次兩項，都是阿姨要的
     png=base64.b64decode(g.evaluate("()=>{const c=document.createElement('canvas');c.width=c.height=80;return c.toDataURL('image/jpeg')}").split(',')[1]);g.click('#g_add');g.click('[data-pa="阿姨"]');g.set_input_files('#g_sh',{'name':'a.jpg','mimeType':'image/jpeg','buffer':png});g.wait_for_selector('#g_all');g.click('#g_all');w();assert G('休足時間')['wants']==[{'n':'阿姨','q':1}] and G('檸檬餅乾')['forTrip']==T
     go('#/explore/gift/t/'+T);shot('p2');g.click('[data-wo="鄰居"]');w(300);t=g.inner_text('#g_body');assert '一六塔' in t and '休足時間' not in t;g.click('[data-wo="*"]');w(300);t=g.inner_text('#g_body');assert '舊資料橄欖油' in t and '一六塔' not in t;g.click('[data-wo=""]');w(300)
-    # 出發前傳清單給對方確認
-    g.click('#g_px');g.wait_for_selector('[data-send]');assert '約 NT$' in Z() and '收到錢了' not in Z();sec=g.locator('.pxs section',has_text='阿姨').first;sec.locator('[data-send]').click();w(200);t=g.evaluate('()=>shared.at(-1)');assert '代購清單確認' in t and '蜜柑果凍 ×2　約 NT$147' in t and '小美' not in t and '鄰居' not in t,t;g.evaluate('()=>TH.sheet.close()')
+    # 出發前：選人名看總結，傳清單給對方確認
+    who=lambda n:(g.click(f'[data-wo="{n}"]'),g.wait_for_selector('#g_px [data-send]'),w(200),g.inner_text('#g_px'))[-1]
+    t=who('阿姨');assert '還沒買 4 項' in t and '約 NT$' in t,t;g.click('#g_px [data-send]');w(200);t=g.evaluate('()=>shared.at(-1)');assert '代購清單確認' in t and '蜜柑果凍 ×2　約 NT$147' in t and '小美' not in t and '鄰居' not in t,t;g.click('[data-wo=""]');w(300);assert g.inner_text('#g_px')==''
     # 旅途中：離線勾已買，填實際價格
     c.set_offline(True)
-    def buy(n,unit=None,twd=None,payer=None,got={}):
+    def buy(n,unit=None,twd=None,payer=None,got={},fee=None):
         g.locator('.gift',has_text=n).locator('[data-b]').check();g.wait_for_selector('#pb_ok');w(200)
         if unit is not None:g.fill('#pb_u',str(unit))
+        if fee is not None:g.fill('#pb_f',str(fee))
         if twd:g.fill('#pb_t',str(twd))
         if payer:g.select_option('#pb_p',payer)
         for k,v in got.items():g.locator('.pxr',has_text=k).locator('input').fill(str(v))
         if n=='蜜柑果凍':shot('p3')
         g.click('#pb_ok');w(800)
-    buy('蜜柑果凍',333,got={'同事小美':2});buy('一六塔',1200,payer='太太');buy('舊資料橄欖油',1190,twd=505);buy('休足時間',got={'阿姨':0})
+    buy('蜜柑果凍',333,got={'同事小美':2});buy('一六塔',1200,payer='太太',fee=0);buy('舊資料橄欖油',1190,twd=505);buy('休足時間',got={'阿姨':0})
     g.locator('.gift',has_text='檸檬餅乾').locator('[data-b]').check();g.wait_for_selector('#pb_ok');g.evaluate('()=>TH.sheet.close()');w(700)
-    # 結算：跟這裡另外算的對帳
-    up=lambda v:math.ceil(v-1e-6);J=0.21;want={'阿姨':up(333*2*J)+up(505/2),'同事小美':up(333*2*J)+up(1200*J),'鄰居':up(333*J)+up(1200*J)}
-    g.click('#g_px');g.wait_for_selector('[data-rv]');s=Z();shot('p4')
-    for n,v in want.items():assert f'要收 NT${v}' in g.locator('.pxs section',has=g.locator('h2',has_text=n)).inner_text(),(n,v,s)
-    a=g.locator('.pxs section',has=g.locator('h2',has_text='阿姨')).inner_text();assert '沒買到' in a and '還沒填價格' in a,a;m=g.locator('.pxs section',has=g.locator('h2',has_text='同事小美')).inner_text();assert '要 3 個，只買到 2' in m and '太太 收 NT$252' in m and '我 收 NT$140' in m,m
-    # 補填價格、收錢、反悔
-    g.click('[data-fix]');g.wait_for_selector('#pb_ok');g.fill('#pb_u','500');g.click('#pb_ok');g.wait_for_selector('[data-rv]');assert f'要收 NT${want["阿姨"]+105}' in Z();c.set_offline(False)
-    sec=lambda n:g.locator('.pxs section',has=g.locator('h2',has_text=n));sec('鄰居').locator('[data-rv]').click();w(900);assert '收齊了' in sec('鄰居').inner_text();sec('同事小美').locator('[data-send]').click();w(200);t=g.evaluate('()=>shared.at(-1)');assert f'請給我 NT${want["同事小美"]}' in t and '只買到 2 個' in t and '阿姨' not in t,t
-    sec('鄰居').locator('[data-un]').click();w(900);assert f'要收 NT${want["鄰居"]}' in sec('鄰居').inner_text();g.evaluate('()=>TH.sheet.close()')
+    # 選人名的總結：跟這裡另外算的對帳。日圓×匯率×1.015；一六塔付現不加；橄欖油照實際刷的台幣
+    up=lambda v:math.ceil(v-1e-6);J=0.21;F=1.015;want={'阿姨':up(333*2*J*F)+up(505/2),'同事小美':up(333*2*J*F)+up(1200*J),'鄰居':up(333*J*F)+up(1200*J)}
+    for n,v in want.items():t=who(n);assert f'要收 NT${v}' in t,(n,v,t)
+    t=who('同事小美');assert '要 3 個，只買到 2' in t and '太太 收 NT$252' in t and '我 收 NT$142' in t,t;g.click('#g_px [data-send]');w(200);t=g.evaluate('()=>shared.at(-1)');assert f'合計 NT${want["同事小美"]}' in t and '只買到 2 個' in t and '阿姨' not in t,t
+    t=who('阿姨');assert '沒買到' in t and '還沒填價格' not in t.split('檸檬')[0] and '填價格' in t,t;shot('p4');g.locator('#g_px [data-fix]',has_text='填價格').click();g.wait_for_selector('#pb_ok');g.fill('#pb_u','500');g.click('#pb_ok');w(900);want['阿姨']+=up(500*J*F);t=who('阿姨');assert f'要收 NT${want["阿姨"]}' in t,t
+    g.locator('#g_px [data-fix]',has_text='NT$142').click();g.wait_for_selector('#pb_ok');assert g.input_value('#pb_u')=='333' and g.input_value('#pb_f')=='1.5';g.evaluate('()=>TH.sheet.close()');c.set_offline(False)
     # 不進旅程分帳
     assert g.evaluate("async t=>(await TH.docs.list('expense',{trip:t})).length",T)==0
     # 只能看的人：看得到，不能改
-    g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/explore');go('#/explore/gift/t/'+T);g.click('#g_px');g.wait_for_selector('[data-send]');assert g.locator('[data-rv],[data-fix],[data-un]').count()==0
+    g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/explore');go('#/explore/gift/t/'+T);assert '要收' in who('鄰居') and g.locator('[data-fix]').count()==0
     assert not errs,errs;print('代購模擬 通過，要收：',want)

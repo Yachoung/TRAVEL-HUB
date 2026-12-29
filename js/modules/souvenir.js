@@ -2,7 +2,7 @@
  * 路徑：#/explore/gift[/t/旅程]（要買的）、#/explore/gift/lib[/旅程]（名產庫，js/modules/special.js，用到才載入）
  * kind='souvenir'（trip=null，全家共用）：name、price（原文）、cost {amt,cur}、note、shop（店名）、placeId（口袋名單）、city、country、
  *   forTrip（哪一趟要買，空白＝照城市對）、qty、local（原文）、carry（攜帶提醒）、spId（名產庫的哪一項）、
- *   wants／own／buy／recv（代購，規則在 js/lib/proxy.js，畫面在 js/modules/proxy.js，用到才載入）、
+ *   wants／own／buy（代購，規則在 js/lib/proxy.js，畫面在 js/modules/proxy.js，用到才載入）、
  *   cat（零食／食品／藥品保健／美妝／用品／其他）、shots（商品照、截圖，最多 4 張）、bought、boughtAt、boughtBy、source（manual／video／web／shortcut）、url
  * 來源：貼網址或截圖自動填（後端 gift.read）、影片文章提到的自動列在最上面等你挑（source.souvenirs，處理過的記在 source.giftDone）、手動新增、影片・文章結果頁「加入伴手禮清單」、iPhone 捷徑（後端 quick.add 直接寫入）。
  */
@@ -69,7 +69,7 @@
     view.innerHTML = msec +
       (towns.length > 1 ? '<div class="chips"><button data-c="" class="' + (F.city ? '' : 'cur') + '">全部</button>' + towns.map((c) => '<button data-c="' + esc(c) + '" class="' + (F.city === c ? 'cur' : '') + '">' + esc(c) + '</button>').join('') + '</div>' : '') +
       (kinds.length > 1 ? '<div class="chips"><button data-kt="" class="' + (F.cat ? '' : 'cur') + '">全部種類</button>' + kinds.map((c) => '<button data-kt="' + c + '" class="' + (F.cat === c ? 'cur' : '') + '">' + c + '</button>').join('') + '</div>' : '') +
-      (whos.length ? '<div class="chips"><button data-wo="" class="' + (F.who ? '' : 'cur') + '">全部的人</button><button data-wo="*" class="' + (F.who === '*' ? 'cur' : '') + '">自己</button>' + whos.map((n) => '<button data-wo="' + esc(n) + '" class="' + (F.who === n ? 'cur' : '') + '">代購 ' + esc(n) + '</button>').join('') + '</div><button class="btn sec block" id="g_px" style="margin-bottom:10px">代購清單和結算</button>' : '') +
+      (whos.length ? '<div class="chips"><button data-wo="" class="' + (F.who ? '' : 'cur') + '">全部的人</button><button data-wo="*" class="' + (F.who === '*' ? 'cur' : '') + '">自己</button>' + whos.map((n) => '<button data-wo="' + esc(n) + '" class="' + (F.who === n ? 'cur' : '') + '">代購 ' + esc(n) + '</button>').join('') + '</div><div id="g_px" style="margin-bottom:12px"></div>' : '') +
       '<div class="row small muted" style="margin:4px 2px 8px"><span class="grow">還沒買 <b>' + todo.length + '</b> 項・已買 ' + done.length + ' 項</span>' +
       (done.length ? '<label><input type="checkbox" id="g_sb"' + (F.showBought ? ' checked' : '') + '> 顯示已買</label>' : '') + '</div>' +
       (Object.keys(groups).length ? Object.keys(groups).map((shop) => {
@@ -92,7 +92,7 @@
       if (yes) TH.toast('已加入 ' + m.x.name); else TH.undo('不買 ' + m.x.name, '', async () => { const s = await TH.docs.get(m.s.id); await TH.docs.patch(m.s.id, { giftDone: (s.data.giftDone || []).filter((n) => n !== String(m.x.name).trim()) }); list(view, trip); });
       list(view, trip);
     }));
-    view.querySelectorAll('[data-wo]').forEach((b) => (b.onclick = () => { F.who = b.dataset.wo; list(view, trip); })); const pb = TH.$('#g_px', view); if (pb) pb.onclick = () => proxy().then(() => TH.proxy.settle(all.filter((x) => forWho(x.data).length), trip, canEdit, () => list(view, trip))).catch((e) => TH.toast(e.message));
+    view.querySelectorAll('[data-wo]').forEach((b) => (b.onclick = () => { F.who = b.dataset.wo; list(view, trip); })); const pb = TH.$('#g_px', view); if (pb && F.who && F.who !== '*') { const n = F.who; proxy().then(() => TH.proxy.sum(pb, n, all.filter((x) => forWho(x.data).some((w) => w.n === n)), trip, canEdit, () => list(view, trip))).catch((e) => TH.toast(e.message)); }
     const sb = TH.$('#g_sb', view); if (sb) sb.onchange = () => { F.showBought = sb.checked; list(view, trip); };
     view.querySelectorAll('[data-b]').forEach((b) => (b.onchange = async () => {
       const x = await TH.docs.get(b.dataset.b);

@@ -11,14 +11,14 @@ test('合併：清單原本沒寫數量當 1 個；舊資料沒有新欄位也�
 });
 test('結算：外幣換台幣、零頭進位；只買到一部分；沒買到不收錢；沒填價格要說', () => {
   const L = [D('餅乾', { wants: [{ n: '阿姨', q: 3 }], bought: true, buy: { unit: 333, cur: 'JPY', rate: 0.21, payer: '我', got: { 阿姨: 2 } } }), D('藥', { wants: [{ n: '阿姨', q: 1 }], bought: true, buy: { unit: 500, cur: 'JPY', rate: 0.21, got: { 阿姨: 0 } } }), D('糖', { wants: [{ n: '阿姨', q: 1 }], bought: true }), D('茶', { wants: [{ n: '阿姨', q: 2 }], cost: { amt: 1000, cur: 'JPY' } })], p = X.settle(L, FX)[0];
-  A.deepEqual(p.rows.map((r) => [r.st, r.twd]), [['short', 140], ['none', null], ['miss', null], ['todo', 420]]); A.deepEqual([p.sum, p.due, p.est, p.miss, p.todo], [140, 140, 420, 1, 1]); A.deepEqual(p.to, { 我: 140 });
+  A.deepEqual(p.rows.map((r) => [r.st, r.twd]), [['short', 140], ['none', null], ['miss', null], ['todo', 420]]); A.deepEqual([p.sum, p.est, p.miss, p.todo], [140, 420, 1, 1]); A.deepEqual(p.to, { 我: 140 });
 });
 test('刷卡實際台幣：照買到的數量分，包含自己的；匯率用買的那天', () => {
   const d = (x) => D('A', Object.assign({ wants: [{ n: '甲', q: 2 }, { n: '乙', q: 1 }], own: 1, bought: true }, x));
   A.deepEqual(X.settle([d({ buy: { unit: 100, cur: 'JPY', rate: 0.21, twd: 1000, own: 1, got: { 甲: 2, 乙: 1 } } })], FX).map((p) => [p.n, p.sum]).sort(), [['乙', 250], ['甲', 500]].sort());
   A.equal(X.settle([d({ buy: { unit: 100, cur: 'JPY', rate: 0.3, got: { 甲: 2 } } })], { JPY: 0.21 }).find((p) => p.n === '甲').sum, 60); A.equal(X.settle([d({ buy: { unit: 100, cur: 'JPY', rate: 0, got: {} } })], {}).find((p) => p.n === '甲').miss, 1);
 });
-test('收到錢：收過的不再算進要收的；之後又多買，只剩新的', () => {
-  const a = { wants: [{ n: '阿姨', q: 1 }], bought: true, buy: { unit: 100, cur: 'TWD', rate: 1 }, recv: { 阿姨: 1 } }, p = X.settle([D('A', a), D('B', Object.assign({}, a, { recv: null }))], FX)[0]; A.deepEqual([p.sum, p.due], [200, 100]);
-  const t = X.text(p, '四國'); A.match(t, /A ×1　NT\$100（已收）/); A.match(t, /請給我 NT\$100$/); A.match(X.text(X.settle([D('C', { wants: [{ n: '阿姨', q: 2 }], cost: { amt: 50, cur: 'TWD' } })], FX)[0], ''), /代購清單確認[\s\S]*C ×2　約 NT\$100[\s\S]*數量對嗎/);
+test('手續費：預設加在匯率上；填了實際台幣就不再加；傳給對方的字', () => {
+  const b = (x) => ({ wants: [{ n: '阿姨', q: 2 }], bought: true, buy: Object.assign({ unit: 1000, cur: 'JPY', rate: 0.2, fee: 1.5 }, x) }), p = X.settle([D('A', b())], FX)[0]; A.equal(p.sum, 406); A.equal(X.settle([D('A', b({ fee: 0 }))], FX)[0].sum, 400); A.equal(X.settle([D('A', b({ twd: 410 }))], FX)[0].sum, 410);
+  const t = X.text(p, '四國'); A.match(t, /A ×2　NT\$406/); A.match(t, /合計 NT\$406$/); A.match(X.text(X.settle([D('C', { wants: [{ n: '阿姨', q: 2 }], cost: { amt: 50, cur: 'TWD' } })], FX)[0], ''), /代購清單確認[\s\S]*C ×2　約 NT\$100[\s\S]*數量對嗎/);
 });
