@@ -2194,7 +2194,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       var ai = gemini_(imgs.concat([{ text: GIFT_PROMPT + (pg ? '\n\n網站：' + (pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1]) + '\n標題：' + pg.title + (pg.price ? '\n網站標示的售價：' + pg.price : '') + '\n內容：\n' + pg.text : '') }]), { fast: !imgs.length, res: imgs.length ? 'HIGH' : 'LOW' });
       var items = goods_((ai.data || {}).items, src);
       if (!items.length) throw new Error(imgs.length ? '截圖裡看不出商品，直接打名稱就好' : '這個網頁看不出是什麼商品，改用截圖或直接打名稱');
-      return { items: items, img: pg ? grabImg_(pg.cover) : '', title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model };
+      var im = pg ? grabImg_(pg.cover) : ''; return { items: items, img: a.noImg ? 'size:' + im.length : im, title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model };
     },
 
     /* ---------- 設定金鑰（擁有者用手機設定，不用開 Apps Script） ---------- */
