@@ -1213,6 +1213,18 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     }).filter(function (o) { var k = o.name; if (o.name.length < 2 || seen[k]) return false; seen[k] = 1; return true; }).slice(0, 12);
   }
 
+  /** 快速模型常把日文原樣留著：名稱或說明還有假名、韓文的，再單獨翻一次。翻不成就留原文，不擋使用者 */
+  var KANA = /[\u3041-\u30fa\uac00-\ud7a3]/;
+  function giftZh_(items) {
+    var L = items.map(function (x, i) { return { i: i, name: x.name, note: x.note }; }).filter(function (x) { return KANA.test(x.name + x.note); }); if (!L.length) return items;
+    try {
+      var ai = gemini_([{ text: '把下面商品的 name 和 note 翻成台灣人看得懂的繁體中文，只回 JSON {"a":[{"i":編號,"name":"","note":""}]}。日文、韓文都要翻完，不可以留假名；品牌用台灣常見的譯名或英文；口味、入數、容量要保留；不要加原文沒有的東西。\n' + JSON.stringify(L) }], { fast: true });
+      ((ai.data || {}).a || []).forEach(function (t) { var x = items[Number(t.i)]; if (!x) return; var n = String(t.name || '').trim(), o = String(t.note || '').trim();
+        if (n.length > 1 && !KANA.test(n)) { if (!x.local) x.local = x.name; x.name = n.slice(0, 80); } if (o && !KANA.test(o)) x.note = o.slice(0, 160); });
+    } catch (e) {}
+    return items;
+  }
+
   /* ---------- iPhone 捷徑一鍵收藏：手機辨識出的文字 → AI 找地點、商品、價格 → 直接存進口袋名單 ---------- */
   var QUICK_PROMPT = '下面是使用者用 iPhone 從社群貼文、影片畫面、網頁辨識出來的文字（可能有錯字、順序亂、夾雜按鈕文字）。' +
     '請找出裡面介紹的店家、景點、商場，用繁體中文整理成 JSON，不要輸出其他文字：' +
@@ -1556,7 +1568,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 79 }; },
+    'ping': function () { return { pong: true, version: 80 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2193,6 +2205,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       use_('ai');
       var ai = gemini_(imgs.concat([{ text: GIFT_PROMPT + (pg ? '\n\n網站：' + (pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1]) + '\n標題：' + pg.title + (pg.price ? '\n網站標示的售價：' + pg.price : '') + '\n內容：\n' + pg.text : '') }]), { fast: !imgs.length, res: imgs.length ? 'HIGH' : 'LOW' });
       var items = goods_((ai.data || {}).items, src);
+      items = giftZh_(items);
       if (!items.length) throw new Error(imgs.length ? '截圖裡看不出商品，直接打名稱就好' : '這個網頁看不出是什麼商品，改用截圖或直接打名稱');
       var im = pg ? grabImg_(pg.cover) : ''; return { items: items, img: a.noImg ? 'size:' + im.length : im, title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model };
     },
@@ -2294,7 +2307,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         var t0 = Date.now();
         var ai = gemini_([{ text: QUICK_PROMPT + (hint ? '\n提示：地點在「' + hint + '」。' : '') + (url ? '\n來源網址：' + url : '') + '\n\n辨識出的文字：\n' + text.slice(0, 12000) }], { fast: true });
         var d = ai.data || {}, places = (d.places || []).slice(0, 10);
-        var loose = goods_(d.goods, null);   // 只講商品、沒講是哪家店的
+        var loose = giftZh_(goods_(d.goods, null));   // 只講商品、沒講是哪家店的
         if (!places.length && !loose.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
         var cands = places.length ? matchMany_(places, hint || d.city) : [];
         var lock = LockService.getScriptLock(); lock.waitLock(20000);

@@ -34,3 +34,9 @@ test('捷徑：只講商品沒講店名，也會進伴手禮；同名不重複',
   const f = mk({ country: '日本', places: [], goods: [{ name: '香菇山巧克力', price: '238円', where: '7-ELEVEN' }] }), a = f.call('quick.add', { text: '超商必買 きのこの山', url: 'https://www.threads.net/x' }); A.match(a.msg, /伴手禮 1 項/); const d = f.docs('souvenir')[0].data; A.deepEqual([d.shop, d.cost.amt, d.cost.cur, d.source], ['7-ELEVEN', 238, 'JPY', 'shortcut']);
   f.call('quick.add', { text: '超商必買 きのこの山' }); A.equal(f.docs('souvenir').length, 1); A.match(mk({ places: [] }).call('quick.add', { text: '沒有東西' }).msg, /沒有找到/);
 });
+
+test('日文名稱會再翻一次；原文留在當地名稱；翻不成就留原文', () => {
+  const go = (a) => { let n = 0; const f = fake({ fetch: (u, q) => (/generativelanguage/.test(u) ? { getResponseCode: () => 200, getContentText: () => JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(n++ ? { a } : { items: [IT({ name: '宇治抹茶クッキー', local: '宇治抹茶クッキー', note: '上品な香り' }), IT()] }) }] } }] }) } : { getResponseCode: () => 200, getContentText: () => PG }) }); return { r: f.call('gift.read', { url: U, noImg: 1 }).items, n: () => n }; };
+  const a = go([{ i: 0, name: '宇治抹茶餅乾', note: '香氣高雅' }, { i: 9, name: 'x' }]); A.deepEqual([a.r[0].name, a.r[0].local, a.r[0].note, a.r[1].name], ['宇治抹茶餅乾', '宇治抹茶クッキー', '香氣高雅', '香菇山巧克力']); A.equal(a.n(), 2);
+  A.equal(go([{ i: 0, name: '抹茶クッキー' }]).r[0].name, '宇治抹茶クッキー');
+});
