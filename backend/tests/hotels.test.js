@@ -41,3 +41,9 @@ test('自動追蹤：開關沒開、還沒三天、日期改了、已付清、�
 });
 
 require('node:test')('4 個人住雙人房要 2 間，3 個人也是 2 間；整套公寓看睡幾個人', () => { const H = require('../../js/lib/hotels.js'), A = require('node:assert'); A.equal(H.rooms(4, 2, { type: 'hotel' }), 2); A.equal(H.rooms(3, 2, { type: 'hotel' }), 2); A.equal(H.rooms(2, 2, {}), 1); A.equal(H.rooms(4, 2, { type: 'home', sleeps: 6 }), 1); });
+
+test('預設條件：亞洲和歐美分開、可以改、只存看得懂的', () => {
+  const R = require('../../js/lib/hotels.js');
+  A.deepEqual(['日本', '台灣', '韓國', '', '瑞士', '法國', '美國', '澳洲'].map(R.region), ['near', 'near', 'near', 'near', 'far', 'far', 'far', 'far']);
+  A.deepEqual([R.defOf('near').pmax, R.defOf('far').pmax, R.defOf('far', { far: { pmax: 8000 } }).pmax, R.defOf('near', { far: { pmax: 8000 } }).pmax], [3000, 6000, 8000, 3000]);
+});

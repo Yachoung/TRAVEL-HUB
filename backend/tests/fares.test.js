@@ -48,3 +48,10 @@ test('整個國家暫停、再打開會回到原本那幾條', () => {
   const f = mk(100), on = () => f.rows.slice(1).filter((r) => r[0] === true).map((r) => r[2]); f.call('fares.land', { land: '日本', codes: ['KIX', 'OKA', 'OKJ'], on: false }); A.deepEqual(on(), []); f.call('fares.land', { land: '日本', codes: ['KIX', 'OKA', 'OKJ'], on: true }); A.deepEqual(on(), ['KIX', 'OKA']);
 });
 test('跟行情比：有那個月就看那個月', () => { const k = { mid: 50000, p25: 45000, p75: 55000, m: { '2027-07': 70000 } }; A.equal(F.versus(44000, k, '2027-03-01').level, 'low'); A.equal(F.versus(60000, k, '2027-03-01').level, 'high'); A.equal(F.versus(60000, k, '2027-07-01').level, 'low'); A.equal(F.versus(60000, null), null); });
+
+test('飯店預設條件：亞洲、歐美分開存，改一邊不動另一邊；亂填的會擋掉；只能看的人不能改', () => {
+  const f = mk(5); f.call('fares.set', { set: { hdef: { far: { kind: 'both', near: 'any', dist: 1.5, pmax: '8000', pmin: -5, rating: 9, cls: 3, cancel: 1, need: ['washer', '<b>'] } } } });
+  const s = f.call('fares.set', { set: { hdef: { near: { kind: 'x', pmax: 4000 }, other: { pmax: 1 } } } }); A.deepEqual(Object.keys(s.hdef).sort(), ['far', 'near']);
+  A.deepEqual(s.hdef.far, { kind: 'both', near: 'any', dist: 1.5, pmin: 0, pmax: 8000, rating: 5, cls: 3, cancel: true, need: ['washer'] }); A.equal(s.hdef.near.kind, 'hotel'); A.equal(s.hdef.near.pmax, 4000);
+  f.sheets.tokens.rows.push(['VW', 'p', 'viewer', '', '']); A.throws(() => f.call('fares.set', { set: { hdef: {} } }, 'VW'), /權限/);
+});

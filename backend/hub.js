@@ -1650,6 +1650,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     'fares.set': function (a, who) {
       need_(who, 'editor'); var s = fareSet_(), p = a.set || {};
       if (typeof p.weekly === 'boolean') s.weekly = p.weekly; if (typeof p.market === 'boolean') s.market = p.market; if (typeof p.hotel === 'boolean') s.hotel = p.hotel; if (typeof p.asked === 'string') s.asked = p.asked.slice(0, 40);
+      if (p.hdef) { s.hdef = s.hdef || {}; ['near', 'far'].forEach(function (g) { var d = p.hdef[g], n = function (x, m) { return Math.max(0, Math.min(m, Number(x) || 0)); }; if (!d) return;   // 飯店預設條件：亞洲、歐美分開
+        s.hdef[g] = { kind: ['hotel', 'apart', 'both'].indexOf(d.kind) < 0 ? 'hotel' : d.kind, near: ['big', 'any', 'mid'].indexOf(d.near) < 0 ? 'big' : d.near, dist: n(d.dist, 20), pmin: n(d.pmin, 200000), pmax: n(d.pmax, 200000), rating: n(d.rating, 5), cls: n(d.cls, 5), cancel: !!d.cancel, need: (Array.isArray(d.need) ? d.need : []).filter(function (x) { return /^(washer|kitchen|breakfast|bath|parking|wifi)$/.test(x); }) }; }); }
       if (Array.isArray(p.mkOff)) s.mkOff = p.mkOff.filter(function (x) { return MK.indexOf(x) >= 0; });
       ['gapWarn', 'gapGo', 'ground'].forEach(function (k) { if (p[k] !== undefined && isFinite(Number(p[k]))) s[k] = Math.max(0, Math.min(200000, Math.round(Number(p[k])))); });
       if (Array.isArray(p.avoid)) s.avoid = ['CN'].concat(p.avoid.filter(function (x) { return x === 'ME' || x === 'RU'; }));

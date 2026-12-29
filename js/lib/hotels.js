@@ -4,6 +4,11 @@
   'use strict';
   /** 預設條件：使用者 2026-12-28 同意，每一項都可以改 */
   const DEF = { city: '', kind: 'hotel', near: 'big', dist: 0.8, pmin: 0, pmax: 3000, rating: 4, cls: 3, cancel: true, need: [], sort: 'score' };
+  /** 亞洲和其他地區分開預設（使用者 2026-12-29 要能自己調；歐美一晚 3,000 幾乎找不到）。家人改過的存在後端 FARE_SET.hdef */
+  const REG = { near: ['台灣、亞洲', { pmax: 3000 }], far: ['歐美、紐澳', { pmax: 6000 }] }, DKEYS = ['kind', 'near', 'dist', 'pmin', 'pmax', 'rating', 'cls', 'cancel', 'need'];
+  const ASIA = /台灣|臺灣|日本|韓|中國|香港|澳門|泰|越南|新加坡|馬來|印尼|菲律賓|柬埔寨|寮國|老撾|緬甸|汶萊|印度|斯里蘭卡|尼泊爾|不丹|孟加拉|蒙古|馬爾地夫|亞洲/;
+  const region = (country) => (!country || ASIA.test(country) ? 'near' : 'far');
+  const defOf = (reg, saved) => Object.assign({}, DEF, REG[reg][1], (saved || {})[reg]);
   const KIND = { hotel: ['一般飯店', '商務旅館、觀光飯店，睡覺為主'], apart: ['公寓・民宿', '像 Airbnb，多半有廚房、洗衣機'], both: ['兩種都看', '一次用 2 次查價'] };
   const NEAR = { big: '大車站附近', any: '任何車站附近', mid: '景點中間' }, DIST = [[0.4, '400 公尺'], [0.8, '800 公尺'], [1.5, '1.5 公里'], [3, '3 公里'], [0, '不限']];
   const RE = { kitchen: /kitchen|廚房/i, washer: /washer|washing machine|coin laundry|self.?(service )?laundry|laundromat|洗衣機|自助洗衣/i, breakfast: /breakfast|早餐/i, bath: /onsen|hot spring|hot tub|public bath|open.?air bath|溫泉|大浴場/i, parking: /parking|停車/i, wifi: /wi-?fi|無線/i };
@@ -61,6 +66,6 @@
   /** 一共要幾間：整套公寓看它睡幾個人，其他照「一間住幾位」 */
   const rooms = (n, per, h) => Math.max(1, Math.ceil(n / Math.max(1, (h && (h.type === 'home' || type(h) === 'home') && +h.sleeps) || per || 2)));
   const snap = (h, q, at) => { const f = ((h.d && h.d.offers) || []).filter((o) => o.tot), o = f[0]; return { price: h.price || null, total: (o && o.tot) || h.total || null, cls: h.cls || null, rating: h.rating || null, reviews: h.reviews || 0, img: h.img || '', type: type(h), token: h.token || '', big: h.big || null, station: h.station || null, amen: Object.keys(NEED).filter((k) => has(h, k)), by: o ? o.s : '', url: o ? o.url : '', free: o ? o.free : '', at: at || '', en: h.name, sleeps: h.sleeps || 0, ci: q.ci, co: q.co }; };
-  const api = { DEF, KIND, NEAR, DIST, NEED, TYPE, type, has, dist, free, fails, stale, score, pick, trend, tax, links, snap, rooms, say, med };
+  const api = { DEF, REG, DKEYS, region, defOf, KIND, NEAR, DIST, NEED, TYPE, type, has, dist, free, fails, stale, score, pick, trend, tax, links, snap, rooms, say, med };
   if (typeof module !== 'undefined') module.exports = api; else root.TH_HOTEL = api;
 })(typeof window !== 'undefined' ? window : globalThis);

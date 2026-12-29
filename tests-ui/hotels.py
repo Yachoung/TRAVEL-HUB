@@ -38,6 +38,12 @@ with sync_playwright() as p:
     g.evaluate("fail=1");g.click('#h_re');g.wait_for_timeout(700);t=T();assert '次數用完了' in t and '可以換成' in t;g.evaluate("fail=0")
     # 行程頁：住宿卡有價格和更換、上面有總額
     go('#/plan/'+A+'/2');g.wait_for_timeout(600);t=T();assert '預估每人' in t and 'NT$' in g.locator('.st.bed').last.inner_text(),t[:600];g.locator('.st.bed').last.scroll_into_view_if_needed();shot('t5-day');g.locator('.st.bed .mini').last.click();g.wait_for_timeout(500);assert '#/hotels/'+A+'/0'==g.evaluate("location.hash")
+    # 預設條件：沒改過條件的歐美旅程用 6,000；改了預設就跟著變，已經自己改過的不動
+    F=g.evaluate("async()=>(await TH.docs.save('trip',{name:'瑞士測試',country:'瑞士',city:'琉森',start:'2027-05-03',end:'2027-05-06',stage:'plan',plan:{base:{name:'（示意）湖邊飯店',lat:47.05,lng:8.31},bases:[]}})).id")
+    go('#/hotels/'+F+'/0');assert '每晚 6,000 內' in T(),T();g.click('#h_f');g.click('#hf_g');g.wait_for_timeout(200);assert g.input_value('#hf_b')=='6000' and g.locator('#hf_c').count()==0;shot('t7-def');g.fill('#hf_b','7500');g.click('#hf_ok');g.wait_for_timeout(700);assert '每晚 7,500 內' in T(),T()
+    q=g.evaluate("C.filter(x=>x[0]==='fares.set').pop()[1].set.hdef");assert list(q)==['far'] and q['far']['pmax']==7500 and 'adults' not in q['far'],q
+    g.click('#h_f');g.click('#hf_g');g.click('[data-rg=near]');g.wait_for_timeout(200);assert g.input_value('#hf_b')=='3000';g.click('[data-rg=far]');assert g.input_value('#hf_b')=='7500';g.click('#hf_d');assert g.input_value('#hf_b')=='6000';g.evaluate('()=>TH.sheet.close()');b4=g.evaluate("async t=>(await TH.docs.get(t)).data.plan.base.hf",A);go('#/hotels/'+A+'/0');assert '7,500' not in T();await_=b4
+    g.evaluate("t=>TH.docs.remove(t)",F)
     # 追蹤頁：機票訂好會問要不要改追飯店
     g.evaluate("async t=>{await TH.docs.save('booking',{name:'去程機票',type:'機票',ref:'',members:[],files:[]},{trip:t})}",A);go('#/watch');g.wait_for_selector('[data-md=hotel]');g.click('[data-md=hotel]');g.wait_for_selector('.hask');t=T();assert any(n in t.replace(',','') for n in ('1038','1039','1040')),t;shot('t6-watch',True);g.click('[data-ha=yes]');g.wait_for_timeout(1800);t=T();assert '機票訂好了' not in t and g.get_attribute('[data-mo=hotel]','aria-pressed')=='true',t;g.click('[data-mo=both]');g.wait_for_timeout(400);assert g.evaluate("C.filter(x=>x[0]==='fares.set').pop()[1].set")=={'hotel':True,'weekly':True,'market':True}
     # 花費：沒價格的列出來、不當 0；填車資、免費、一日券、每天餐飲
