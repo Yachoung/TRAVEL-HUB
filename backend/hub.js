@@ -7,7 +7,7 @@ var HUB_EXPORT = (function () {
   'use strict';
   var RANK = { viewer: 1, editor: 2, owner: 3 };
   var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event',
-    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather', 'shot'];
+    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather', 'shot', 'note'];
   var SENSITIVE = ['confirmCode', 'privateNote', 'files']; // 只能看的人收不到這些欄位
   var MAX_JSON = 45000; // 試算表一格最多 5 萬字
   var RADAR_SHEET = '1Yoe2-8CTtU0AMxvrW73zQKfGJktvl8UiL8H8nF-kqAE';   // 機票雷達（價格紀錄、追蹤城市）
@@ -1568,7 +1568,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 80 }; },
+    'ping': function () { return { pong: true, version: 81 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
