@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm'), R = path.j
 const any = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'then' ? undefined : any()), apply: () => any() });
 const TH = { esc: String, icon: () => '', register() {}, events: { on() {}, local() {} }, settings: { get: async () => null, all: async () => ({}) }, docs: any(), $: () => null, uid: String };
 const box = { TH, console, document: any(), location: { hash: '' }, navigator: {}, localStorage: any(), setTimeout, clearTimeout, URL, Date, Math, JSON }; box.window = box; box.self = box; box.globalThis = box; vm.createContext(box);
-['js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/art.js', 'js/lib/dayplan.js', 'js/lib/checks.js', 'js/lib/tripcheck.js', 'js/modules/plan.js', 'js/modules/daydata.js', 'js/modules/look.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(R, f), 'utf8'), box, { filename: f }));
+['js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/art.js', 'js/lib/dayplan.js', 'js/lib/checks.js', 'js/lib/tripcheck.js', 'js/lib/timecheck.js', 'js/modules/plan.js', 'js/modules/daydata.js', 'js/modules/look.js'].forEach((f) => vm.runInContext(fs.readFileSync(path.join(R, f), 'utf8'), box, { filename: f }));
 
 function check(docs) {
   const get = (k) => docs.filter((d) => d.kind === k && !d.deleted), t = get('trip')[0]; if (!t) throw new Error('檔案裡沒有 trip');
