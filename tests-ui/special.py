@@ -27,7 +27,7 @@ with sync_playwright() as p:
     g.fill('#s_q','砥部');g.wait_for_timeout(400);assert g.locator('.spc').count()==1;g.fill('#s_q','');g.wait_for_timeout(400);n=g.locator('.spc').count();want('伊予柑').locator('[data-no]').click();g.wait_for_timeout(300);assert g.locator('.spc').count()==n-1
     g.click('[data-co="奧地利"]');g.wait_for_selector('.spc');g.wait_for_timeout(300);assert '莫札特巧克力球' in tx('#s_l') and '少爺' not in tx('#s_l');shot('3austria')
     go('#/explore/gift/t/'+T[0]);t=tx();assert '少爺糰子' in t and '砥部燒' in t and '伊予柑' not in t;shot('4buy')
-    g.locator('[data-e]',has_text='少爺糰子').click();g.wait_for_selector('#g_y');g.fill('#g_y','3');g.fill('#g_p','756 日圓');g.wait_for_timeout(200);g.screenshot(path=O+'5edit.png');g.click('#g_ok');g.wait_for_timeout(500);assert '×3' in tx()
+    g.locator('[data-e]',has_text='少爺糰子').click();g.wait_for_selector('[data-pq=me]');g.fill('[data-pq=me]','3');g.fill('#g_p','756 日圓');g.wait_for_timeout(200);g.screenshot(path=O+'5edit.png');g.click('#g_ok');g.wait_for_timeout(500);assert '×3' in tx()
     g.locator('.gift',has_text='砥部燒').locator('[data-b]').check();g.wait_for_timeout(900);g.click('[data-mode=mine]');g.wait_for_timeout(400);assert g.evaluate("location.hash")=='#/explore','勾選之後，上面的分頁還要按得動'
     go('#/journal/'+T[0]+'/gift');g.wait_for_timeout(900);open(O+'6journal.jpg','wb').write(__import__('base64').b64decode(g.evaluate("()=>document.getElementById('jc').toDataURL('image/jpeg',.9)").split(',')[1]));shot('6page',False)
     go('#/explore/gift/lib/'+T[1]);assert '現在就找「金澤」' in tx();shot('7find',False);g.click('[data-find]');g.wait_for_timeout(1500);assert '測試羊羹' in tx(),tx()[:300]
