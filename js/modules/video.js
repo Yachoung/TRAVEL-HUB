@@ -145,7 +145,7 @@
     }).join('') : '<div class="card muted">影片裡沒有整理出具體地點。</div>';
 
     if ((d.souvenirs || []).length) h += '<h2>🎁 必買</h2><div class="card">' + d.souvenirs.map((x, i) => '<div style="margin:6px 0"><label class="row" style="gap:8px;align-items:flex-start"><input type="checkbox" class="chk" data-sv="' + i + '" checked><span class="grow"><b>' + esc(x.name) + '</b>' + (x.price ? ' <span class="small muted">' + esc(x.price) + '</span>' : '') +
-      '<div class="small muted">' + esc([x.where, x.note].filter(Boolean).join('・')) + '</div></span></label></div>').join('') + '<button class="btn sec block" id="v_gift" style="margin-top:6px">🎁 勾選的加入購物清單</button></div>';
+      '<div class="small muted">' + esc([x.where, x.note].filter(Boolean).join('・')) + '</div></span></label></div>').join('') + '<button class="btn sec block" id="v_gift" style="margin-top:6px">🎁 勾選的加入購物目錄</button></div>';
     if ((d.transport || []).length) h += '<h2>🚃 交通資訊</h2><div class="card">' + d.transport.map((x) => '<div class="small" style="margin:6px 0">' + tlink(d, x.t) + esc(x.text) + '</div>').join('') + '</div>';
     h += '<p class="small muted">整理：AI（' + esc(d.model || 'Gemini') + '），可能有錯，店家資訊請以 Google 地圖為準。地點位置：Google 地圖。</p>';
 
@@ -180,7 +180,7 @@
       const pick = [...view.querySelectorAll('[data-sv]')].filter((x) => x.checked).map((x) => d.souvenirs[+x.dataset.sv]);
       const n = await TH.souvenir.addMany(pick, { city: d.city, country: d.country, url: d.url, srcId: id, source: String(d.platform || 'video').toLowerCase() });
       await TH.souvenir.handled(id, pick.map((x) => String(x.name).trim()));
-      TH.toast(n ? '已加入購物清單 ' + n + ' 項' : '都已經在清單裡了');
+      TH.toast(n ? '已加入購物目錄 ' + n + ' 項' : '都已經在清單裡了');
     };
   }
 

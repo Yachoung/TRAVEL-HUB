@@ -40,6 +40,12 @@
     const at = (L, v) => { const i = L.indexOf(v); return i < 0 ? 99 : i; };
     return Object.values(G).sort((a, b) => at(MAIN, a.cat) - at(MAIN, b.cat) || at(SUB[a.cat] || [], a.sub) - at(SUB[b.cat] || [], b.sub) || (a.sub < b.sub ? -1 : 1));
   }
-  const api = { MAIN, SUB, of, subs, carry, group, LIMIT };
+  /* 在哪個國家買得到。歐洲各國算同一區（使用者 2026-12-29：歐洲只看得到歐洲買得到的），其他一國就是一國 */
+  const EU = '歐洲,奧地利,德國,捷克,瑞士,法國,義大利,英國,愛爾蘭,西班牙,葡萄牙,荷蘭,比利時,盧森堡,匈牙利,波蘭,斯洛伐克,斯洛維尼亞,克羅埃西亞,希臘,冰島,挪威,瑞典,丹麥,芬蘭,愛沙尼亞,拉脫維亞,立陶宛,羅馬尼亞,保加利亞,塞爾維亞,蒙特內哥羅,列支敦斯登,摩納哥,梵蒂岡,馬爾他'.split(',');
+  const NEAR = '日本,韓國,台灣,泰國,越南,新加坡,馬來西亞,印尼,菲律賓,香港,美國,加拿大,澳洲,紐西蘭'.split(',');
+  const countries = (t) => [...new Set(String(t || '').replace(/臺/g, '台').split(/[、，,\/・\s]+/).filter(Boolean))], inEU = (c) => EU.includes(c);
+  /** 這個國家的東西，去 tripCountry 這趟買得到嗎。沒寫國家的不算 */
+  const sells = (country, tripCountry) => { const a = countries(country), b = countries(tripCountry); return a.some((x) => b.some((y) => x === y || (inEU(x) && inEU(y)))); };
+  const api = { EU, NEAR, countries, inEU, sells, MAIN, SUB, of, subs, carry, group, LIMIT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TH_SHOPCAT = api;
 })(typeof window !== 'undefined' ? window : this);

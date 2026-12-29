@@ -15,7 +15,7 @@
     const m = mine[x.id], q = encodeURIComponent((x.local || x.name) + ' ' + x.city.replace(/全國$/, '')), at = [x.pick && '挑小件：' + x.pick, x.where && (x.cat === BR ? '哪裡有：' : '哪裡買：') + x.where, x.made && x.made !== x.city && '產地：' + x.made].filter(Boolean).join('　');
     return '<div class="vcard pcd spc' + (x.hide ? ' off' : '') + '" data-id="' + x.id + '"><small>' + esc(x.city + '・' + x.cat) + '</small><b>' + esc(x.name) + '</b>' + (x.local && x.local !== x.name ? '<small lang="ja">' + esc(x.local) + '</small>' : '') + '<p class="nt">' + esc(x.why) + '</p>' + (at ? '<p class="cap">' + esc(at) + '</p>' : '') +
       '<div class="tgs">' + (x.carry.length ? x.carry.map((c) => '<span class="vt ' + (/不能帶/.test(c) ? 'ban' : 'amber') + '">' + esc(c) + '</span>').join('') : x.cat === '手工藝品' || x.cat === BR ? '' : '<span class="vt">保存期限看包裝</span>') + (x.src.length > 1 ? '<span class="vt">' + x.src.length + ' 個來源提到</span>' : '') + '</div>' +
-      '<div class="pa"><button data-want aria-pressed="' + !!m + '">' + ic(m ? 'check' : 'plus', 18) + (x.cat === BR ? (m && m.bought ? '逛過了' : '想逛') : m && m.bought ? '已買' : '要買') + '</button><button data-no aria-pressed="' + !!x.hide + '">' + ic('x', 18) + '不要</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><a target="_blank" rel="noopener" href="https://www.google.com/search?udm=2&q=' + q + '">看圖片</a><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + q + '">地圖找店</a>' + x.src.map((s) => '<a target="_blank" rel="noopener" href="' + esc(s.url) + '">來源：' + esc(s.name) + '</a>').join('') + '</div></details></div></div>';
+      '<div class="pa"><button data-want aria-pressed="' + !!m + '">' + ic(m ? 'check' : 'plus', 18) + (x.cat === BR ? (m && m.bought ? '逛過了' : '想逛') : m && m.bought ? '已買' : m && !m.forTrip ? '在目錄' : '要買') + '</button><button data-no aria-pressed="' + !!x.hide + '">' + ic('x', 18) + '不要</button><details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><a target="_blank" rel="noopener" href="https://www.google.com/search?udm=2&q=' + q + '">看圖片</a><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + q + '">地圖找店</a>' + x.src.map((s) => '<a target="_blank" rel="noopener" href="' + esc(s.url) + '">來源：' + esc(s.name) + '</a>').join('') + '</div></details></div></div>';
   }
   async function render(view, trip) {
     const here = () => view.isConnected && /^#\/explore\/gift\/lib/.test(location.hash), again = () => here() && render(view, trip), set = await TH.settings.all(), ed = set.role !== 'viewer';
@@ -36,7 +36,7 @@
     if (!cs.length) return;
     const co = S.country, box = TH.$('#s_l', view);
     const draw = async () => {
-      const mine = {}; (await TH.docs.list('souvenir')).forEach((d) => { if (d.data.spId) mine[d.data.spId] = Object.assign({ doc: d.id }, d.data); }); if (!box.isConnected) return;
+      const mine = {}; (await TH.docs.list('souvenir')).forEach((d) => { if (d.data.spId && (d.data.forTrip || '') === (trip ? trip.id : '')) mine[d.data.spId] = Object.assign({ doc: d.id }, d.data); }); if (!box.isConnected) return;
       const L = (S.items[co] || []).filter(pass).sort((a, b) => ban(a) - ban(b) || b.src.length - a.src.length || CATS.indexOf(a.cat) - CATS.indexOf(b.cat)), c = list.find((x) => x.city === S.city);
       TH.$('#s_n', view).textContent = L.length + ' 項' + (c ? '，' + md(c.at) + ' 更新' : ''); box.innerHTML = L.length ? L.map((x) => card(x, mine)).join('') : '<div class="vcard pad mid"><p class="cap">沒有符合的，換個條件看看</p></div>'; box._mine = mine;
     };
@@ -48,9 +48,9 @@
     box.onclick = async (e) => {
       const b = e.target.closest('[data-want],[data-no]'); if (!b) return; const x = S.items[co].find((q) => q.id === b.closest('[data-id]').dataset.id), m = box._mine[x.id]; if (!ed) return TH.toast('你的權限只能看');
       if (b.hasAttribute('data-want')) {
-        if (m && m.bought) return TH.toast('已經買了，要改到「購物清單」改');
-        if (m) { await TH.docs.remove(m.doc); TH.undo ? TH.undo('已從「購物清單」拿掉', '', async () => { await TH.docs.restore(m.doc); draw(); }) : TH.toast('已拿掉'); }
-        else { if (ban(x) && !confirm(x.carry.join('、') + '。\n\n在當地吃沒問題，還是要加進清單嗎？')) return; const t = await TH.souvenir.fromLib(x, trip); TH.toast(t ? '已加到「' + t.data.name + '」的購物清單' : '已加到購物清單'); }
+        if (m && m.bought) return TH.toast('已經買了，要改到這趟的購物清單改');
+        if (m) { await TH.docs.remove(m.doc); TH.undo ? TH.undo('已拿掉', '', async () => { await TH.docs.restore(m.doc); draw(); }) : TH.toast('已拿掉'); }
+        else { if (ban(x) && !confirm(x.carry.join('、') + '。\n\n在當地吃沒問題，還是要加進清單嗎？')) return; const t = await TH.souvenir.fromLib(x, trip); TH.toast(t ? '已加到「' + t.data.name + '」的購物清單' : '已加到購物目錄'); }
         return draw();
       }
       const was = x.hide; x.hide = !was; draw(); try { await TH.api('sp.hide', { id: x.id, off: was }); TH.meta.set('sp:' + co, { at: TH.now(), v: S.items[co] }); } catch (er) { x.hide = was; draw(); TH.toast('沒有存到：' + er.message, 3000); }

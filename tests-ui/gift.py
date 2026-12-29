@@ -26,7 +26,7 @@ with sync_playwright() as p:
     g.click('#g_add');g.fill('#g_u','https://bad.example/');g.click('#g_go');g.wait_for_timeout(400);assert '改用截圖' in Z() and g.is_enabled('#g_go');c.set_offline(True);g.click('#g_go');g.wait_for_timeout(200);assert '沒有網路' in Z();c.set_offline(False)
     # 截圖：多項勾選，一次加
     png=base64.b64decode(g.evaluate("()=>R1.img").split(',')[1]);F=lambda n:{'name':n,'mimeType':'image/jpeg','buffer':png};g.set_input_files('#g_sh',[F('a.jpg')]);g.wait_for_timeout(700);assert '找到 3 項' in Z() and '含肉' in Z() and g.locator('#g_th img').count()==1;shot('g3');g.locator('[data-gp="2"]').uncheck();g.click('#g_all');g.wait_for_timeout(600)
-    x=L();assert len(x)==n0+3 and [q for q in x if q['name'].startswith('休足')][0]['carry'] and all(len(q['shots'])==1 for q in x if q.get('source')=='shot'),x
+    x=L();assert len(x)==n0+4 and [q for q in x if q['name'].startswith('休足')][0]['carry'] and all(len(q['shots'])==1 for q in x if q.get('source')=='shot'),x
     # 種類篩選；照片最多 4 張
     shot('g4');g.click('[data-kt="藥品"]');g.wait_for_timeout(300);t=g.inner_text('#g_body');assert '休足時間' in t and '香菇山' not in t and '每種最多 12' in t;g.click('[data-kt=""]');g.wait_for_timeout(300);g.click('#g_add');g.wait_for_timeout(400);g.set_input_files('#g_f',[F(str(i)+'.jpg') for i in range(5)]);g.wait_for_timeout(700);assert g.locator('#g_th img').count()==4;g.locator('#g_th img').first.click();assert g.locator('#g_th img').count()==3;g.click('#g_x');g.wait_for_timeout(300)
     # 只能看的人：沒有新增和加入
