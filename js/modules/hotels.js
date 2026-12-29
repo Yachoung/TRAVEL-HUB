@@ -6,7 +6,8 @@
   const money = (n) => 'NT$ ' + Math.round(n).toLocaleString('en-US'), md = (s) => String(s).slice(5, 10).split('-').map(Number).join('/'), num = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(Math.round(n)).toLocaleString('en-US');
   /** 'Apr 3'、'Fri, Apr 3' → 4/3；看不懂就照原樣 */
   const dz = (t) => { const m = /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.? (\d{1,2})/.exec(t || ''); return m ? 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(m[1]) / 3 + 1 + '/' + m[2] : t; }, tz = (t) => { const m = /(\d{1,2}):(\d\d)\s*([AP])M/i.exec(t || ''); return m ? (+m[1] % 12 + (/p/i.test(m[3]) ? 12 : 0)) + ':' + m[2] : t; };
-  let SET = null; H.set = () => SET;
+  let SET = null, HD = null; H.set = () => SET;
+  const regOf = (o) => R.region(String(o.d.country || '').split(/[、,，・]/)[0]), defs = () => (SET && SET.hdef) || HD || {};
   const nOf = (o) => Math.max(1, o.members.length || 2), perOf = (o, b) => (b && b.hf && b.hf.adults) || Math.min(2, nOf(o));
   /** 訂房網的價格是一間。人多要幾間、這段總共多少（自己填的已經是全部人） */
   H.rooms = (o, b, h) => ((h || b.h || {}).whole ? 1 : R.rooms(nOf(o), perOf(o, b), h || b.h));
@@ -14,7 +15,7 @@
 
   /** 一段住宿的城市、日期、中心和條件 */
   H.stay = function (o, i) {
-    const L = TH.stays.list(o), b = L[i]; if (!b) return null; const cs = String(o.d.city || '').split(/[、,，・]/).map((x) => x.trim()).filter(Boolean), f = Object.assign({}, R.DEF, b.hf);
+    const L = TH.stays.list(o), b = L[i]; if (!b) return null; const cs = String(o.d.city || '').split(/[、,，・]/).map((x) => x.trim()).filter(Boolean), f = Object.assign({}, R.defOf(regOf(o), defs()), b.hf);
     const city = f.city || cs.find((c) => String(b.name || '').includes(c)) || (cs.length === L.length ? cs[i] : '') || cs[0] || o.d.country || '', ci = DD.dateIso(o.d, b.from), co = DD.dateIso(o.d, b.to + 1), days = (s) => s.data.day >= b.from && s.data.day <= b.to + 1;
     const near = o.stops.filter((s) => days(s) && D.located(s.data) && TH.look.kind(s.data) !== 'move' && (!D.located(b) || TH.plan.km(b, s.data) < 40) && L.every((x) => x === b || !D.located(x) || TH.plan.km(b, s.data) <= TH.plan.km(x, s.data) + 0.01)).map((s) => s.data);
     const c = f.lat ? { lat: f.lat, lng: f.lng } : near.length >= 2 ? TH.plan.centerOf(near).c : D.located(b) ? { lat: +b.lat, lng: +b.lng } : near[0] ? { lat: +near[0].lat, lng: +near[0].lng } : null;
@@ -26,8 +27,9 @@
 
   /** 讀存著的候選：先給手機裡的，再跟雲端拿 */
   H.load = async function (id, fresh) {
+    if (!HD) HD = await TH.meta.get('hdef');
     if (!V[id]) V[id] = (await TH.meta.get('hotels:' + id)) || { stays: {} };
-    if (fresh !== false && (!V[id].got || fresh)) { try { const r = await TH.api('hotels.view', { trip: id }); V[id] = { stays: r.stays, left: r.left, got: Date.now() }; SET = r.set; await TH.meta.set('hotels:' + id, V[id]); } catch (e) { V[id].err = /旅程還沒同步/.test(e.message) ? '' : e.message; } }
+    if (fresh !== false && (!V[id].got || fresh)) { try { const r = await TH.api('hotels.view', { trip: id }); V[id] = { stays: r.stays, left: r.left, got: Date.now() }; SET = r.set; HD = defs(); await TH.meta.set('hdef', HD); await TH.meta.set('hotels:' + id, V[id]); } catch (e) { V[id].err = /旅程還沒同步/.test(e.message) ? '' : e.message; } }
     return V[id];
   };
   const put = async (id, key, r, q) => { const v = V[id] || (V[id] = { stays: {} }); if (r.at) v.stays[key] = { at: r.at, hist: r.hist, r: { hub: r.hub, stations: r.stations, hotels: r.hotels, q } }; if (r.left != null) v.left = r.left; await TH.meta.set('hotels:' + id, v); };
@@ -113,18 +115,24 @@
       u.dt = ''; if (here()) draw();
     };
     const setF = async (p) => { const L = TH.stays.list(o).map((b) => Object.assign({}, b)); L[i].hf = Object.assign({}, L[i].hf, p); if (o.edit) { const t = await TH.docs.get(id); await TH.docs.patch(id, { plan: TH.stays.write(JSON.parse(JSON.stringify(t.data.plan || {})), L) }); await reload(); } else { s.b.hf = L[i].hf; s = H.stay(o, i); draw(); } };
-    const filter = () => {
-      const f = Object.assign({}, s.f, { need: s.f.need.slice() }), seg = (k, L) => '<div class="vchips">' + L.map((x) => '<button type="button" data-k="' + k + '" data-v="' + x[0] + '" aria-pressed="' + (String(f[k]) === String(x[0])) + '">' + x[1] + '</button>').join('') + '</div>', c = TH.sheet.open('<div class="v2 hot" id="hf"></div>'), box = TH.$('#hf', c); let ct = f.city || s.city, pm = [f.pmin || '', f.pmax || ''], ad = perOf(o, s.b);
-      const keep = () => { ct = TH.$('#hf_c', box).value.trim(); pm = [TH.$('#hf_a', box).value, TH.$('#hf_b', box).value]; ad = +TH.$('#hf_n', box).value || 1; };
+    /** def＝在改哪個地區的預設（near／far）；沒給＝改這段住宿的條件 */
+    const filter = (def) => {
+      const f0 = def ? R.defOf(def, defs()) : s.f, f = Object.assign({}, f0, { need: (f0.need || []).slice() }), seg = (k, L) => '<div class="vchips">' + L.map((x) => '<button type="button" data-k="' + k + '" data-v="' + x[0] + '" aria-pressed="' + (String(f[k]) === String(x[0])) + '">' + x[1] + '</button>').join('') + '</div>', c = TH.sheet.open('<div class="v2 hot" id="hf"></div>'), box = TH.$('#hf', c); let ct = f.city || s.city, pm = [f.pmin || '', f.pmax || ''], ad = perOf(o, s.b);
+      const keep = () => { if (!def) ct = TH.$('#hf_c', box).value.trim(); pm = [TH.$('#hf_a', box).value, TH.$('#hf_b', box).value]; if (!def) ad = +TH.$('#hf_n', box).value || 1; };
       const dr = () => {
-        box.innerHTML = '<h1 class="serif">飯店條件</h1><label class="f"><span>住在哪個城市</span><input type="text" id="hf_c" value="' + esc(ct) + '"></label><h2 class="sec">住的類型</h2>' + seg('kind', Object.entries(R.KIND).map(([k, v]) => [k, v[0]])) + '<p class="cap">' + R.KIND[f.kind][1] + '</p><h2 class="sec">位置</h2>' + seg('near', Object.entries(R.NEAR)) + '<div style="height:8px"></div>' + seg('dist', R.DIST) +
-          '<h2 class="sec">一晚多少（台幣，一間）</h2><div class="grid2"><label class="f"><span>最低</span><input type="number" inputmode="numeric" id="hf_a" value="' + pm[0] + '" placeholder="不限"></label><label class="f"><span>最高</span><input type="number" inputmode="numeric" id="hf_b" value="' + pm[1] + '" placeholder="不限"></label></div><label class="f"><span>一間住幾位大人</span><input type="number" inputmode="numeric" min="1" max="10" id="hf_n" value="' + ad + '"></label>' +
-          '<h2 class="sec">星級</h2>' + seg('cls', [[0, '不限'], [2, '2 星以上'], [3, '3 星以上'], [4, '4 星以上'], [5, '5 星']]) + '<h2 class="sec">評分</h2>' + seg('rating', [[0, '不限'], [3.5, '3.5 以上'], [4, '4.0 以上'], [4.5, '4.5 以上']]) + '<h2 class="sec">一定要有</h2><div class="vchips"><button type="button" data-c aria-pressed="' + !!f.cancel + '">可免費取消</button>' + Object.entries(R.NEED).map(([k, v]) => '<button type="button" data-n="' + k + '" aria-pressed="' + f.need.includes(k) + '">' + v + '</button>').join('') + '</div><p class="cap">洗衣機、廚房 Google 常常沒列。一定要有的話，類型選「公寓・民宿」比較找得到。</p><button class="vbtn main" id="hf_ok">套用</button><button class="vbtn ghost" id="hf_d">改回預設</button>';
+        box.innerHTML = (def ? '<h1 class="serif">預設條件</h1><p class="cap">沒改過條件的住宿都照這個找，全家共用。已經自己改過的不會動。</p><div class="vchips">' + Object.keys(R.REG).map((k) => '<button type="button" data-rg="' + k + '" aria-pressed="' + (k === def) + '">' + R.REG[k][0] + '</button>').join('') + '</div>' : '<h1 class="serif">飯店條件</h1><label class="f"><span>住在哪個城市</span><input type="text" id="hf_c" value="' + esc(ct) + '"></label>') + '<h2 class="sec">住的類型</h2>' + seg('kind', Object.entries(R.KIND).map(([k, v]) => [k, v[0]])) + '<p class="cap">' + R.KIND[f.kind][1] + '</p><h2 class="sec">位置</h2>' + seg('near', Object.entries(R.NEAR)) + '<div style="height:8px"></div>' + seg('dist', R.DIST) +
+          '<h2 class="sec">一晚多少（台幣，一間）</h2><div class="grid2"><label class="f"><span>最低</span><input type="number" inputmode="numeric" id="hf_a" value="' + pm[0] + '" placeholder="不限"></label><label class="f"><span>最高</span><input type="number" inputmode="numeric" id="hf_b" value="' + pm[1] + '" placeholder="不限"></label></div>' + (def ? '' : '<label class="f"><span>一間住幾位大人</span><input type="number" inputmode="numeric" min="1" max="10" id="hf_n" value="' + ad + '"></label>') +
+          '<h2 class="sec">星級</h2>' + seg('cls', [[0, '不限'], [2, '2 星以上'], [3, '3 星以上'], [4, '4 星以上'], [5, '5 星']]) + '<h2 class="sec">評分</h2>' + seg('rating', [[0, '不限'], [3.5, '3.5 以上'], [4, '4.0 以上'], [4.5, '4.5 以上']]) + '<h2 class="sec">一定要有</h2><div class="vchips"><button type="button" data-c aria-pressed="' + !!f.cancel + '">可免費取消</button>' + Object.entries(R.NEED).map(([k, v]) => '<button type="button" data-n="' + k + '" aria-pressed="' + f.need.includes(k) + '">' + v + '</button>').join('') + '</div><p class="cap">洗衣機、廚房 Google 常常沒列。一定要有的話，類型選「公寓・民宿」比較找得到。</p><button class="vbtn main" id="hf_ok">' + (def ? '存成預設' : '套用') + '</button><button class="vbtn ghost" id="hf_d">' + (def ? '改回最初的設定' : '改回預設') + '</button>' + (def || !o.edit ? '' : '<button class="vbtn ghost" id="hf_g">調整預設條件</button>');
+        box.querySelectorAll('[data-rg]').forEach((b) => (b.onclick = () => filter(b.dataset.rg))); const gd = TH.$('#hf_g', box); if (gd) gd.onclick = () => filter(regOf(o));
         box.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => { keep(); const k = b.dataset.k, v = b.dataset.v; f[k] = k === 'kind' || k === 'near' ? v : +v; dr(); })); box.querySelector('[data-c]').onclick = () => { keep(); f.cancel = !f.cancel; dr(); };
         box.querySelectorAll('[data-n]').forEach((b) => (b.onclick = () => { keep(); const k = b.dataset.n; f.need = f.need.includes(k) ? f.need.filter((x) => x !== k) : f.need.concat(k); dr(); }));
-        TH.$('#hf_d', box).onclick = () => { Object.assign(f, R.DEF, { need: [] }); pm = ['', R.DEF.pmax]; ad = Math.min(2, nOf(o)); f.adults = 0; dr(); };
+        TH.$('#hf_d', box).onclick = () => { const q = R.defOf(def || regOf(o), def ? {} : defs()); Object.assign(f, q, { need: (q.need || []).slice() }); pm = [q.pmin || '', q.pmax || '']; if (def) return dr(); ad = Math.min(2, nOf(o)); f.adults = 0; dr(); };
         TH.$('#hf_ok', box).onclick = async (e) => {
           keep(); const p = Object.assign({}, f, { pmin: Math.max(0, +pm[0] || 0), pmax: Math.max(0, +pm[1] || 0), adults: Math.min(10, Math.max(1, ad)) }); if (ad === Math.min(2, nOf(o)) && !f.adults) p.adults = 0; if (p.pmax && p.pmin > p.pmax) return TH.toast('最低不能比最高還高');
+          if (def) {   // 存全家共用的預設
+            e.target.disabled = true; const d = {}; R.DKEYS.forEach((q) => (d[q] = p[q]));
+            try { SET = await TH.api('fares.set', { set: { hdef: { [def]: d } } }); if (!(SET.hdef || {})[def]) throw new Error('後端還沒更新，等 10 分鐘再試'); HD = SET.hdef; await TH.meta.set('hdef', HD); TH.sheet.close(); TH.toast(R.REG[def][0] + '的預設改好了'); u.n = 8; await reload(); } catch (x) { e.target.disabled = false; TH.toast('沒有存成功：' + x.message, 3500); } return;
+          }
           if (ct && ct !== s.city) { e.target.disabled = true; try { const g = (await TH.geoSearch(ct + ' ' + (o.d.country || '')))[0]; if (!g) throw new Error('找不到這個城市'); p.city = ct; p.lat = +g.lat; p.lng = +g.lng; } catch (x) { e.target.disabled = false; return TH.toast('找不到「' + ct + '」，換個寫法', 3000); } }
           TH.sheet.close(); u.n = 8; await setF(p);
         };
