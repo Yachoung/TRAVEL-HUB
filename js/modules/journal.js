@@ -24,25 +24,8 @@
   const name = (n) => TH.look.name(n)[0], pic = (x) => { const a = TH.look.art(x); return a ? load(A.url(a)) : Promise.resolve(null); };
   const dateTxt = (d, k) => { const i = DD.dateIso(d, k); if (!i) return ''; const t = new Date(i + 'T00:00:00'); return t.getMonth() + 1 + ' 月 ' + t.getDate() + ' 日（' + '日一二三四五六'[t.getDay()] + '）'; };
 
-  /** 單日：左右交錯，中間一條手繪虛線串起來 */
-  async function dayPage(cv, o, k) {
-    const W = 1080, rt = DD.myRoute(o, DD.day(o, k), ''), rows = rt.rows, LK = TH.look.day(o, k), TOP = 470, RH = 300, H = TOP + Math.max(1, rows.length) * RH + 150; cv.width = W; cv.height = H; const g = cv.getContext('2d');
-    const bg = await load(LK.img), ims = await Promise.all(rows.map((r) => pic(r.s.data))); paper(g, W, H); if (bg) wash(g, bg, W, 400);
-    g.fillStyle = 'rgba(251,247,238,.9)'; g.beginPath(); g.roundRect(150, 210, W - 300, 200, 26); g.fill(); g.strokeStyle = LINE; g.lineWidth = 2; g.stroke();
-    text(g, 'DAY ' + k + (dateTxt(o.d, k) ? '　' + dateTxt(o.d, k) : ''), W / 2, 262, { s: 30, c: RED, b: 1, a: 'center' });
-    g.font = '700 50px ' + SERIF; const tl = lines(g, LK.title, W - 380, 2), ts = tl.length > 1 ? 42 : 52; text(g, LK.title, W / 2, tl.length > 1 ? 320 : 345, { s: ts, f: SERIF, b: 1, a: 'center', w: W - 360 });
-    const P = rows.map((r, i) => ({ x: i % 2 ? W - 330 : 330, y: TOP + i * RH + RH / 2 }));
-    g.strokeStyle = LINE; g.lineWidth = 5; g.lineCap = 'round'; g.setLineDash([2, 16]); g.beginPath(); P.forEach((p, i) => { if (!i) return g.moveTo(p.x, p.y); const q = P[i - 1], m = (q.y + p.y) / 2; g.bezierCurveTo(q.x, m + 20, p.x, m - 20, p.x, p.y); }); g.stroke(); g.setLineDash([]);
-    rows.forEach((r, i) => {
-      const x = r.s.data, p = P[i], im = ims[i], right = i % 2, tx = right ? 90 : 560, tw = 430;
-      g.fillStyle = PAPER; g.beginPath(); g.ellipse(p.x, p.y, 190, 128, 0, 0, 7); g.fill();
-      if (im) fit(g, im, p.x - 185, p.y - 128, 370, 256); else { g.fillStyle = '#f1eadb'; g.beginPath(); g.arc(p.x, p.y, 84, 0, 7); g.fill(); text(g, name(x.name).slice(0, 1), p.x, p.y + 26, { s: 72, f: SERIF, b: 1, c: LINE, a: 'center' }); }
-      let y = p.y - 62; text(g, D.T(r.arrive), tx, y, { s: 30, b: 1, c: x.must ? RED : SUB }); if (r.leg) text(g, TH.look.name(DD.legTxt(r.leg))[0], tx + 100, y, { s: 24, c: SUB, w: tw - 110, max: 1 });
-      y += 52; y += text(g, name(x.name), tx, y, { s: 40, f: SERIF, b: 1, w: tw }); const nt = ((x.do || [])[0] || {}).x || x.note || ''; if (nt) text(g, nt, tx, y - 4, { s: 26, c: SUB, w: tw });
-    });
-    if (!rows.length) text(g, '這天還沒有安排', W / 2, TOP + 150, { s: 34, c: SUB, a: 'center' });
-    const nt = DD.nights(o, k); text(g, [rt.steps ? '約 ' + rt.steps.toLocaleString() + ' 步' : '', nt && nt.name ? '今晚住 ' + nt.name : ''].filter(Boolean).join('　'), W / 2, H - 78, { s: 28, c: SUB, a: 'center', w: W - 200, max: 1 });
-  }
+  /* 整趟、每天的畫法在 journalpages.js */
+  const KIT = { load, paper, wash, date: dateTxt };
   /** 要買的：一家店一組，前面留勾選框，印出來可以用筆打勾 */
   async function shopPage(cv, o) {
     const W = 1080, G = {}, L = await TH.souvenir.of({ id: o.id, data: o.d }), bag = await load(A.url('gift-bag')); L.forEach((x) => { const k = x.shop || (x.city ? x.city + '（店家還沒指定）' : '店家還沒指定'); (G[k] = G[k] || []).push(x); });
@@ -58,19 +41,6 @@
       });
     });
     if (!L.length) text(g, '還沒有選要買的。到「伴手禮 › 名產庫」挑幾樣', W / 2, TOP + 80, { s: 32, c: SUB, a: 'center', w: W - 200 });
-  }
-  /** 整趟：每天一列，最多 3 張小圖 */
-  async function tripPage(cv, o) {
-    const W = 1080, TOP = 500, RH = 300, H = TOP + o.n * RH + 90; cv.width = W; cv.height = H; const g = cv.getContext('2d'), bg = await load(TH.look.cover(o.d, o.stops)); paper(g, W, H); if (bg) wash(g, bg, W, 440);
-    g.fillStyle = 'rgba(251,247,238,.9)'; g.beginPath(); g.roundRect(130, 220, W - 260, 210, 26); g.fill(); g.strokeStyle = LINE; g.lineWidth = 2; g.stroke();
-    text(g, name(o.d.name), W / 2, 312, { s: 56, f: SERIF, b: 1, a: 'center', w: W - 320, max: 1 }); text(g, [o.n + ' 天', o.d.city].filter(Boolean).join('　'), W / 2, 374, { s: 30, c: SUB, a: 'center', w: W - 320, max: 1 });
-    for (let k = 1; k <= o.n; k++) {
-      const LK = TH.look.day(o, k), y = TOP + (k - 1) * RH, seen = {}, xs = LK.list.map((s) => s.data).sort((a, b) => (b.must ? 1 : 0) - (a.must ? 1 : 0)).filter((x) => { const a = TH.look.art(x); if (!a || seen[a]) return false; return (seen[a] = 1); }).slice(0, 3).sort((a, b) => a.order - b.order);
-      if (k > 1) { g.strokeStyle = 'rgba(185,171,151,.6)'; g.lineWidth = 3; g.setLineDash([2, 12]); g.beginPath(); g.moveTo(80, y); g.lineTo(W - 80, y); g.stroke(); g.setLineDash([]); }
-      text(g, 'DAY ' + k, 80, y + 88, { s: 34, b: 1, c: RED }); text(g, dateTxt(o.d, k).replace(/（.*/, ''), 80, y + 130, { s: 24, c: SUB }); text(g, LK.title, 80, y + 186, { s: 32, f: SERIF, b: 1, w: 290, max: 3 });
-      const ims = await Promise.all(xs.map(pic)); xs.forEach((x, i) => { const cx = 400 + i * 205; if (ims[i]) fit(g, ims[i], cx, y + 34, 190, 176); text(g, name(x.name), cx + 95, y + 250, { s: 23, c: INK, a: 'center', w: 186, max: 1 }); });
-      if (!xs.length) text(g, LK.list.map((s) => name(s.data.name)).join('、') || '還沒安排', 420, y + 150, { s: 28, c: SUB, w: 560 });
-    }
   }
   /** 拼貼封面：不同地方用曲線分割拼在一起，統一成米、深藍、朱紅三色。背景和景點都從這趟行程挑 */
   async function collage(cv, o) {
@@ -111,7 +81,7 @@
     let k = /^(cover|gift)$/.test(parts[1]) ? parts[1] : Math.min(+parts[1] || 0, o.n); TH.setTitle('手繪手帳', '#/trips/' + id);
     view.innerHTML = '<div class="v2 jr"><div class="dtabs"><button data-d="cover">封面</button><button data-d="0">整趟</button>' + Array.from({ length: o.n }, (_, i) => '<button data-d="' + (i + 1) + '">Day ' + (i + 1) + '</button>').join('') + '<button data-d="gift">要買的</button></div><canvas id="jc" role="img" aria-label="手繪行程手帳"></canvas><div class="acts"><button class="vbtn main" id="jsave">' + icon('download', 20) + '存成圖片</button><button class="vbtn soft" id="jlib">看素材庫</button></div><p class="cap">行程改了，這張會跟著變。沒有圖的地方會列進素材庫的「待畫」。</p></div>';
     const cv = TH.$('#jc', view); let run = 0;
-    const draw = async () => { const me = ++run; view.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === String(k))); const t = document.createElement('canvas'); await (k === 'cover' ? collage(t, o) : k === 'gift' ? shopPage(t, o) : k ? dayPage(t, o, k) : tripPage(t, o)); if (me !== run) return; cv.width = t.width; cv.height = t.height; cv.getContext('2d').drawImage(t, 0, 0); cv.dataset.ready = k; };
+    const draw = async () => { const me = ++run; view.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === String(k))); const t = document.createElement('canvas'); await (k === 'cover' ? collage(t, o) : k === 'gift' ? shopPage(t, o) : k ? TH.journalPages.day(t, o, k, KIT) : TH.journalPages.trip(t, o, KIT)); if (me !== run) return; cv.width = t.width; cv.height = t.height; cv.getContext('2d').drawImage(t, 0, 0); t.width = t.height = 0; cv.dataset.ready = k; };
     view.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { k = /^(cover|gift)$/.test(b.dataset.d) ? b.dataset.d : +b.dataset.d; history.replaceState(null, '', '#/journal/' + id + (k ? '/' + k : '')); draw(); }));
     TH.$('#jsave', view).onclick = () => saveImg(cv, name(o.d.name).replace(/[\\/:*?"<>|]/g, '') + (k === 'cover' ? ' 封面' : k === 'gift' ? ' 伴手禮' : k ? ' Day' + k : '') + '.jpg'); TH.$('#jlib', view).onclick = () => TH.go('#/art'); await draw();
   }
