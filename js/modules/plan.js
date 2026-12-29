@@ -143,7 +143,7 @@
     if (w.step === 1) {
       view.innerHTML = head + '<div class="card muted">讀取景點庫的區域…</div>';
       let areas;
-      try { areas = (await TH.api('places.areas')).areas; } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
+      try { areas = await TH.explore.areas(); } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
       /* 收藏裡有、景點庫還沒有的城市（例如歐洲）也可以選，只用收藏排 */
       const mineAll = (await TH.docs.list('place')).filter((p) => p.data.lat != null);
       const extra = {};
@@ -168,10 +168,13 @@
       const E = TH.explore;
       view.innerHTML = head + '<div class="card muted">讀取景點…</div>';
       try {
-        await Promise.all(w.areas.map(async (a) => { if (!w.lib[a]) w.lib[a] = await E.hot(a, (await TH.api('places.list', { area: a })).places); }));
+        await Promise.all(w.areas.map(async (a) => { if (!w.lib[a]) w.lib[a] = await E.spots(a); }));
       } catch (e) { view.innerHTML = head + '<div class="card">讀取失敗：' + esc(e.message) + '</div>'; return; }
       const mine = (await TH.docs.list('place')).filter((p) => p.data.lat != null && w.areas.some((a) => [p.data.area, p.data.city].some((x) => x && (a.includes(x) || x.includes(a.split('・')[0])))));
-      const all = [];
+      /* 先列出景點，Google 評分問到了再補：以前兩個都等完才出現。一區只問一次 */
+      const rated = w.rated || (w.rated = {}), wait = w.areas.filter((a) => !rated[a] || rated[a].then);
+      let all, auto = !Object.keys(w.picked).length || w.auto, loading = wait.length > 0;
+      const build = () => { all = [];
       mine.forEach((p) => all.push({ key: 'my:' + p.id, name: p.data.name, ja: '', cat: p.data.type || '景點', area: p.data.city || p.data.area, lat: p.data.lat, lng: p.data.lng, pop: 99, geoLevel: p.data.geoLevel || '', desc: p.data.note, img: p.data.img || '', mine: true, wd: p.data.wd, pid: p.id, gid: p.data.gid || '', costs: p.data.costs || [], dwell: p.data.dwell || null }));
       w.areas.forEach((a) => (w.lib[a] || []).forEach((p) => {
         if (p.status === '不去' || p.cat === '住宿' || p.lat === '' || p.lat == null) return;
@@ -181,10 +184,14 @@
       }));
       all.sort((a, b) => !!b.mine - !!a.mine || (a.rank == null ? 99 : a.rank) - (b.rank == null ? 99 : b.rank) || b.pop - a.pop);
       w.all = all;
-      if (!Object.keys(w.picked).length) {
+      if (auto) {   // 還沒自己勾過：評分到了就用評分重挑
+        w.auto = true; w.picked = {};
         // 預設勾：口袋名單、標過想去的、人氣前 12 名
         let hot = 0; all.forEach((x) => { const sight = x.cat !== '其他' && !X.isFest(x.name); if (x.mine || x.want || (sight && (x.g || x.pop >= 4) && hot++ < 12)) w.picked[x.key] = true; });
       }
+      };
+      build();
+      const mineNow = () => { auto = w.auto = false; keepW(tripId, w); };
       const n = dayCount(d);
       const cnt = () => Object.values(w.picked).filter(Boolean).length;
       /* 你去的那幾天剛好是花季嗎：季節文字裡的月份跟旅程月份對一下 */
@@ -195,17 +202,25 @@
       const list = () => all.filter((x) => (!f.only || w.picked[x.key]) && E.pass(f, x, E.facts(x)));
       const fill = () => { const box = TH.$('#w_l', view); if (!box) return; const L = list(); TH.$('#w_n', view).textContent = L.length === all.length ? '' : '列出 ' + L.length + ' 個'; if (L.length) E.pour(box, L, one); else box.innerHTML = '<div class="card muted small">沒有符合的，放寬條件看看</div>'; };
       const draw = () => {
-        view.innerHTML = head + '<h2>想去哪些地方？</h2><p class="muted small">已先勾好你的收藏和最熱門的。' + n + ' 天大約可以排 ' + Math.max(3, (n - 1) * 4) + ' 個，多勾沒關係，排不下的會放進「待排」。</p>' +
+        view.innerHTML = head + '<h2>想去哪些地方？</h2><p class="muted small">已先勾好你的收藏和最熱門的。' + n + ' 天大約可以排 ' + Math.max(3, (n - 1) * 4) + ' 個，多勾沒關係，排不下的會放進「待排」。</p>' + (loading ? '<p class="muted small" id="w_g" role="status">正在補 Google 評分，可以先挑</p>' : '') +
           '<div class="v2 xl">' + E.bar(f, '搜尋名稱、想看的東西') + '</div><div class="row small" style="margin:10px 2px 8px"><span class="grow">已選 <b>' + cnt() + '</b> 個　<span id="w_n" class="muted"></span></span><button class="btn sec small" id="w_only" aria-pressed="' + f.only + '">' + (f.only ? '看全部' : '只看已選') + '</button><button class="btn sec small" id="w_none">全部取消</button></div><div id="w_l"></div>' +
           '<div class="wnav"><button class="btn sec" id="w_back">上一步</button><button class="btn" id="w_next">下一步：住宿</button></div>';
         fill(); E.bindBar(view, f, () => all, true, fill, draw);
-        TH.$('#w_l', view).onchange = (e) => { const c = e.target.closest('[data-k]'); if (!c) return; w.picked[c.dataset.k] = c.checked; keepW(tripId, w); TH.$('.row b', view).textContent = cnt(); };
+        TH.$('#w_l', view).onchange = (e) => { const c = e.target.closest('[data-k]'); if (!c) return; w.picked[c.dataset.k] = c.checked; mineNow(); TH.$('.row b', view).textContent = cnt(); };
         TH.$('#w_only', view).onclick = () => { f.only = !f.only; draw(); };
-        TH.$('#w_none', view).onclick = () => { const was = w.picked, n0 = cnt(); if (!n0) return; w.picked = {}; all.forEach((x) => (w.picked[x.key] = false)); keepW(tripId, w); draw(); TH.undo('取消了 ' + n0 + ' 個', '', () => { w.picked = was; keepW(tripId, w); if (w.step === 2) draw(); }); };
+        TH.$('#w_none', view).onclick = () => { const was = w.picked, n0 = cnt(); if (!n0) return; w.picked = {}; all.forEach((x) => (w.picked[x.key] = false)); mineNow(); draw(); TH.undo('取消了 ' + n0 + ' 個', '', () => { w.picked = was; keepW(tripId, w); if (w.step === 2) draw(); }); };
         TH.$('#w_back', view).onclick = () => { w.step = 1; wizard(view, tripId); };
         TH.$('#w_next', view).onclick = () => { if (!cnt()) return TH.toast('至少選一個'); delete w.ctr; delete w.hres; w.step = 3; wizard(view, tripId); };
       };
       draw();
+      if (loading) {
+        await Promise.all(wait.map((a) => (rated[a] = rated[a] || E.hot(a, w.lib[a]).then((v) => { w.lib[a] = v; rated[a] = true; }))));
+        const box = TH.$('#w_g', view); loading = false; if (!box) return;   // 已經去別的步驟或別的頁
+        /* 還沒動手就重排（熱門的排前面）；已經在勾或往下看了，只補評分，順序不動 */
+        const was = all.map((x) => x.key), calm = auto && scrollY < 200 && !f.q; build();
+        if (!calm) { const at = new Map(was.map((k, i) => [k, i])); all.sort((a, b) => (at.has(a.key) ? at.get(a.key) : 1e6) - (at.has(b.key) ? at.get(b.key) : 1e6)); }
+        const y = scrollY; if (calm) draw(); else { box.remove(); if (document.activeElement !== TH.$('#x_q', view)) { fill(); scrollTo(0, y); } }
+      }
       return;
     }
 

@@ -9,6 +9,14 @@
   const ORDER = { rare: 0, good: 1, norm: 2 };
   const R = window.TH_FARE, P = window.TH_AIR, ic = TH.icon;
   let F = null, open = '', err = '', mode = '', flt = { from: '', ct: '' }, Q = null, FS = null, MK = null;
+  /* 機票價格一週才變一次：先顯示手機裡上次的，背景再問後端（使用者 2026-12-29：開資料要等很久）。
+   * old：1＝手機裡的、還沒問到新的；2＝問不到，還是上次的；0＝最新。edits：問的途中改過航線，就不用問到的蓋掉 */
+  let old = 0, edits = 0, asking = null;
+  const keepF = () => TH.meta.set('fare:cities', F).catch(() => {}), edited = () => { edits++; keepF(); };
+  function ask() {
+    const n = edits;
+    return (asking = asking || TH.api('flights.cities').then((r) => { if (!F || n === edits) { F = r; keepF(); } old = 0; err = ''; }, (e) => { if (F) old = 2; else err = e.message; }).then(() => { asking = null; }));
+  }
   const mkt = (to) => (MK ? MK.list.find((x) => String(to).split(',').includes(x.code)) : null);
   const keyOf = (c) => (c.from || 'KHH') + '>' + c.code;
 
@@ -101,13 +109,13 @@
     if (mode === 'hotel' && s.backendUrl) return TH.hotels.tab(view, tabs, tabBind);
     if (mode === 'find' && s.backendUrl) return find(view, s, tabs, tabBind);
     let h = tabs;
+    if (s.backendUrl && !F && !err) { F = await TH.meta.get('fare:cities', null); if (F) old = 1; }
     if (!s.backendUrl) {
       h += '<div class="card"><div class="muted">要先到「我 › 雲端同步」設定後端，這裡才會直接顯示各城市的價格。</div></div>';
     } else if (!F && !err) {
       h += '<div class="card"><div class="muted">讀取價格中…</div></div>';
       view.innerHTML = h; tabBind();
-      try { F = await TH.api('flights.cities'); } catch (e) { err = e.message; }
-      return render(view);
+      await ask(); return render(view);
     } else if (err) {
       h += '<div class="card"><div>讀不到價格</div><div class="small muted">' + esc(err) + '</div><button class="btn sec small" id="w_retry" style="margin-top:8px">重試</button></div>';
     } else {
@@ -120,7 +128,7 @@
       h += '<div class="v2 fare"><div class="vcard pad btw"><span class="grow"><b>每週自動追蹤</b><small>' + (wk ? '每週一更新 ' + on.length + ' 條航線，一個月約用 ' + R.month(on.length) + ' 次' : '暫停中，次數留給飯店和「找目的地」') + '</small></span><button class="sw" id="w_sw" role="switch" aria-checked="' + wk + '" aria-label="每週自動追蹤"' + (ed ? '' : ' disabled') + '><i></i></button></div>' +
         (froms.length > 1 ? '<div class="vchips">' + chip('from', '', '全部出發地') + froms.map((x) => chip('from', x, P.HOME[x] || x)).join('') + '</div>' : '') + (lands.length > 1 ? '<div class="vchips">' + chip('ct', '', '全部國家') + lands.map((x) => chip('ct', x, x)).join('') + '</div>' : '') +
         (ed ? '<button class="vbtn soft" id="w_mng">' + ic('sliders-horizontal', 20) + '管理航線（' + on.length + ' / ' + (F.max || R.MAX) + '）</button>' : '') + '</div>';
-      h += '<div class="row small muted" style="margin:0 2px 8px"><span class="grow">最近更新 ' + esc((F.updated || '').slice(5, 16)) + '</span><button class="btn sec small" id="w_reload">重新整理</button></div>';
+      h += '<div class="row small muted" style="margin:0 2px 8px"><span class="grow">最近更新 ' + esc((F.updated || '').slice(5, 16)) + (old === 1 ? '，正在看有沒有新的…' : old === 2 ? '。連不上，先看上次的' : '') + '</span><button class="btn sec small" id="w_reload">重新整理</button></div>';
       h += list.length ? list.map((c) => cityCard(c, s.radarUrl)).join('') : '<div class="card muted">還沒有價格資料。</div>';
       const none = on.filter((c) => !c.best && ok(c)).map((c) => (P.HOME[c.from || 'KHH']) + '－' + c.name);
       if (none.length) h += '<p class="small muted">還沒有價格（剛加入，或這段期間沒有直飛）：' + none.map(esc).join('、') + '</p>';
@@ -129,22 +137,23 @@
     view.innerHTML = h; tabBind();
     view.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { flt[b.dataset.f] = b.dataset.v; render(view); }));
     const sw = TH.$('#w_sw', view), mg = TH.$('#w_mng', view); if (mg) mg.onclick = () => manage(() => render(view));
-    if (sw) sw.onclick = async () => { const to = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true; try { F.set = await TH.api('fares.set', { set: { weekly: to } }); TH.toast(to ? '打開了，下週一開始更新' : '關閉了。之前的價格還看得到', 3000); } catch (e) { TH.toast('沒有成功：' + e.message, 3500); } render(view); };
+    if (sw) sw.onclick = async () => { const to = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true; try { F.set = await TH.api('fares.set', { set: { weekly: to } }); edited(); TH.toast(to ? '打開了，下週一開始更新' : '關閉了。之前的價格還看得到', 3000); } catch (e) { TH.toast('沒有成功：' + e.message, 3500); } render(view); };
     view.querySelectorAll('[data-c]').forEach((el) => (el.onclick = (e) => {
       if (e.target.closest('a')) return;
       const cf = e.target.closest('[data-cf]');
       if (cf) { const p = cf.dataset.cf.split('|'); confirm(p[0], p[1], p[2], +p[3]); return; }
       open = open === el.dataset.c ? '' : el.dataset.c; render(view);
     }));
-    const rl = TH.$('#w_reload', view); if (rl) rl.onclick = () => { F = null; render(view); };
+    const rl = TH.$('#w_reload', view); if (rl) rl.onclick = () => { old = 1; render(view); };
     const rt = TH.$('#w_retry', view); if (rt) rt.onclick = () => { err = ''; F = null; render(view); };
+    if (old === 1 && !asking) ask().then(async () => { if (mode !== 'trip' || !location.hash.startsWith('#/watch')) return; const y = scrollY; await render(view); scrollTo(0, y); });
   }
 
   /* ---------- 管理航線 ---------- */
   function manage(done) {
     const c = TH.sheet.open('<div class="v2 fare" id="mng"></div>', null, { onClose: () => setTimeout(done, 0) }), box = TH.$('#mng', c), N = { from: 'TNN', q: '', on: false };
     const land = (x) => (P.of(x.code) || {}).country || '其他', lands = () => [...new Set(F.cities.map(land))].map((n) => { const l = F.cities.filter((x) => land(x) === n); return [n, l.filter((x) => x.enabled).length, l.length]; }).sort((a, b) => b[2] - a[2]);
-    const save = async (a, b, api) => { if (b) b.disabled = true; try { const r = await TH.api(api || 'fares.route', a); r.routes.forEach((x) => { const o = F.cities.find((q) => keyOf(q) === x.from + '>' + x.code); if (o) Object.assign(o, { enabled: x.on, days: x.days, dow: x.dow }); else F.cities.push({ name: x.name, code: x.code, from: x.from, days: x.days, dow: x.dow, enabled: x.on, opts: [] }); }); draw(); return true; } catch (e) { TH.toast(e.message, 3500); draw(); return false; } };
+    const save = async (a, b, api) => { if (b) b.disabled = true; try { const r = await TH.api(api || 'fares.route', a); r.routes.forEach((x) => { const o = F.cities.find((q) => keyOf(q) === x.from + '>' + x.code); if (o) Object.assign(o, { enabled: x.on, days: x.days, dow: x.dow }); else F.cities.push({ name: x.name, code: x.code, from: x.from, days: x.days, dow: x.dow, enabled: x.on, opts: [] }); }); edited(); draw(); return true; } catch (e) { TH.toast(e.message, 3500); draw(); return false; } };
     const how = (x) => (x.dow ? '週' + x.dow + '去，' + x.days.split(',').join('、') + ' 天後回（沒有週末航班）' : x.days === '8' ? '週六去，下週日回' : '週末去，' + x.days.split(',').join('、') + ' 天後回');
     const draw = () => {
       const on = F.cities.filter((x) => x.enabled).length, max = F.max || R.MAX, l = F.cities.slice().sort((a, b) => (b.enabled - a.enabled) || keyOf(a).localeCompare(keyOf(b)));
@@ -210,7 +219,7 @@
       const w = TH.$('#m_sw', el); if (w) w.onclick = async () => { w.disabled = true; try { MK.set = FS = await TH.api('fares.set', { set: { market: !on } }); } catch (e) { TH.toast('沒有成功：' + e.message, 3500); } board(); };
     }
     if (!MK) TH.api('fares.market').then((r) => { MK = r; if (here()) { board(); if (!Q.busy) results(); } }).catch(() => {});
-    if (!F) TH.api('flights.cities').then((r) => { F = r; if (here() && !Q.busy) find(view, s, tabs, tabBind); }).catch(() => {});
+    if (!F || old === 1) ask().then(() => { if (F && !old && here() && !Q.busy) find(view, s, tabs, tabBind); });   // 避開哪裡轉機要用最新的
     if (!Q.quota) { Q.quota = { left: null, keep: 0 }; TH.api('fares.quota').then((q) => { Q.quota = q; const el = TH.$('#q_left', view); if (el && q.left != null) el.textContent = '這個月還能查 ' + Math.max(0, q.left - q.keep) + ' 次' + (q.keep ? '（另外留 ' + q.keep + ' 次給每週追蹤，關掉就能用）' : ''); }).catch(() => {}); }
   }
   /** 找票的標準：價差、交通費、避開哪裡轉機 */

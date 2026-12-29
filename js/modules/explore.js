@@ -161,7 +161,10 @@
     for (const a of areas.filter((x) => want.some((w) => x.area.includes(w) || w.includes(x.area.split('・')[0]))).slice(0, 4)) out.push(...(LIB.places[a.area] = LIB.places[a.area] || (await cached('lib2:' + a.area, 'places.list', { area: a.area }, (r) => r.places, (v) => TH.meta.set('lib2:' + a.area, { at: TH.now(), places: v })))));
     return out;
   }
-  TH.explore = { facts, pass, count, F0, filterSheet, library, hot, rate, top, tags, about, imgUrl, bar, pour, bindBar };
+  /** 給引導規劃用：地區、某一區的景點。探索頁存過就不用再等後端（使用者 2026-12-29） */
+  const areas = async () => LIB.areas || cached('libareas2', 'places.areas', {}, (r) => r.areas, (v) => TH.meta.set('libareas2', { at: TH.now(), v }));
+  const spots = async (area) => LIB.places[area] || cached('lib2:' + area, 'places.list', { area }, (r) => r.places, (v) => TH.meta.set('lib2:' + area, { at: TH.now(), places: v }));
+  TH.explore = { areas, spots, facts, pass, count, F0, filterSheet, library, hot, rate, top, tags, about, imgUrl, bar, pour, bindBar };
   function bindBar(view, f, items, isLib, fill, redraw) {
     const q = TH.$('#x_q', view); q.oninput = () => { f.q = q.value.trim(); clearTimeout(q._t); q._t = setTimeout(fill, 200); };
     TH.$('#x_f', view).onclick = () => filterSheet(f, items(), isLib, redraw);

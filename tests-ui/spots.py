@@ -24,7 +24,7 @@ with sync_playwright() as p:
     g.locator('.pcd:has-text("環球影城") [data-want]').click();g.wait_for_timeout(500);S=g.evaluate("async()=>(await TH.docs.list('place')).map(x=>[x.data.name,x.data.gid,JSON.stringify(x.data).includes('rating')])");assert S==[['環球影城','g2',False]],S
     g.click('#x_f');g.wait_for_timeout(300);t=g.inner_text('.sheet-card');assert '季節' in t and 'Google 熱門高分' in t;g.click('[data-k=sea][data-v="紅葉"]');g.click('#f_ok');g.wait_for_timeout(400);assert g.locator('.pcd').count()==1
     # 挑景點：有評分、花季對得上、能搜尋；選好的不會因為篩選不見
-    g.evaluate("()=>{window.more=1}");go('#/plan/'+T+'/wizard',1200);g.wait_for_selector('.pk2');t=g.inner_text('#view');shot('pick');assert t.count('環球影城')==1 and '★ 4.5' in t and '★ 4.4' in t and '可能遇到櫻花' in t and '可能遇到紅葉' not in t,t
+    boot();g.evaluate("async()=>{window.more=1;await TH.meta.set('lib2:大阪',null)}");go('#/plan/'+T+'/wizard',1200);g.wait_for_selector('.pk2');t=g.inner_text('#view');shot('pick');assert t.count('環球影城')==1 and '★ 4.5' in t and '★ 4.4' in t and '可能遇到櫻花' in t and '可能遇到紅葉' not in t,t
     n=int(g.inner_text('.row b'));assert n>=3;g.fill('#x_q','四天王');g.wait_for_timeout(500);assert g.locator('#w_l [data-k]').count()==1 and int(g.inner_text('.row b'))==n;g.fill('#x_q','');g.wait_for_timeout(500);assert g.locator('#w_l [data-k]').count()==12;[g.locator('#w_l [data-k]:not(:checked)').first.check() for _ in range(12-n)]
     # 沒有航班照樣排得出來，只提醒
     g.click('#w_next');g.wait_for_timeout(400);assert g.is_visible('#fl_in');g.click('#w_next');g.wait_for_selector('#more1',timeout=20000);t=g.inner_text('#view');assert '還沒填航班時間' in t;shot('board')
