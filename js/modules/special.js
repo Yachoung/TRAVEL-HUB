@@ -1,5 +1,5 @@
 /* 模組：名產庫（#/explore/gift/lib）。用到才載入（TH.souvenir 叫它）。
- * 後端每天查 2 個城市（sp.*）；這裡照 國家 → 城市 → 類別 看，按「要買」就加進伴手禮清單。
+ * 後端每天查 2 個城市（sp.*）；這裡照 國家 → 城市 → 類別 看，按「要買」就加進購物清單。
  * 名產庫只記「有哪些」，要買、已買、數量都記在伴手禮（souvenir，spId 對回來），更新名產不會動到。 */
 (function () {
   'use strict';
@@ -48,9 +48,9 @@
     box.onclick = async (e) => {
       const b = e.target.closest('[data-want],[data-no]'); if (!b) return; const x = S.items[co].find((q) => q.id === b.closest('[data-id]').dataset.id), m = box._mine[x.id]; if (!ed) return TH.toast('你的權限只能看');
       if (b.hasAttribute('data-want')) {
-        if (m && m.bought) return TH.toast('已經買了，要改到「要買的」改');
-        if (m) { await TH.docs.remove(m.doc); TH.undo ? TH.undo('已從「要買的」拿掉', '', async () => { await TH.docs.restore(m.doc); draw(); }) : TH.toast('已拿掉'); }
-        else { if (ban(x) && !confirm(x.carry.join('、') + '。\n\n在當地吃沒問題，還是要加進清單嗎？')) return; const t = await TH.souvenir.fromLib(x, trip); TH.toast(t ? '已加到「' + t.data.name + '」要買的' : '已加到要買的'); }
+        if (m && m.bought) return TH.toast('已經買了，要改到「購物清單」改');
+        if (m) { await TH.docs.remove(m.doc); TH.undo ? TH.undo('已從「購物清單」拿掉', '', async () => { await TH.docs.restore(m.doc); draw(); }) : TH.toast('已拿掉'); }
+        else { if (ban(x) && !confirm(x.carry.join('、') + '。\n\n在當地吃沒問題，還是要加進清單嗎？')) return; const t = await TH.souvenir.fromLib(x, trip); TH.toast(t ? '已加到「' + t.data.name + '」的購物清單' : '已加到購物清單'); }
         return draw();
       }
       const was = x.hide; x.hide = !was; draw(); try { await TH.api('sp.hide', { id: x.id, off: was }); TH.meta.set('sp:' + co, { at: TH.now(), v: S.items[co] }); } catch (er) { x.hide = was; draw(); TH.toast('沒有存到：' + er.message, 3000); }

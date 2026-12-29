@@ -1,15 +1,15 @@
-/* 模組：伴手禮・必買清單
- * 路徑：#/explore/gift[/t/旅程]（要買的）、#/explore/gift/lib[/旅程]（名產庫，js/modules/special.js，用到才載入）
+/* 模組：購物清單（伴手禮・必買）
+ * 路徑：#/explore/gift[/t/旅程]（購物清單）、#/explore/gift/lib[/旅程]（名產庫，js/modules/special.js，用到才載入）
  * kind='souvenir'（trip=null，全家共用）：name、price（原文）、cost {amt,cur}、note、shop（店名）、placeId（口袋名單）、city、country、
  *   forTrip（哪一趟要買，空白＝照城市對）、qty、local（原文）、carry（攜帶提醒）、spId（名產庫的哪一項）、
  *   wants／own／buy（代購，規則在 js/lib/proxy.js，畫面在 js/modules/proxy.js，用到才載入）、
- *   cat（零食／食品／藥品保健／美妝／用品／其他）、shots（商品照、截圖，最多 4 張）、bought、boughtAt、boughtBy、source（manual／video／web／shortcut）、url
+ *   cat（藥品／食品／家電／百貨／美妝／其他）、sub（細分類，可以自己取名；分類規則和舊名稱對照在 js/lib/shopcat.js）、shots（商品照、截圖，最多 4 張）、bought、boughtAt、boughtBy、source（manual／video／web／shortcut）、url
  * 來源：貼網址或截圖自動填（後端 gift.read）、影片文章提到的自動列在最上面等你挑（source.souvenirs，處理過的記在 source.giftDone）、手動新增、影片・文章結果頁「加入伴手禮清單」、iPhone 捷徑（後端 quick.add 直接寫入）。
  */
 (function () {
   'use strict';
   const { esc } = TH;
-  const F = { city: '', cat: '', who: '', showBought: false, more: false }, CAT = ['零食', '食品', '藥品保健', '美妝', '用品', '其他'];
+  const F = { city: '', cat: '', sub: '', who: '', showBought: false, more: false }, SC = window.TH_SHOPCAT, CAT = SC.MAIN;
   const curOf = (p, d) => (/円|¥|yen|JPY/i.test(p) ? 'JPY' : /NT|TWD|台幣/i.test(p) ? 'TWD' : /₩|원|韓元|KRW/i.test(p) ? 'KRW' : /฿|泰銖|THB/i.test(p) ? 'THB' : /€|EUR|歐元/i.test(p) ? 'EUR' : /£|GBP|英鎊/i.test(p) ? 'GBP' : /CHF|瑞士/i.test(p) ? 'CHF' : /Kč|CZK/i.test(p) ? 'CZK' : /US\$|USD|美元/i.test(p) ? 'USD' : /日圓/.test(p) ? 'JPY' : (d.cost && d.cost.cur) || (/台灣|臺灣/.test(d.country || '') || /元$/.test(p) ? 'TWD' : 'JPY'));
   const amtOf = (p) => { const m = String(p || '').replace(/,/g, '').match(/(\d+(?:\.\d+)?)/); return m ? +m[1] : 0; };
 
@@ -49,7 +49,7 @@
   /** 上面的分頁只畫一次，下面的內容自己重畫（以前整頁重畫，勾完之後分頁會按不動） */
   async function render(view, seg, parts) {
     parts = parts || []; const isLib = parts[1] === 'lib', tid = isLib ? parts[2] : parts[1] === 't' ? parts[2] : '', trip = (tid && (await TH.docs.get(tid))) || null, go = (l, t) => '#/explore/gift' + (l ? '/lib' + (t ? '/' + t.id : '') : t ? '/t/' + t.id : '');
-    view.innerHTML = seg + '<div class="v2 gseg"><div class="vseg" style="grid-template-columns:1fr 1fr"><button data-gs="0" aria-pressed="' + !isLib + '"><b>要買的</b></button><button data-gs="1" aria-pressed="' + isLib + '"><b>名產庫</b></button></div>' + (trip ? '<div class="btw"><span class="cap">這趟：<b>' + esc(trip.data.name) + '</b></span><button class="lk2" data-all>看全部旅程</button></div>' : '') + '</div><div id="g_body"></div>';
+    view.innerHTML = seg + '<div class="v2 gseg"><div class="vseg" style="grid-template-columns:1fr 1fr"><button data-gs="0" aria-pressed="' + !isLib + '"><b>購物清單</b></button><button data-gs="1" aria-pressed="' + isLib + '"><b>名產庫</b></button></div>' + (trip ? '<div class="btw"><span class="cap">這趟：<b>' + esc(trip.data.name) + '</b></span><button class="lk2" data-all>看全部旅程</button></div>' : '') + '</div><div id="g_body"></div>';
     view.querySelectorAll('[data-gs]').forEach((b) => (b.onclick = () => TH.go(go(b.dataset.gs === '1', trip)))); const a = TH.$('[data-all]', view); if (a) a.onclick = () => TH.go(go(isLib));
     const body = TH.$('#g_body', view); if (!isLib) return list(body, trip);
     try { await lib(); await TH.special.render(body, trip); } catch (e) { body.innerHTML = '<div class="empty"><p>' + esc(e.message) + '</p></div>'; }
@@ -59,33 +59,37 @@
     const all = (await TH.docs.list('souvenir')).filter((x) => !trip || isFor(x.data, trip));
     const towns = [...new Set(all.map((x) => x.data.city).filter(Boolean))];
     if (F.city && !towns.includes(F.city)) F.city = '';
-    const kinds = CAT.filter((k) => all.some((x) => x.data.cat === k)); if (F.cat && !kinds.includes(F.cat)) F.cat = '';
+    const by = (await TH.settings.get('shopBy')) === 'shop' ? 'shop' : 'cat', cnt = (c, s) => all.filter((x) => { const k = SC.of(x.data); return !x.data.bought && k[0] === c && (s == null || k[1] === s); }).length;
+    const subs = F.cat ? SC.subs(F.cat, all.map((x) => x.data)).filter((s) => all.some((x) => { const k = SC.of(x.data); return k[0] === F.cat && k[1] === s; })) : []; if (F.sub && !subs.includes(F.sub)) F.sub = '';
     const whos = [...new Set(all.flatMap((x) => forWho(x.data).map((w) => w.n)))]; if (F.who && F.who !== '*' && !whos.includes(F.who)) F.who = ''; if (!whos.length) F.who = '';
-    const L = all.filter((x) => (!F.city || x.data.city === F.city) && (!F.cat || x.data.cat === F.cat) && (!F.who || (F.who === '*' ? !forWho(x.data).length || +x.data.own > 0 : forWho(x.data).some((w) => w.n === F.who)))), M = canEdit ? await mentioned(trip) : [];
+    const L = all.filter((x) => (!F.city || x.data.city === F.city) && (!F.cat || SC.of(x.data)[0] === F.cat) && (!F.sub || SC.of(x.data)[1] === F.sub) && (!F.who || (F.who === '*' ? !forWho(x.data).length || +x.data.own > 0 : forWho(x.data).some((w) => w.n === F.who)))), M = canEdit ? await mentioned(trip) : [];
     const todo = L.filter((x) => !x.data.bought), done = L.filter((x) => x.data.bought);
-    const groups = {};
-    (F.showBought ? L : todo).forEach((x) => { const k = x.data.shop || '（還沒指定店家）'; (groups[k] = groups[k] || []).push(x); });
+    const show = F.showBought ? L : todo, groups = {};
+    if (by === 'shop') show.forEach((x) => { const k = x.data.shop || '（還沒指定店家）'; (groups[k] = groups[k] || []).push(x); });
+    else SC.group(show).forEach((g) => { groups[F.cat && g.sub ? g.sub : (g.cat || '還沒分類') + (g.sub ? '｜' + g.sub : '')] = g.items; });
     const msec = M.length ? '<section class="card gm"><b>影片和貼文提到的 ' + M.length + ' 項</b><p class="small muted">自動整理好的，要買的按加入</p>' + M.slice(0, F.more ? 99 : 3).map((m, i) => '<div class="gift"><div class="grow"><div class="gname">' + esc(m.x.name) + (m.x.price ? ' <span class="small muted">' + esc(m.x.price) + '</span>' : '') + '</div><div class="small muted">' + esc([m.x.where, m.x.note].filter(Boolean).join('，')) + '</div><a class="small muted" href="#/explore/video/' + m.s.id + '">' + esc((m.s.data.platform || '影片') + '：' + String(m.s.data.title || '').slice(0, 24)) + '</a></div><div class="gmb"><button class="btn small" data-my="' + i + '">加入</button><button class="btn sec small" data-mn="' + i + '">不要</button></div></div>').join('') + (M.length > 3 && !F.more ? '<button class="btn sec small" data-mm>看全部 ' + M.length + ' 項</button>' : '') + '</section>' : '';
     view.innerHTML = msec +
       (towns.length > 1 ? '<div class="chips"><button data-c="" class="' + (F.city ? '' : 'cur') + '">全部</button>' + towns.map((c) => '<button data-c="' + esc(c) + '" class="' + (F.city === c ? 'cur' : '') + '">' + esc(c) + '</button>').join('') + '</div>' : '') +
-      (kinds.length > 1 ? '<div class="chips"><button data-kt="" class="' + (F.cat ? '' : 'cur') + '">全部種類</button>' + kinds.map((c) => '<button data-kt="' + c + '" class="' + (F.cat === c ? 'cur' : '') + '">' + c + '</button>').join('') + '</div>' : '') +
+      '<div class="chips"><button data-kt="" class="' + (F.cat ? '' : 'cur') + '">全部種類</button>' + CAT.map((c) => '<button data-kt="' + c + '" class="' + (F.cat === c ? 'cur' : '') + '">' + c + (cnt(c) ? ' ' + cnt(c) : '') + '</button>').join('') + '</div>' +
+      (subs.length > 1 ? '<div class="chips"><button data-ks="" class="' + (F.sub ? '' : 'cur') + '">全部' + F.cat + '</button>' + subs.map((s) => '<button data-ks="' + esc(s) + '" class="' + (F.sub === s ? 'cur' : '') + '">' + esc(s) + (cnt(F.cat, s) ? ' ' + cnt(F.cat, s) : '') + '</button>').join('') + '</div>' : '') +
       (whos.length ? '<div class="chips"><button data-wo="" class="' + (F.who ? '' : 'cur') + '">全部的人</button><button data-wo="*" class="' + (F.who === '*' ? 'cur' : '') + '">自己</button>' + whos.map((n) => '<button data-wo="' + esc(n) + '" class="' + (F.who === n ? 'cur' : '') + '">代購 ' + esc(n) + '</button>').join('') + '</div><div id="g_px" style="margin-bottom:12px"></div>' : '') +
       '<div class="row small muted" style="margin:4px 2px 8px"><span class="grow">還沒買 <b>' + todo.length + '</b> 項・已買 ' + done.length + ' 項</span>' +
-      (done.length ? '<label><input type="checkbox" id="g_sb"' + (F.showBought ? ' checked' : '') + '> 顯示已買</label>' : '') + '</div>' +
+      (done.length ? '<label><input type="checkbox" id="g_sb"' + (F.showBought ? ' checked' : '') + '> 顯示已買</label>' : '') + '<button class="lk2" data-by>' + (by === 'shop' ? '改照分類排' : '改照店家排') + '</button></div>' +
       (Object.keys(groups).length ? Object.keys(groups).map((shop) => {
-        const items = groups[shop], pid = items.find((x) => x.data.placeId);
-        return '<div class="card"><div class="row" style="margin-bottom:4px"><div class="grow title" style="font-size:15px">🏪 ' + esc(shop) + '</div>' +
-          (pid ? '<a class="small" href="' + esc(mapUrl(pid.data, shop)) + '" target="_blank" rel="noopener">📍 地圖</a>' : '') + '</div>' +
-          items.map((x) => { const d = x.data; return '<div class="gift' + (d.bought ? ' done' : '') + '"><input type="checkbox" class="chk" data-b="' + x.id + '"' + (d.bought ? ' checked' : '') + ' aria-label="已買">' +
+        const items = groups[shop], lim = by === 'cat' && items.some((x) => (x.data.carry || []).includes(SC.LIMIT)), pid = by === 'shop' && items.find((x) => x.data.placeId);
+        return '<div class="card"><div class="row" style="margin-bottom:4px"><div class="grow title" style="font-size:15px">' + (by === 'shop' ? '🏪 ' : '') + esc(shop) + ' <span class="small muted">' + items.length + '</span></div>' +
+          (pid ? '<a class="small" href="' + esc(mapUrl(pid.data, shop)) + '" target="_blank" rel="noopener">📍 地圖</a>' : '') + '</div>' + (lim ? '<div class="tgs" style="margin:0 0 6px"><span class="vt amber">' + SC.LIMIT + '</span></div>' : '') +
+          items.map((x) => { const d = lim ? Object.assign({}, x.data, { carry: x.data.carry && x.data.carry.filter((c) => c !== SC.LIMIT) }) : x.data; return '<div class="gift' + (d.bought ? ' done' : '') + '"><input type="checkbox" class="chk" data-b="' + x.id + '"' + (d.bought ? ' checked' : '') + ' aria-label="已買">' +
             '<div class="grow" data-e="' + x.id + '"><div class="gname">' + esc(d.name) + (d.qty ? ' ×' + esc(d.qty) : '') + (priceOf(d) ? ' <span class="small muted">' + esc(priceOf(d)) + '</span>' : '') + '</div>' +
-            (d.local && d.local !== d.name ? '<div class="small">' + esc(d.local) + '</div>' : '') + (d.note ? '<div class="small muted">' + esc(d.note) + '</div>' : '') +
+            (d.local && d.local !== d.name ? '<div class="small">' + esc(d.local) + '</div>' : '') + (by === 'cat' && d.shop ? '<div class="small muted">🏪 ' + esc(d.shop) + '</div>' : '') + (d.note ? '<div class="small muted">' + esc(d.note) + '</div>' : '') +
             ((d.carry || []).length || forWho(d).length || (!trip && tn[d.forTrip]) ? '<div class="tgs">' + forWho(d).map((w) => '<span class="vt">代購 ' + esc(w.n) + ' ×' + w.q + '</span>').join('') + (forWho(d).length && +d.own ? '<span class="vt">自己 ×' + d.own + '</span>' : '') + (d.carry || []).map((c) => '<span class="vt ' + (/不能帶/.test(c) ? 'ban' : 'amber') + '">' + esc(c) + '</span>').join('') + (!trip && tn[d.forTrip] ? '<span class="vt">' + esc(tn[d.forTrip]) + '</span>' : '') + '</div>' : '') +
             (d.bought && d.boughtBy ? '<div class="small muted">✓ ' + esc(d.boughtBy) + ' 買了</div>' : '') +
-            ((d.shots || []).length ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="商品照片">').join('') + '</div>' : '') + '</div></div>'; }).join('') + '</div>';
-      }).join('') : '<div class="empty"><div class="big">🎁</div><p>' + (all.length ? '都買齊了！' : '還沒有伴手禮清單') + '</p><p class="muted small">到上面的「名產庫」挑，或按「＋ 伴手禮」貼網址、選截圖。「影片文章」和 iPhone 捷徑找到的商品也會自動列在這裡。</p></div>') +
-      (canEdit ? '<button class="btn fab" id="g_add">＋ 伴手禮</button>' : '');
+            ((d.shots || []).length ? '<div class="thumbs">' + d.shots.map((s) => '<img src="' + esc(TH.fileUrl(s)) + '" alt="商品照片" loading="lazy">').join('') + '</div>' : '') + '</div></div>'; }).join('') + '</div>';
+      }).join('') : '<div class="empty"><div class="big">🎁</div><p>' + (F.cat && !L.length ? '還沒有要買的' + F.cat : all.length ? '都買齊了！' : '購物清單還是空的') + '</p><p class="muted small">到上面的「名產庫」挑，或按右下角的「＋」貼網址、選截圖。「影片文章」和 iPhone 捷徑找到的商品也會自動列在這裡。</p></div>') +
+      (canEdit ? '<button class="btn fab" id="g_add">＋ ' + (F.cat && F.cat !== '其他' ? '加' + F.cat : '加一項') + '</button>' : '');
     view.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => { F.city = b.dataset.c; list(view, trip); }));
-    view.querySelectorAll('[data-kt]').forEach((b) => (b.onclick = () => { F.cat = b.dataset.kt; list(view, trip); })); const mm = TH.$('[data-mm]', view); if (mm) mm.onclick = () => { F.more = true; list(view, trip); };
+    view.querySelectorAll('[data-kt]').forEach((b) => (b.onclick = () => { F.cat = b.dataset.kt; F.sub = ''; list(view, trip); }));
+    view.querySelectorAll('[data-ks]').forEach((b) => (b.onclick = () => { F.sub = b.dataset.ks; list(view, trip); })); TH.$('[data-by]', view).onclick = async () => { await TH.settings.set({ shopBy: by === 'shop' ? 'cat' : 'shop' }); list(view, trip); }; const mm = TH.$('[data-mm]', view); if (mm) mm.onclick = () => { F.more = true; list(view, trip); };
     view.querySelectorAll('[data-my],[data-mn]').forEach((b) => (b.onclick = async () => {
       const yes = b.dataset.my != null, m = M[+(yes ? b.dataset.my : b.dataset.mn)], d = m.s.data; b.disabled = true;
       if (yes) await addMany([m.x], { city: d.city, country: d.country, url: d.url, srcId: m.s.id, source: String(d.platform || 'video').toLowerCase(), forTrip: trip ? trip.id : '' }); await handled(m.s.id, [String(m.x.name).trim()]);
@@ -101,22 +105,22 @@
       setTimeout(() => list(view, trip), b.checked ? 500 : 0);
     }));
     view.querySelectorAll('[data-e]').forEach((b) => (b.onclick = async () => edit(await TH.docs.get(b.dataset.e), () => list(view, trip))));
-    if (canEdit) TH.$('#g_add', view).onclick = () => edit(null, () => list(view, trip), trip);
+    if (canEdit) TH.$('#g_add', view).onclick = () => edit(null, () => list(view, trip), trip, { cat: F.cat, sub: F.sub });
   }
   const mapUrl = (d, shop) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(shop) + (d.placeGid ? '&query_place_id=' + encodeURIComponent(d.placeGid) : '');
 
-  async function edit(doc, done, trip) {
+  async function edit(doc, done, trip, pre) {
     try { await proxy(); } catch (e) { return TH.toast(e.message); }
-    const d = Object.assign({ name: '', price: '', note: '', shop: '', city: '', shots: [], qty: '', local: '', cat: '', url: '', carry: [], forTrip: trip ? trip.id : '' }, doc && doc.data), T = await coming(); if (d.forTrip && !T.some((t) => t.id === d.forTrip)) { const t = await TH.docs.get(d.forTrip); if (t && !t.deleted) T.push(t); }
+    const d = Object.assign({ name: '', price: '', note: '', shop: '', city: '', shots: [], qty: '', local: '', cat: '', url: '', carry: [], forTrip: trip ? trip.id : '' }, doc ? doc.data : pre), T = await coming(), allD = (await TH.docs.list('souvenir')).map((x) => x.data); [d.cat, d.sub] = SC.of(d); if (d.forTrip && !T.some((t) => t.id === d.forTrip)) { const t = await TH.docs.get(d.forTrip); if (t && !t.deleted) T.push(t); }
     let shots = (d.shots || []).slice();
     const places = (await TH.docs.list('place')).filter((p) => /購物|百貨|伴手禮|咖啡甜點|餐廳/.test(p.data.type || '') || p.id === d.placeId);
-    const c = TH.sheet.open('<h3>' + (doc ? '修改伴手禮' : '新增伴手禮') + '</h3>' +
+    const c = TH.sheet.open('<h3>' + (doc ? '修改' : '加到購物清單') + '</h3>' +
       '<div class="findbox gread"><b class="small">貼網址或選截圖，自動填好</b><div class="row" style="gap:6px;margin-top:6px"><input type="url" id="g_u" class="grow" value="' + esc(d.url) + '" placeholder="商品網頁、IG、Threads" enterkeyhint="go"><button type="button" class="btn small" id="g_go">讀取</button></div><label class="btn sec small block" style="margin-top:8px;text-align:center">從截圖讀取<input type="file" id="g_sh" accept="image/*" multiple hidden></label><div id="g_m" class="small" aria-live="polite"></div></div>' +
       '<label class="f"><span>名稱</span><input type="text" id="g_n" value="' + esc(d.name) + '" placeholder="例如 白色戀人 12 入"></label>' +
       '<div class="grid2"><label class="f"><span>售價</span><input type="text" id="g_p" value="' + esc(d.price) + '" placeholder="例如 1,080 円"></label>' +
       '<label class="f"><span>城市</span><input type="text" id="g_c" value="' + esc(d.city) + '"></label></div>' +
       '<div id="g_pf"></div><label class="f"><span>哪一趟要買</span><select id="g_tr"><option value="">不指定</option>' + T.map((t) => '<option value="' + t.id + '"' + (t.id === d.forTrip ? ' selected' : '') + '>' + esc(t.data.name) + '</option>').join('') + '</select></label>' +
-      '<label class="f"><span>種類</span><select id="g_k"><option value="">還沒分</option>' + CAT.map((k) => '<option' + (k === d.cat ? ' selected' : '') + '>' + k + '</option>').join('') + '</select></label><div id="g_w"></div>' +
+      '<div class="grid2"><label class="f"><span>種類</span><select id="g_k"><option value="">還沒分</option>' + CAT.map((k) => '<option' + (k === d.cat ? ' selected' : '') + '>' + k + '</option>').join('') + '</select></label><label class="f"><span>細分類</span><select id="g_kb"></select></label></div><div id="g_w"></div>' +
       '<label class="f"><span>當地名稱（給店員看）</span><input type="text" id="g_lo" value="' + esc(d.local) + '"></label>' +
       '<label class="f"><span>在哪裡買</span><input type="text" id="g_s" value="' + esc(d.shop) + '" list="g_sl" placeholder="店名，或從口袋名單選"><datalist id="g_sl">' + places.map((p) => '<option value="' + esc(p.data.name) + '">').join('') + '</datalist></label>' +
       '<label class="f"><span>筆記（口味、限定、保存期限）</span><textarea id="g_t" rows="2">' + esc(d.note) + '</textarea></label>' +
@@ -124,14 +128,17 @@
       '<div class="row"><button class="btn sec" id="g_x" style="flex:1">' + (doc ? '刪除' : '取消') + '</button><button class="btn" id="g_ok" style="flex:2">儲存</button></div>');
     const draw = () => { TH.$('#g_th', c).innerHTML = shots.map((s, i) => '<img src="' + esc(TH.fileUrl(s)) + '" data-i="' + i + '" alt="照片，點一下移除">').join('') + (shots.length ? '<small class="muted">點照片可移除</small>' : ''); c.querySelectorAll('#g_th img').forEach((im) => (im.onclick = () => { shots.splice(+im.dataset.i, 1); draw(); })); };
     draw();
-    const pf = await TH.proxy.form(TH.$('#g_pf', c), d, () => { const q = TH.$('#g_tr', c); if (!q.value && T.length === 1) q.value = T[0].id; });   // 只有一趟要出發：代購直接放進那趟
-    const $ = (q) => TH.$('#g_' + q, c), msg = (h) => ($('m').innerHTML = h), warn = () => { $('w').innerHTML = (d.carry || []).length ? '<div class="tgs" style="margin:0 0 10px">' + d.carry.map((x) => '<span class="vt ' + (/不能帶/.test(x) ? 'ban' : 'amber') + '">' + esc(x) + '</span>').join('') + '</div>' : ''; }; warn();
+    const $ = (q) => TH.$('#g_' + q, c), msg = (h) => ($('m').innerHTML = h), warn = () => { $('w').innerHTML = (d.carry || []).length ? '<div class="tgs" style="margin:0 0 10px">' + d.carry.map((x) => '<span class="vt ' + (/不能帶/.test(x) ? 'ban' : 'amber') + '">' + esc(x) + '</span>').join('') + '</div>' : ''; }; let sub = d.sub;
+    /* 細分類跟著種類換；最後一個可以自己取名 */
+    const kb = () => { const k = $('k').value, L = k ? SC.subs(k, allD) : []; if (sub && !L.includes(sub)) L.push(sub); $('kb').disabled = !k; $('kb').innerHTML = '<option value="">' + (k ? '不細分' : '先選種類') + '</option>' + L.map((s) => '<option' + (s === sub ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + (k ? '<option value="+">＋ 自己取名…</option>' : ''); d.carry = SC.carry(d.carry, k, sub); warn(); };
+    $('k').onchange = () => { sub = ''; kb(); }; $('kb').onchange = () => { const v = $('kb').value; if (v === '+') { const n = (prompt('細分類的名稱') || '').trim().slice(0, 12); if (n) sub = n; } else sub = v; kb(); }; kb(); if (doc) { d.carry = doc.data.carry || []; warn(); }   // 打開舊的：先照原本存的提醒，改了種類才重算
     const put = async (list) => { for (const f of list) { if (shots.length >= 4) { TH.toast('最多 4 張，其他的沒加'); break; } try { shots.push(await TH.shrinkImage(f, 1200)); } catch (e) { TH.toast('有一張照片讀不到'); } } draw(); };
     $('f').onchange = async (e) => { const L = [...e.target.files]; e.target.value = ''; await put(L); };
+    const pf = await TH.proxy.form(TH.$('#g_pf', c), d, () => { const q = TH.$('#g_tr', c); if (!q.value && T.length === 1) q.value = T[0].id; });   // 只有一趟要出發：代購直接放進那趟
     /** 自動填：只填空的，已經打的字不蓋掉 */
     const fill = (x) => {
-      const set = (q, v) => { if (v && !$(q).value.trim()) $(q).value = v; }; set('n', x.name); set('lo', x.local !== x.name ? x.local : ''); set('p', x.price); set('c', x.city); set('s', x.where); set('t', x.note); if (!$('k').value) $('k').value = x.cat || '';
-      if (!d.country) d.country = x.country || ''; if (!d.cost && x.cost) d.cost = x.cost; d.carry = [...new Set((d.carry || []).concat(x.carry || []))]; warn();
+      const set = (q, v) => { if (v && !$(q).value.trim()) $(q).value = v; }; set('n', x.name); set('lo', x.local !== x.name ? x.local : ''); set('p', x.price); set('c', x.city); set('s', x.where); set('t', x.note); const kc = SC.of(x);
+      if (!d.country) d.country = x.country || ''; if (!d.cost && x.cost) d.cost = x.cost; d.carry = [...new Set((d.carry || []).concat(x.carry || []))]; if (!$('k').value) { $('k').value = kc[0]; sub = kc[1]; } if ($('k').value === kc[0] && !sub) sub = kc[1]; kb();
       msg('<p>填好了，看一下對不對。' + (x.price ? '' : '沒寫價格，可以自己補。') + '</p>'); $('n').scrollIntoView({ block: 'center', behavior: 'smooth' });
     };
     const read = async (args, pics) => {
@@ -141,7 +148,7 @@
         if (r.img && shots.length < 4) try { await put([await (await fetch(r.img)).blob()]); } catch (e) { /* 沒有圖也可以存 */ }
         if (r.items.length === 1) fill(r.items[0]);
         else {
-          msg('<p><b>找到 ' + r.items.length + ' 項</b></p>' + r.items.map((x, i) => '<label class="row gpk"><input type="checkbox" class="chk" data-gp="' + i + '" checked><span class="grow"><b>' + esc(x.name) + '</b>' + (x.price ? '　' + esc(x.price) : '') + '<br><span class="muted">' + esc([x.cat, x.where].filter(Boolean).join('，')) + '</span>' + ((x.carry || []).length ? '<span class="tgs" style="margin-top:4px">' + x.carry.map((q) => '<span class="vt ' + (/不能帶/.test(q) ? 'ban' : 'amber') + '">' + esc(q) + '</span>').join('') + '</span>' : '') + '</span></label>').join('') + '<button type="button" class="btn block" id="g_all">把勾選的加進清單</button>');
+          msg('<p><b>找到 ' + r.items.length + ' 項</b></p>' + r.items.map((x, i) => '<label class="row gpk"><input type="checkbox" class="chk" data-gp="' + i + '" checked><span class="grow"><b>' + esc(x.name) + '</b>' + (x.price ? '　' + esc(x.price) : '') + '<br><span class="muted">' + esc([SC.of(x).filter(Boolean).join('・'), x.where].filter(Boolean).join('，')) + '</span>' + ((x.carry || []).length ? '<span class="tgs" style="margin-top:4px">' + x.carry.map((q) => '<span class="vt ' + (/不能帶/.test(q) ? 'ban' : 'amber') + '">' + esc(q) + '</span>').join('') + '</span>' : '') + '</span></label>').join('') + '<button type="button" class="btn block" id="g_all">把勾選的加進清單</button>');
           $('all').onclick = async () => {
             const L = [...c.querySelectorAll('[data-gp]')].filter((b) => b.checked).map((b) => r.items[+b.dataset.gp]); if (!L.length) return TH.toast('先勾要買的'); $('all').disabled = true;
             const n = await addMany(L, { city: $('c').value.trim(), url: args.url || '', source: args.url ? 'web' : 'shot', forTrip: $('tr').value, shots: shots.slice(0, 1), want: pf.read() }); TH.sheet.close(); TH.toast(n ? '加了 ' + n + ' 項' + (n < L.length ? '，其他的本來就有' : '') : '清單裡都有了'); done && done();
@@ -161,7 +168,7 @@
       if (twin && confirm('清單裡已經有「' + name + '」。要把數量加在一起嗎？')) { await TH.docs.patch(twin.id, window.TH_PROXY.merge(twin.data, W.wants, W.wants.length ? W.own : W.qty || 1)); TH.sheet.close(); TH.toast('已合在一起'); return done && done(); }
       await TH.docs.saveForm('souvenir', doc, Object.assign({}, d, { name, price, shop, forTrip: TH.$('#g_tr', c).value, local: TH.$('#g_lo', c).value.trim(), note: TH.$('#g_t', c).value.trim(), city: TH.$('#g_c', c).value.trim() || (pl && pl.data.city) || '', shots, wants: W.wants, own: W.own, qty: W.qty,
         placeId: pl ? pl.id : (shop === d.shop ? d.placeId || '' : ''), placeGid: pl ? pl.data.gid || '' : (d.placeGid || ''),
-        cost: am ? { amt: am, cur: curOf(price, d) } : null, cat: $('k').value, url: ($('u').value.match(/https?:\/\/\S+/) || [''])[0], carry: d.carry || [],
+        cost: am ? { amt: am, cur: curOf(price, d) } : null, cat: $('k').value, sub: $('k').value ? sub : '', url: ($('u').value.match(/https?:\/\/\S+/) || [''])[0], carry: d.carry || [],
         bought: !!d.bought, source: d.source || 'manual' }), { trip: null });
       TH.sheet.close(); TH.toast('已儲存'); done && done();
     };
@@ -175,7 +182,7 @@
       const same = Wn && old.find((x) => !x.data.bought && x.data.name === it.name && (x.data.forTrip || '') === (ctx.forTrip || '')); if (same) { await TH.docs.patch(same.id, window.TH_PROXY.merge(same.data, Wn.wants, Wn.own)); n++; continue; }
       if (!it.name || (!Wn && have.includes(it.name + '|' + (it.where || '')))) continue;
       await TH.docs.save('souvenir', { name: it.name, price: it.price || '', cost: it.cost || (amtOf(it.price) ? { amt: amtOf(it.price), cur: curOf(it.price, { country: ctx.country }) } : null),
-        note: it.note || '', shop: it.where || '', city: ctx.city || it.city || '', country: ctx.country || it.country || '', local: it.local && it.local !== it.name ? it.local : '', cat: it.cat || '', carry: it.carry || [], shots: ctx.shots || [], forTrip: ctx.forTrip || '', wants: Wn ? Wn.wants : [], own: Wn ? Wn.own : 0, qty: ctx.want ? ctx.want.qty : '', bought: false, source: ctx.source || 'video', url: ctx.url || '', srcId: ctx.srcId || '' }, { trip: null });
+        note: it.note || '', shop: it.where || '', city: ctx.city || it.city || '', country: ctx.country || it.country || '', local: it.local && it.local !== it.name ? it.local : '', cat: SC.of(it)[0], sub: SC.of(it)[1], carry: it.carry || [], shots: ctx.shots || [], forTrip: ctx.forTrip || '', wants: Wn ? Wn.wants : [], own: Wn ? Wn.own : 0, qty: ctx.want ? ctx.want.qty : '', bought: false, source: ctx.source || 'video', url: ctx.url || '', srcId: ctx.srcId || '' }, { trip: null });
       n++;
     }
     return n;

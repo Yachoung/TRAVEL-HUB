@@ -30,7 +30,7 @@
   async function shopPage(cv, o) {
     const W = 1080, G = {}, L = await TH.souvenir.of({ id: o.id, data: o.d }), bag = await load(A.url('gift-bag')); L.forEach((x) => { const k = x.shop || (x.city ? x.city + '（店家還沒指定）' : '店家還沒指定'); (G[k] = G[k] || []).push(x); });
     const TOP = 330, RH = 118, ks = Object.keys(G), H = TOP + ks.reduce((n, k) => n + 84 + G[k].length * RH, 0) + (L.length ? 60 : 220); cv.width = W; cv.height = H; const g = cv.getContext('2d'); paper(g, W, H);
-    if (bag) fit(g, bag, W - 300, 50, 220, 220); text(g, '要買的伴手禮', 90, 160, { s: 60, f: SERIF, b: 1 }); text(g, name(o.d.name) + '　' + L.length + ' 項', 92, 220, { s: 30, c: SUB, w: 640, max: 1 }); let y = TOP;
+    if (bag) fit(g, bag, W - 300, 50, 220, 220); text(g, '購物清單', 90, 160, { s: 60, f: SERIF, b: 1 }); text(g, name(o.d.name) + '　' + L.length + ' 項', 92, 220, { s: 30, c: SUB, w: 640, max: 1 }); let y = TOP;
     ks.forEach((k) => {
       text(g, k, 90, y + 14, { s: 34, f: SERIF, b: 1, c: RED, w: W - 180, max: 1 }); y += 84;
       G[k].forEach((x) => {
@@ -79,7 +79,7 @@
   async function journal(view, parts) {
     const id = parts[0], o = await DD.load(id); if (!o) { view.innerHTML = '<div class="empty">找不到這趟旅程</div>'; return; }
     let k = /^(cover|gift)$/.test(parts[1]) ? parts[1] : Math.min(+parts[1] || 0, o.n); TH.setTitle('手繪手帳', '#/trips/' + id);
-    view.innerHTML = '<div class="v2 jr"><div class="dtabs"><button data-d="cover">封面</button><button data-d="0">整趟</button>' + Array.from({ length: o.n }, (_, i) => '<button data-d="' + (i + 1) + '">Day ' + (i + 1) + '</button>').join('') + '<button data-d="gift">要買的</button></div><canvas id="jc" role="img" aria-label="手繪行程手帳"></canvas><div class="acts"><button class="vbtn main" id="jsave">' + icon('download', 20) + '存成圖片</button><button class="vbtn soft" id="jlib">看素材庫</button></div><p class="cap">行程改了，這張會跟著變。沒有圖的地方會列進素材庫的「待畫」。</p></div>';
+    view.innerHTML = '<div class="v2 jr"><div class="dtabs"><button data-d="cover">封面</button><button data-d="0">整趟</button>' + Array.from({ length: o.n }, (_, i) => '<button data-d="' + (i + 1) + '">Day ' + (i + 1) + '</button>').join('') + '<button data-d="gift">購物清單</button></div><canvas id="jc" role="img" aria-label="手繪行程手帳"></canvas><div class="acts"><button class="vbtn main" id="jsave">' + icon('download', 20) + '存成圖片</button><button class="vbtn soft" id="jlib">看素材庫</button></div><p class="cap">行程改了，這張會跟著變。沒有圖的地方會列進素材庫的「待畫」。</p></div>';
     const cv = TH.$('#jc', view); let run = 0;
     const draw = async () => { const me = ++run; view.querySelectorAll('[data-d]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === String(k))); const t = document.createElement('canvas'); await (k === 'cover' ? collage(t, o) : k === 'gift' ? shopPage(t, o) : k ? TH.journalPages.day(t, o, k, KIT) : TH.journalPages.trip(t, o, KIT)); if (me !== run) return; cv.width = t.width; cv.height = t.height; cv.getContext('2d').drawImage(t, 0, 0); t.width = t.height = 0; cv.dataset.ready = k; };
     view.querySelectorAll('[data-d]').forEach((b) => (b.onclick = () => { k = /^(cover|gift)$/.test(b.dataset.d) ? b.dataset.d : +b.dataset.d; history.replaceState(null, '', '#/journal/' + id + (k ? '/' + k : '')); draw(); }));
