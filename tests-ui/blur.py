@@ -42,7 +42,10 @@ with sync_playwright() as p:
     n = sum(1 for r in req if r == ('s', 3)); dead.clear(); hang.set(); g.wait_for_function(FULL); print('卡住的那張要了 %d 次，恢復後有出來（%.0f 秒）' % (n, time.time() - t)); assert n >= 6
     # 開著 App、沒打開相簿：全部存好，最近的旅程先
     g.evaluate("TH.go('#/me')"); g.wait_for_timeout(500); g.evaluate("TH.pic.forget()"); g.evaluate("TH.go('#/trips')"); g.wait_for_timeout(500); req.clear(); LAT[0] = .01; assert not req
-    g.evaluate("TH.picAuto.set(true)"); g.wait_for_timeout(1500); g.evaluate("TH.go('#/me')"); g.wait_for_timeout(1500); s = g.inner_text('#s_autot'); print(s); assert '正在存' in s and '2026 奧德捷' in s; g.locator('#s_auto').scroll_into_view_if_needed(); g.screenshot(path=O + '4_我頁.png')
+    g.evaluate("TH.picAuto.set(true)"); g.wait_for_timeout(3500); g.evaluate("TH.go('#/me')"); g.wait_for_timeout(1500); s = g.inner_text('#s_autot'); print(s); assert '正在存' in s and '2026 奧德捷' in s; g.locator('#s_auto').scroll_into_view_if_needed(); g.screenshot(path=O + '4_我頁.png')
+    t = time.time()
+    while not req and time.time() - t < 45: g.wait_for_timeout(500)   # 上面剛模擬過斷線，程式會先停最多 30 秒
+    print('等了 %.0f 秒開始抓' % (time.time() - t))
     assert max(i for _, i in req) < 6000, '最近的旅程沒有先存'
     t = time.time()
     while g.evaluate(CNT) < 5174 and time.time() - t < 200: g.wait_for_timeout(1000)

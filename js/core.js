@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   const TH = (window.TH = {});
-  TH.VERSION = '0.49.2';
+  TH.VERSION = '0.49.3';
 
   /* ---------- 小工具 ---------- */
   TH.$ = (sel, el) => (el || document).querySelector(sel);
@@ -416,7 +416,7 @@
   /* 一次最多 10 張，排隊來：全部一起要，慢的時候會每一張都卡住。15 秒完全沒有新資料才放掉重來；慢但還在收的就讓它收完（切出去再回來，舊連線常常已經死了） */
   /* 排隊（使用者 2026-12-28：跳到還沒存過的日期，整片空白很久）：畫面上的先、離畫面近的再來、背景預先存的最後，而且背景最多 4 張，留位置給正在看的 */
   let lows = 0; const far = (w) => { if (!w.im) return 0; const q = w.im.getBoundingClientRect(); return Math.max(0, -q.bottom, q.top - innerHeight); };
-  const next = () => { while (run < 10 && wait.length) { let w = null, d = Infinity; for (const x of wait) if (!x.low) { const y = far(x); if (y < d) { d = y; w = x; } } if (!w) { if (lows >= 4) break; w = wait[0]; } wait.splice(wait.indexOf(w), 1); if (w.signal && w.signal.aborted) continue; run++; if (w.low) lows++; w.go(); } };
+  const next = () => { while (run < 10 && wait.length) { let w = null, d = Infinity; for (const x of wait) if (!x.low) { const y = far(x); if (y < d) { d = y; w = x; } } if (!w) { if (lows >= 4) break; w = wait[0]; } wait.splice(wait.indexOf(w), 1); if (w.signal && w.signal.aborted) { w.no(new DOMException('', 'AbortError')); continue; } run++; if (w.low) lows++; w.go(); } };
   /* 連線斷掉時可能只收到一半，下半截會是灰的：看檔案結尾對不對，不完整就不存、重抓 */
   async function whole(b) {
     const h = new Uint8Array(await b.slice(0, 12).arrayBuffer()), e = new Uint8Array(await b.slice(-2).arrayBuffer());
@@ -424,7 +424,8 @@
     return !(h[0] === 0xff && h[1] === 0xd8) || (e[0] === 0xff && e[1] === 0xd9);   // JPEG
   }
   async function grab(u, key, c, signal, low, im, first) {   // first：幾毫秒內完全沒回應就放掉重來
-    await new Promise((go, no) => { const w = { go, signal, im, low: !!low }; if (signal) signal.addEventListener('abort', () => { const k = wait.indexOf(w); if (k >= 0) { wait.splice(k, 1); no(new DOMException('', 'AbortError')); } }, { once: true }); wait.push(w); next(); });
+    await new Promise((go, no) => { if (signal && signal.aborted) return no(new DOMException('', 'AbortError'));   // 排隊之前就已經離開相簿：一定要回報，不然背景下載會永遠停住（2026-12-29）
+      const w = { go, no, signal, im, low: !!low }; if (signal) signal.addEventListener('abort', () => { const k = wait.indexOf(w); if (k >= 0) { wait.splice(k, 1); no(new DOMException('', 'AbortError')); } }, { once: true }); wait.push(w); next(); });
     const ac = new AbortController(), off = () => ac.abort(); let t = setTimeout(off, first || 15000); if (signal) { if (signal.aborted) off(); signal.addEventListener('abort', off, { once: true }); }
     try {
       const r = await fetch(u, { signal: ac.signal }); if (!r.ok) { const e = new Error('照片 ' + r.status); e.status = r.status; throw e; }
@@ -469,7 +470,7 @@
         while (!signal.aborted) {
           if (!left.size) { if (!later.length || turn++ > 60) return; const l = later; later = []; l.forEach((x) => left.set(x[2], x)); }   // 沒抓到的最後再試一輪
           if (plain() || (bg && front)) { await hold(bg ? 1500 : 5000); continue; }
-          if (bg && full) return;
+          if (bg && full) return; if (!bg && TH.picBox.moving()) { await hold(2000); continue; }   // 舊照片還在搬：先不要整本重抓，正在看的那幾張照樣載
           await seen(); if (signal.aborted) return; const x = pick(); if (!x) return;
           try { if (!(await c.get(x[1]))) await grab(x[0], x[1], c, signal, true); if (bg) { have.add(new URL(x[1]).href); bg.tick(); } bad = 0; } catch (e) { if (signal.aborted) return; if (e.status !== 404) later.push(x); await hold(Math.min(60000, 3000 * 2 ** Math.min(5, bad++ / 5 | 0))); }   // 斷線就等一下再接著存，不放棄整本
         }
