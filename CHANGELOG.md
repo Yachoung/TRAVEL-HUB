@@ -4,8 +4,8 @@
 0.47.1 以前的紀錄在專案文件「新對話交接」和「TRAVEL-HUB維護說明」。
 
 ## 0.55.0（sw v96，後端沒改；等使用者看截圖同意才上線）
-- 檢查小幫手多看「時間夠不夠」：轉車太緊或接不上、趕不上班次、預約前沒緩衝、到機場太晚、賣完就收的店沒備案、潮汐對不上、連續三天走很多。交通說明寫了「沒搭上就…」就不再提醒轉車。
-- 新檔 `js/lib/timecheck.js`、`backend/tests/timecheck.test.js`。動到舊檔：daydata（tripCheck 接上新檢查）、board（一個按鈕條件）、tools/check-trip.js；index、sw、core 只加檔名和版號。
+- 檢查小幫手多看「時間夠不夠」：轉車太緊或接不上、趕不上班次、預約前沒緩衝、到機場太晚、賣完就收的店沒備案、潮汐對不上。走路 15 分以上的路段多一個「查公車」，打開 Google 地圖的大眾運輸路線。交通說明寫了「沒搭上就…」就不再提醒轉車。
+- 新檔 `js/lib/timecheck.js`、`backend/tests/timecheck.test.js`。動到舊檔：daydata（tripCheck 接上新檢查）、board（查公車按鈕）、tools/check-trip.js；index、sw、core 只加檔名和版號。
 - 退回：從 `release/0.54.0` 取回舊檔，`sw.js` 的號碼改得比現在大。資料不用處理。
 
 ## 0.54.0（2026-12-29 上線，使用者 20:10 同意；sw v95，後端沒改）

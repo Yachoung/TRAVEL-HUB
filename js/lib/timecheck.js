@@ -1,22 +1,22 @@
 /* 時間夠不夠的檢查（規則書 P32～P38，使用者 2026-12-29 請別的 AI 檢查行程後，挑有道理的做成規則）。不碰畫面。
  * 班次從移動說明的文字讀，例如「08:12 → 09:02 宮浦，巴士 09:06。沒搭上就 09:45」。寫了「沒搭上、沒趕上、下一班」就算有備案，不再提醒轉車。
- * 輸入 [{day, steps, limit, rows:[…]}]
- *  row：{id, name, kind, arrive, leave, eta, plane, walk, fixed, note, more, book, leg:{note, set}|null}，時間是分鐘
- * 輸出 [{day, level, title, stop, detail, id}] */
+ * 輸入 [{day, plan, back:{name, min}|null（走路回住宿才給）, rows:[…]}]
+ *  row：{id, name, kind, arrive, leave, eta, plane, walk, fixed, note, more, book, leg:{note, set, min}|null}，時間是分鐘
+ * 輸出 [{day, level, title, stop, detail, id, bus}]，bus：1＝走去這站、2＝從這站走回住宿 */
 (function (root) {
   'use strict';
-  const TIGHT = 10, FLY = [60, 90], HARD = 0.85, RUN = 3;
+  const TIGHT = 10, FLY = [60, 90], WALK = 15;
   const T = (n) => String(Math.floor(n / 60) % 24).padStart(2, '0') + ':' + String(Math.round(n) % 60).padStart(2, '0');
-  const BACK = /沒(搭|趕|坐)上|錯過|下一班/, SOLD = /賣完|售完|完売|なくなり次第/, TIDE = /天使之路|エンジェルロード|父母(濱|浜|ヶ浜|之濱|之浜)/, LOW = /退潮|乾潮|潮汐|干潮/;
+  const BACK = /沒(搭|趕|坐)上|錯過|下一班/, ALSO = /也可以|或者|或搭/, SOLD = /賣完|售完|完売|なくなり次第/, TIDE = /天使之路|エンジェルロード|父母(濱|浜|ヶ浜|之濱|之浜)/, LOW = /退潮|乾潮|潮汐|干潮/;
   /** 移動說明 → {pairs:[[開, 到]], next:[轉車的開車時間], walk:下車後再走幾分} */
   function legTimes(note) {
-    const s = String(note || '').split(BACK)[0], m = [...s.matchAll(/(\d{1,2}):(\d{2})/g)].map((q) => ({ t: +q[1] * 60 + +q[2], a: q.index, b: q.index + q[0].length })).filter((q) => q.t < 1440 && !/^\s*(前|以前|之前|為止|[～~])/.test(s.slice(q.b)) && !/(末班|最晚|[～~])[^\d]{0,4}$/.test(s.slice(0, q.a)));
+    const s = String(note || '').split(BACK)[0].split(ALSO)[0], m = [...s.matchAll(/(\d{1,2}):(\d{2})/g)].map((q) => ({ t: +q[1] * 60 + +q[2], a: q.index, b: q.index + q[0].length })).filter((q) => q.t < 1440 && !/^\s*(前|以前|之前|為止|[～~])/.test(s.slice(q.b)) && !/(末班|最晚|[～~])[^\d]{0,4}$/.test(s.slice(0, q.a)));
     const seg = []; let i = 0;
     while (i < m.length) { const n = m[i + 1]; if (n && /→/.test(s.slice(m[i].b, n.a)) && n.t >= m[i].t) { seg.push({ dep: m[i].t, arr: n.t }); i += 2; } else { seg.push({ dep: m[i].t, arr: null }); i++; } }
     const w = /再走[^\d，。]*(\d+)\s*分/.exec(s); return { seg, walk: w ? +w[1] : 0 };
   }
   function run(days) {
-    const out = []; let hard = 0;
+    const out = [];
     days.forEach((d) => {
       const add = (level, title, r, detail) => out.push({ day: d.day, level, title, stop: r ? r.name : '', detail, id: r ? r.id : '' }), R = d.rows;
       R.forEach((r, i) => {
@@ -41,9 +41,9 @@
           if (!m) add('提醒', '還沒查潮汐', r, '查當天退潮的時間，寫進備註，例如「退潮 14:37～20:37」'); else if (r.arrive < a || r.leave > b) add('錯誤', '跟退潮時間對不上', r, '退潮 ' + T(a) + '～' + T(b) + '，行程排 ' + T(r.arrive) + '～' + T(r.leave));
         }
       });
-      /* P38 連續走很多 */
-      hard = d.limit && d.steps >= d.limit * HARD ? hard + 1 : 0;
-      if (hard === RUN) add('提醒', '連續 ' + RUN + ' 天走很多', null, '每天都超過 ' + Math.round(d.limit * HARD).toLocaleString('en-US') + ' 步。挑一段改搭計程車，或把一個點移開');
+      /* P38 走路比較久的，提醒查公車（使用者 12/29：步數有上限就好，走路沒關係，但要看有沒有公車，不限電車）。說明裡已經寫公車、巴士的不提醒 */
+      const bus = (n, m, id, back) => out.push({ day: d.day, level: '提醒', title: (back ? '走回「' : '走到「') + n + '」約 ' + m + ' 分', stop: '', detail: '看看有沒有公車可以搭', id, bus: back ? 2 : 1 });
+      if (d.plan !== false) { R.forEach((r) => { if (!r.leg) return; const n = r.leg.note || '', m = r.walk ? r.leg.min : legTimes(n).walk; if (m >= WALK && !/公車|巴士|バス/.test(n)) bus(r.name, m, r.id); }); const L = R[R.length - 1]; if (d.back && L && d.back.min >= WALK) bus(d.back.name, d.back.min, L.id, 1); }
     });
     return out;
   }
