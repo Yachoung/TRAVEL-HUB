@@ -55,6 +55,7 @@
 .sheet-card .vcard input[type=text]{background:#f3f1ec}
 .tmi{display:flex;gap:4px}.tmi input::-webkit-calendar-picker-indicator{display:none}.tmi button{border:0;background:none;color:var(--sub);width:34px;display:flex;align-items:center;justify-content:center;flex:none}
 .vchips{display:flex;flex-wrap:wrap;gap:8px}.vchips button{border:0;border-radius:99px;min-height:44px;padding:0 16px;font-size:14px;font-weight:500;background:#eceae4;color:var(--ink);cursor:pointer}
+.vchips button>.lu{display:inline-block;vertical-align:-3px;margin-right:5px}.ntr{display:block;width:100%;border:0;text-align:left;background:#fbf4e4;border-radius:14px;padding:12px 14px;margin:0;color:var(--ink);font-size:15px;line-height:1.6}.ntr span{display:block;white-space:pre-wrap;overflow-wrap:anywhere}.ntr small{display:block;margin-top:4px;color:var(--sub);font-size:13px}button.ntr{cursor:pointer}.ntr+.ntr{margin-top:8px}
 .vchips [aria-pressed=true],.pick2 [aria-pressed=true]{background:var(--ink);color:#fff}.vchips [data-tg=must][aria-pressed=true]{background:var(--accent)}
 .sheet-card .vcard .vchips{margin-top:14px}
 .pick2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pick2 button{border:0;border-radius:14px;min-height:50px;font-weight:500;font-size:15px;background:#fff;color:var(--ink);cursor:pointer}

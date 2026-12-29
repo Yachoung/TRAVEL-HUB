@@ -308,3 +308,8 @@ test('自己加另一台裝置：同一個人、同權限、只能用兩次；�
   A.throws(() => f.call('invite.self', { member: wife }), /找不到你的名字/); f.sheets.tokens.rows.push(['NONAME', '', 'editor', '', '']); A.throws(() => f.call('invite.self', {}, 'NONAME'), /沒有連到你的名字/);
   A.ok(f.call('invite.revokeMember', { member: wife }).revoked >= 2); A.throws(() => f.call('sync.pull', { since: 0 }, w.token), /作廢/);
 });
+
+test('行程卡筆記：存得進後端，只能看的人看得到、不能寫', () => {
+  const f = fake(), n = { id: 'not_' + '1'.padStart(26, '0'), kind: 'note', trip: null, v: 1, updated: 1, data: { target: 'x', text: '加蔥免費' } }; f.sheets.tokens.rows.push(['VW', 'per_x', 'viewer', '', '']);
+  const r = f.call('sync.push', { docs: [n] }); A.deepEqual(r.errors || [], []); A.equal(f.docs('note')[0].data.text, '加蔥免費'); A.ok(f.call('sync.pull', { since: 0 }, 'VW').docs.some((d) => d.kind === 'note')); A.throws(() => f.call('sync.push', { docs: [n] }, 'VW'), /權限/);
+});

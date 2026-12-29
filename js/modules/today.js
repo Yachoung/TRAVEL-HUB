@@ -48,7 +48,7 @@
     h += '<div class="tiles"><button data-plan>' + icon('shuffle', 24) + '改行程</button><button data-hotel>' + icon('hotel', 24) + '回住宿</button><button data-money>' + icon('receipt-text', 24) + (o.edit ? '記一筆' : '看帳目') + '</button></div><section id="kb"></section></div>';
     view.innerHTML = h;
     const on = (q, f) => view.querySelectorAll(q).forEach((b) => (b.onclick = () => f(b))), stop = (id) => o.stops.find((s) => s.id === id), bk = (id) => o.bookings.find((b) => b.id === id);
-    on('[data-day]', (b) => go(+b.dataset.day)); DD.bindTimeline(view, st, () => render(view, [o.id]));
+    on('[data-day]', (b) => go(+b.dataset.day)); DD.bindTimeline(view, st, () => render(view, [o.id])); DD.bindNotes(view, o);
     on('[data-plan]', () => TH.go('#/plan/' + o.id + '/' + day)); on('[data-money]', () => (o.edit ? TH.budget.quick(o.id) : TH.go('#/budget/' + o.id)));
     on('[data-tk]', (b) => DD.ticketView(o, bk(b.dataset.tk))); on('[data-addtk]', () => DD.ticketEdit(o, null, { useDate: date }));
     on('[data-gr]', (b) => { const s = stop(b.dataset.gr); TH.gplace(s.data, o.edit ? (gid) => TH.docs.patch(s.id, { gid }) : null); }); on('[data-rp]', (b) => DD.report(o, stop(b.dataset.rp)));
