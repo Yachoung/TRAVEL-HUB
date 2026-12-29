@@ -7,7 +7,7 @@ var HUB_EXPORT = (function () {
   'use strict';
   var RANK = { viewer: 1, editor: 2, owner: 3 };
   var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event',
-    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather'];
+    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather', 'shot'];
   var SENSITIVE = ['confirmCode', 'privateNote', 'files']; // 只能看的人收不到這些欄位
   var MAX_JSON = 45000; // 試算表一格最多 5 萬字
   var RADAR_SHEET = '1Yoe2-8CTtU0AMxvrW73zQKfGJktvl8UiL8H8nF-kqAE';   // 機票雷達（價格紀錄、追蹤城市）
@@ -98,7 +98,7 @@ var HUB_EXPORT = (function () {
     });
     return !!folder;
   }
-  function privKey_(doc) { return { booking: 'files', expense: 'shots' }[doc.kind] || ''; }
+  function privKey_(doc) { return { booking: 'files', expense: 'shots', shot: 'files' }[doc.kind] || ''; }
 
   /* ---------- 離線修改合併：base＝手機改之前看到的版本 ----------
    * 兩邊改不同欄位 → 自動合併；改同一欄位成不同值 → 先留雲端版，另存一筆 conflict 讓使用者選。 */
@@ -559,6 +559,7 @@ var HUB_EXPORT = (function () {
     'serp': { per: 'day', max: 20 },            // SerpApi 查價（每月 250 次，另有 1,000 次額外的；真的剩幾次看 serpLeft_）
     'ai': { per: 'day', max: 30 },
     'ai.bulk': { per: 'day', max: 150 },        // 景點介紹日翻中（快速模型，一次 8 個，只送維基百科原文）
+    'tr': { per: 'day', max: 400 },             // 翻譯（Google 翻譯，免費，只送使用者打的字）
     'dwell': { per: 'day', max: 8 },            // 停留時間（用 SerpApi，從 serp 每天 20 次裡最多撥 8 次）
     'g.basic': { per: 'month', max: 8000 }      // 地點基本資料（日文地址）（Essentials 每月免費 10,000）               // Gemini 免費版影片分析（免費版每天可看 8 小時影片）
   };
@@ -1514,7 +1515,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 77 }; },
+    'ping': function () { return { pong: true, version: 78 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2345,6 +2346,13 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     },
 
     /** 拿票券圖（只給可編輯的成員；檔案編號一定要在那張票券裡） */
+    /** 旅途中翻譯：Google 翻譯（Apps Script 內建，不用金鑰）。失敗時 App 會改開 Google 翻譯 */
+    'tools.tr': function (a, who) {
+      need_(who, 'viewer');
+      var LG = ['zh-TW', 'ja', 'en', 'ko', 'th', 'vi', 'fr', 'de', 'it', 'es', 'nl', 'cs', 'hu'], t = String(a.text || '').trim().slice(0, 2000);
+      if (!t) throw new Error('沒有要翻譯的字'); if (LG.indexOf(a.sl) < 0 || LG.indexOf(a.tl) < 0 || a.sl === a.tl) throw new Error('不支援這個語言');
+      use_('tr'); return { text: LanguageApp.translate(t, a.sl, a.tl) };
+    },
     'files.get': function (a, who) {
       need_(who, 'editor');
       var t = readDocs_(), i = t.index[a.id], doc = i === undefined ? null : JSON.parse(t.rows[i][3]);

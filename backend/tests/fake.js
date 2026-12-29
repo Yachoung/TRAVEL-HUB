@@ -16,6 +16,7 @@ module.exports = function (opt) {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; }, deleteProperty: (k) => { delete props[k]; } }) },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     Utilities: { sleep() {}, DigestAlgorithm: {}, computeDigest: (q, x) => x, computeHmacSha256Signature: (m, k) => [...require('crypto').createHmac('sha256', k).update(m).digest()].map((b) => (b > 127 ? b - 256 : b)), formatDate: (d, z, f) => (opt.now ? opt.now(f) : '2026-12'), newBlob: (b, t) => ({ b, t }), base64Decode: (x) => x, base64Encode: (x) => x, base64EncodeWebSafe: (x) => x, getUuid: () => 'u-u' + (g._u = (g._u || 0) + 1) },
+    LanguageApp: { translate: (t, a, b) => { if (opt.noTr) throw new Error('x'); return b + '：' + t; } },
     UrlFetchApp: { fetch: opt.fetch, fetchAll: (l) => l.map((x) => opt.fetch(x.url, x)) },
     CacheService: { getScriptCache: () => opt.cache ? { get: (k) => opt.cache[k] ?? null, put: (k, v) => { opt.cache[k] = v; }, putAll: (o) => Object.assign(opt.cache, o), getAll: (ks) => Object.fromEntries(ks.filter((k) => k in opt.cache).map((k) => [k, opt.cache[k]])), remove: (k) => { delete opt.cache[k]; } } : ({ get: () => null, put() {}, putAll(o, t) { if (opt.ttl) opt.ttl.push(t); }, getAll: () => ({}) }) } };
   const src = fs.readFileSync(path.join(__dirname, '..', 'hub.js'), 'utf8');
