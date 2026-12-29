@@ -289,6 +289,12 @@
   /* ---------- 開著 App 就先把照片的小圖存進手機，不用等打開相簿（使用者 2026-12-28） ----------
    * 從最近的旅程開始，一趟一趟存；正在看的相簿優先。存過的不再抓。設定 picAuto：擁有者預設開、家人預設關（怕用掉行動網路流量），「我」頁可以改 */
   const MAXPIC = 20000; let job = null;
+  /* 舊的照片暫存搬到新的（js/lib/picbox.js）。卡住就自己重來 */
+  async function moveOld(st, stop) {
+    let told = false; const say = (n, all) => { st.text = '整理手機裡的照片（不是重新下載）　' + n.toLocaleString() + '／' + all.toLocaleString() + ' 張'; if (!told && all - n > 500) { told = true; TH.toast('正在整理手機裡的照片，請讓 App 開著幾分鐘。整理完，開啟就會變快', 7000); } };
+    for (let i = 0; i < 6 && !stop(); i++) { if (await TH.picBox.move(say)) return; st.text = '整理照片卡住（' + TH.picBox.why + '），馬上再試'; await new Promise((r) => setTimeout(r, 3000)); }
+    if (!stop()) throw new Error('move');
+  }
   const auto = TH.picAuto = {
     state: { run: false, text: '' },
     async on() { const s = await TH.settings.all(); return s.picAuto === undefined ? !s.role : !!s.picAuto; },
@@ -297,7 +303,7 @@
       if (job || !TH.picBox || !(await auto.on())) return; const s = await TH.settings.all(); if (job || !s.backendUrl || !s.token) return;
       const ac = job = new AbortController(), st = auto.state = { run: true, text: '準備中' };
       try {
-        if (!(await TH.picBox.move((n, all) => { st.text = '整理手機裡的照片　' + n.toLocaleString() + '／' + all.toLocaleString() + ' 張'; }))) throw 0;   // 先把舊暫存搬好，免得又重抓一次
+        await moveOld(st, () => ac.signal.aborted);   // 先把舊暫存搬好，免得又重抓一次
         if (ac.signal.aborted) return;
         const tr = (await saved.get('trips')) || got(await TH.api('album.trips', { nas: 1 })), have = await TH.pic.urls(); let bad = 0;
         for (const t of tr.trips.slice().sort((a, b) => (a.start < b.start ? 1 : -1))) {
@@ -308,11 +314,11 @@
           if (n < refs.length) await TH.pic.ahead(refs, 400, ac.signal, null, { have, tick() { n++; say(); } });
         }
         st.text = TH.pic.isFull() || have.size >= MAXPIC ? '手機空間快滿了，先存到這裡' : bad ? '有 ' + bad + ' 趟連不到，下次打開 App 再試' : '都存好了';
-      } catch (e) { st.text = '連不到，下次打開 App 再試'; }
+      } catch (e) { st.text = e.message === 'move' ? '照片還沒整理完（' + TH.picBox.why + '），下次打開 App 接著做' : '連不到，下次打開 App 再試'; }
       if (job !== ac) return; st.run = false; st.at = Date.now(); job = null;
     },
   };
-  setTimeout(() => auto.start().catch(() => {}).then(() => TH.picBox && TH.picBox.move()), 8000);   // 沒開「先存照片」的人也要搬
+  setTimeout(() => auto.start().catch(() => {}).then(() => TH.picBox && moveOld({}, () => false)).catch(() => {}), 2500);   // 沒開「先存照片」的人也要搬
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !job && Date.now() - (auto.state.at || Date.now()) > 216e5) auto.start().catch(() => {}); });   // 放在背景很久才回來：再看有沒有新照片
 
   /* 分享網址：不用加入、不用設定後端 */
