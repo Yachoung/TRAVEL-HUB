@@ -81,7 +81,7 @@
         else if (vid || (tr && !url)) { r = await TH.apiJob('video.analyze', { url, hint, transcript: tr }, wait); r.platform = vid ? 'YouTube' : '貼上文字'; }
         else r = await TH.apiJob('web.analyze', { url, hint, text: tr }, wait);
         const places = r.places.map((p) => Object.assign({}, p, { pick: p.cands.length ? 0 : -1, on: !!p.cands.length && (!p.cands[0] || p.cands[0].status !== 'CLOSED_PERMANENTLY') }));
-        const data = Object.assign({}, r.meta, { platform: r.platform || 'YouTube', summary: r.summary, city: r.city, country: r.country, points: r.points, souvenirs: r.souvenirs, transport: r.transport, from: r.from || (social(url) ? ['文字'] : []), model: r.model, analyzedAt: Date.now(),
+        const data = Object.assign({}, r.meta, { platform: r.platform || 'YouTube', summary: r.summary, city: r.city, country: r.country, points: r.points, souvenirs: r.souvenirs, transport: r.transport, giftDone: (old && old.data.giftDone) || [], from: r.from || (social(url) ? ['文字'] : []), model: r.model, analyzedAt: Date.now(),
           places: places.map(slim) });
         const doc = await TH.docs.save('source', data, { id: old ? old.id : undefined, trip: null });
         CAND[doc.id] = places.map((p) => p.cands);
@@ -179,6 +179,7 @@
     if (vg) vg.onclick = async () => {
       const pick = [...view.querySelectorAll('[data-sv]')].filter((x) => x.checked).map((x) => d.souvenirs[+x.dataset.sv]);
       const n = await TH.souvenir.addMany(pick, { city: d.city, country: d.country, url: d.url, srcId: id, source: String(d.platform || 'video').toLowerCase() });
+      await TH.souvenir.handled(id, pick.map((x) => String(x.name).trim()));
       TH.toast(n ? '已加入伴手禮清單 ' + n + ' 項' : '都已經在清單裡了');
     };
   }

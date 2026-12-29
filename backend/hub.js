@@ -832,7 +832,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
 
   /* 分析要一兩分鐘，iPhone 約 1 分鐘沒收到回應就會斷線（Load failed），但後端其實會做完。
    * App 帶 _job 編號來：做完的結果先存 30 分鐘，斷線的話用 job.get 拿，不用重新分析（使用者 2026-12-28 高松那支 IG）。 */
-  var JOBS = ['video.analyze', 'web.analyze'];
+  var JOBS = ['video.analyze', 'web.analyze', 'gift.read'];
   function jobKey_(id) { return 'job_' + id; }
   function jobSet_(id, o) {
     var c = CacheService.getScriptCache(), t = JSON.stringify(o), n = Math.ceil(t.length / 30000), put = {};
@@ -1172,12 +1172,53 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     .replace('只列影片裡真的有出現或介紹的地點', '只列文章裡真的有介紹的地點，廣告和其他文章連結不要列');
 
 
+  /* ---------- 伴手禮：貼網址或截圖 → 名稱、價格、哪裡買、商品圖（使用者 2026-12-29） ---------- */
+  var GIFT_CAT = ['零食', '食品', '藥品保健', '美妝', '用品', '其他'];
+  var GIFT_PROMPT = '使用者旅行時想買東西，給你一個商品網頁、社群貼文或截圖。請用繁體中文整理成 JSON，不要輸出其他文字：' +
+    '{"items":[{"name":"商品中文名稱（含品牌、口味、入數或容量）","local":"包裝或網頁上的原文名稱，照抄","price":"售價照抄原文含幣別，例如 1,080円；沒寫就空白","cat":"零食｜食品｜藥品保健｜美妝｜用品｜其他 選一","where":"在哪裡買：店名或通路，例如 7-ELEVEN；沒寫就空白","city":"限定哪個城市才有，沒寫就空白","country":"在哪個國家買","note":"口味、期間限定、保存期限，一句話；沒寫就空白"}]}' +
+    '規則：只寫看得到的，不要自己補充、不要猜價格、不要寫療效。含稅和未稅都有就寫含稅。商品網頁只列主要賣的那一個，不要列推薦商品。貼文或截圖介紹好幾樣就全部列出，最多 12 個。找不到商品就回 {"items":[]}。';
+  var digits_ = function (t) { return String(t || '').replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 65248); }).replace(/(\d)[,，](?=\d{3})/g, '$1'); };
+  /** 商品網頁：先看網站自己給的商品資料（JSON-LD、og），再給 AI 整理。文字太少也沒關係，有標題就行 */
+  function goodsPage_(url) {
+    if (/^https?:\/\/([\w-]+\.)?(threads\.(net|com)|instagram\.com|facebook\.com|fb\.watch)\//i.test(url)) return socialText_(url);
+    var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1', 'Accept-Language': 'ja,zh-TW;q=0.9,zh;q=0.8,en;q=0.5' } });
+    if (res.getResponseCode() >= 400) throw new Error('這個網站不讓程式讀取。改用截圖就可以');
+    var html = res.getContentText(), cs = (html.slice(0, 3000).match(/charset=["']?\s*(shift_jis|x-sjis|euc-jp|euc-kr|big5|gb2312|gbk)/i) || [])[1];
+    if (cs) try { html = res.getContentText(cs); } catch (e) {}
+    var meta = function (p) { var m = html.match(new RegExp('<meta[^>]+(?:property|name|itemprop)=["\']' + p + '["\'][^>]*?content=(["\'])([\\s\\S]*?)\\1', 'i')); if (m) return decode_(m[2]).trim(); m = html.match(new RegExp('<meta[^>]+content=(["\'])([^>]*?)\\1[^>]*(?:property|name|itemprop)=["\']' + p + '["\']', 'i')); return m ? decode_(m[2]).trim() : ''; };
+    var P = null, walk = function (o, d) { if (!o || P || d > 6 || typeof o !== 'object') return; if (/(^|,)Product(Group)?(,|$)/.test(String(o['@type'] || ''))) { P = o; return; } Object.keys(o).forEach(function (k) { walk(o[k], d + 1); }); };
+    (html.match(/<script[^>]+application\/ld\+json[^>]*>[\s\S]*?<\/script>/gi) || []).forEach(function (t) { try { walk(JSON.parse(t.replace(/^<script[^>]*>/i, '').replace(/<\/script>$/i, '')), 0); } catch (e) {} });
+    var of = P && P.offers ? [].concat(P.offers)[0] : null, im = P && P.image ? [].concat(P.image)[0] : null, price = '';
+    if (of && (of.price || of.lowPrice)) price = String(of.price || of.lowPrice) + ' ' + (of.priceCurrency || ''); else if (meta('(?:product|og):price:amount')) price = meta('(?:product|og):price:amount') + ' ' + meta('(?:product|og):price:currency');
+    var title = String((P && P.name) || '') || meta('og:title') || decode_(((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '')).trim();
+    var body = (html.match(/<main[\s\S]*<\/main>/i) || html.match(/<body[\s\S]*<\/body>/i) || [html])[0].replace(/<(script|style|noscript|svg|iframe|nav|footer|header|aside)[\s\S]*?<\/\1>/gi, ' ');
+    var text = decode_(body.replace(/<\/(p|div|h\d|li|tr|dd|dt)>|<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')).replace(/[ \t\u00a0]+/g, ' ').replace(/\n\s*\n+/g, '\n').trim();
+    if (!title && text.length < 40) throw new Error('這個網頁讀不到商品資料。改用截圖就可以');
+    if (/captcha|robot check|access denied|are you a human/i.test(title + ' ' + (text.length < 600 ? text : ''))) throw new Error('這個網站擋住程式讀取。改用截圖就可以');
+    return { title: title, site: meta('og:site_name'), price: price.trim(), cover: absUrl_((im && (im.url || im.contentUrl)) || (typeof im === 'string' ? im : '') || meta('og:image'), url), text: (String((P && P.description) || '') || meta('og:description')).slice(0, 1500) + '\n' + text.slice(0, 9000) };
+  }
+  /** 商品圖抓回來給 App 存（不直接連過去：很多網站擋外連，網頁下架也會消失） */
+  function grabImg_(src) {
+    if (!/^https?:\/\//i.test(src || '')) return '';
+    try { var r = UrlFetchApp.fetch(src, { muteHttpExceptions: true, headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' } }), b = r.getBlob(), by = b.getBytes(), t = String(b.getContentType() || '').split(';')[0]; return r.getResponseCode() < 400 && /^image\/(jpe?g|png|webp|gif|avif)$/.test(t) && by.length > 500 && by.length < 3e6 ? 'data:' + t + ';base64,' + Utilities.base64Encode(by) : ''; } catch (e) { return ''; }
+  }
+  /** AI 給的商品整理乾淨。src＝網頁文字：價格的數字在原文找不到就丟掉，不存猜的 */
+  function goods_(L, src) {
+    var seen = {}, raw = src == null ? null : digits_(src);
+    return (L || []).map(function (x) {
+      var g = function (k, n) { return String((x || {})[k] || '').trim().slice(0, n); }, o = { name: g('name', 80) || g('local', 80), local: g('local', 120), price: g('price', 40), cat: GIFT_CAT.indexOf(x && x.cat) < 0 ? '其他' : x.cat, where: g('where', 60), city: g('city', 20), country: g('country', 20), note: g('note', 160) };
+      var n = (digits_(o.price).match(/\d+(?:\.\d+)?/) || [])[0]; if (!n || (raw != null && !new RegExp('(^|[^\\d.])' + n.replace('.', '\\.') + '(?!\\d)').test(raw))) o.price = '';
+      o.cost = priceToCost_(digits_(o.price), o.country, '購物')[0] || null;
+      o.carry = spCarry_('零食', o.name, o.local, []); if (!/零食|食品/.test(o.cat)) o.carry = o.cat === '藥品保健' ? ['每種最多 12 瓶（盒），全部最多 36'] : []; return o;
+    }).filter(function (o) { var k = o.name; if (o.name.length < 2 || seen[k]) return false; seen[k] = 1; return true; }).slice(0, 12);
+  }
+
   /* ---------- iPhone 捷徑一鍵收藏：手機辨識出的文字 → AI 找地點、商品、價格 → 直接存進口袋名單 ---------- */
   var QUICK_PROMPT = '下面是使用者用 iPhone 從社群貼文、影片畫面、網頁辨識出來的文字（可能有錯字、順序亂、夾雜按鈕文字）。' +
     '請找出裡面介紹的店家、景點、商場，用繁體中文整理成 JSON，不要輸出其他文字：' +
     '{"city":"主要城市","country":"國家","places":[{"name":"中文名稱","local":"當地語言原文名稱（含分店名）","city":"城市","type":"餐廳｜咖啡甜點｜景點｜購物｜百貨｜伴手禮｜住宿｜其他 選一",' +
-    '"items":"推薦品項（含價格）","goods":[{"name":"可以買回家的商品或伴手禮名稱","price":"價格原文","note":"口味、限定、保存期限等"}],"tips":"注意事項：排隊、預約、公休、只收現金、季節限定","price":"代表價格或門票（原文幣別）","hours":"營業時間（有寫才填）","addr":"地址（有寫才填）"}]}' +
-    '規則：只列文字裡真的有提到的地點，不要自己補充；同一家只列一次；最多 10 個；找不到地點就回 {"places":[]}。';
+    '"items":"推薦品項（含價格）","goods":[{"name":"可以買回家的商品或伴手禮名稱","price":"價格原文","note":"口味、限定、保存期限等"}],"tips":"注意事項：排隊、預約、公休、只收現金、季節限定","price":"代表價格或門票（原文幣別）","hours":"營業時間（有寫才填）","addr":"地址（有寫才填）"}],"goods":[{"name":"沒寫在哪家店買的商品（超商零食、藥妝、伴手禮）","price":"價格原文","note":"口味、限定等","where":"通路，例如 7-ELEVEN"}]}' +
+    '規則：只列文字裡真的有提到的地點，不要自己補充；同一家只列一次；最多 10 個；找不到地點就回 {"places":[]}，但有商品還是要列在最外層的 goods。';
   var B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   function newId_(prefix) {
     var t = Date.now(), ts = '', r = '';
@@ -1515,7 +1556,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 78 }; },
+    'ping': function () { return { pong: true, version: 79 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2142,6 +2183,20 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       return { places: places, model: ai.model };
     },
 
+    /** 伴手禮：{url} 或 {images:[data URL]}。回 {items, img, title}；不存東西，使用者確認後 App 才存 */
+    'gift.read': function (a, who) {
+      need_(who, 'editor');
+      var url = cleanUrl_(a.url), imgs = (a.images || []).slice(0, 4).map(function (u) { var m = String(u).match(/^data:(image\/[a-z+]+);base64,(.+)$/); return m ? { inlineData: { mimeType: m[1], data: m[2] } } : null; }).filter(Boolean);
+      if (!url && !imgs.length) throw new Error('請貼網址或選截圖');
+      if (url && !imgs.length && /youtu\.?be/i.test(url)) throw new Error('影片請到「影片文章」分析，提到的商品會自動出現在伴手禮');
+      var pg = url && !imgs.length ? goodsPage_(url) : null, src = pg ? [pg.title, pg.price, pg.text].join('\n') : null;
+      use_('ai');
+      var ai = gemini_(imgs.concat([{ text: GIFT_PROMPT + (pg ? '\n\n網站：' + (pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1]) + '\n標題：' + pg.title + (pg.price ? '\n網站標示的售價：' + pg.price : '') + '\n內容：\n' + pg.text : '') }]), { fast: !imgs.length, res: imgs.length ? 'HIGH' : 'LOW' });
+      var items = goods_((ai.data || {}).items, src);
+      if (!items.length) throw new Error(imgs.length ? '截圖裡看不出商品，直接打名稱就好' : '這個網頁看不出是什麼商品，改用截圖或直接打名稱');
+      return { items: items, img: pg ? grabImg_(pg.cover) : '', title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model };
+    },
+
     /* ---------- 設定金鑰（擁有者用手機設定，不用開 Apps Script） ---------- */
     /** 家人的手機進「管理員設定」：輸入管理員密碼 → 回擁有者權杖（只存在那次開 App 的記憶體） */
     'admin.unlock': function (a) {
@@ -2239,8 +2294,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         var t0 = Date.now();
         var ai = gemini_([{ text: QUICK_PROMPT + (hint ? '\n提示：地點在「' + hint + '」。' : '') + (url ? '\n來源網址：' + url : '') + '\n\n辨識出的文字：\n' + text.slice(0, 12000) }], { fast: true });
         var d = ai.data || {}, places = (d.places || []).slice(0, 10);
-        if (!places.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
-        var cands = matchMany_(places, hint || d.city);
+        var loose = goods_(d.goods, null);   // 只講商品、沒講是哪家店的
+        if (!places.length && !loose.length) return { msg: '沒有找到店名或地點。可以改用 App 裡的「＋ 收藏」自己搜尋', added: [] };
+        var cands = places.length ? matchMany_(places, hint || d.city) : [];
         var lock = LockService.getScriptLock(); lock.waitLock(20000);
         var added = [], dup = [], miss = [], doubt = [], goodsN = 0;
         try {
@@ -2270,8 +2326,14 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
             });
             added.push(pl.name + (c.gname && c.gname !== pl.name ? '（' + c.gname + '）' : ''));
           });
+          var hv = {}; t.rows.forEach(function (r) { if (r[1] === 'souvenir' && !r[5]) { try { hv[JSON.parse(r[3]).data.name] = 1; } catch (e) {} } });
+          loose.forEach(function (g) {
+            if (hv[g.name]) return; hv[g.name] = 1;
+            var sv = { id: newId_('svn'), kind: 'souvenir', trip: null, owner: who.name || '捷徑', v: 1, updated: Date.now(), deleted: false, schema: 1, data: { name: g.name, price: g.price, cost: g.cost || priceToCost_(g.price, d.country, '購物')[0] || null, note: g.note, shop: g.where, city: hint || '', country: d.country || '', bought: false, source: 'shortcut', url: url } };
+            if (!a.dryRun) writeDoc_(t, sv); goodsN++;
+          });
         } finally { unlock_(lock); }
-        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (doubt.length ? '。位置要再看一下：' + doubt.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
+        var msg = (added.length ? '已加入口袋名單：' + added.join('、') : goodsN ? '已加入伴手禮清單' : '沒有新增') + (goodsN ? '；伴手禮 ' + goodsN + ' 項' : '') + (dup.length ? '。已經收藏過：' + dup.join('、') : '') + (doubt.length ? '。位置要再看一下：' + doubt.join('、') : '') + (miss.length ? '。地圖找不到：' + miss.join('、') : '');
         return { msg: (a.dryRun ? '（測試，沒有存）' : '') + msg, added: added, dup: dup, miss: miss, doubt: doubt, ms: Date.now() - t0, model: ai.model };
       } catch (e) {
         return { msg: '失敗：' + (e.message || e), added: [] };
