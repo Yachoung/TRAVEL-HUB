@@ -1590,7 +1590,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 83 }; },
+    'ping': function () { return { pong: true, version: 84 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1645,6 +1645,25 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       var d = gaDoc_(who, a.id), p = PropertiesService.getScriptProperties(), k = 'ga_m_' + d.id, c = String(p.getProperty(k) || '').split('|'), n = c[0] === today_() ? Number(c[1]) : 0;
       if (!gaActive_(d)) throw new Error('這個地區已經停止收集'); if (n >= 3) throw new Error('今天已經手動找過 3 次，明天會自動再找');
       p.setProperty(k, today_() + '|' + (n + 1)); return gaRound_(d);
+    },
+    /** 把一個收集地區找到的搬到另一個（只搬 to 有選的地方；兩邊都有的合成一筆，留介紹、最早日期、「不要」）。找到哪裡的進度也接過去 */
+    'gather.move': function (a, who) {
+      need_(who, 'owner'); if (a.from === a.to) throw new Error('要搬到另一個地區'); gaDoc_(who, a.from);
+      var to = gaDoc_(who, a.to), has = {}; (to.data.areas || []).forEach(function (x) { has[x] = 1; });
+      var lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try {
+        var sh = gaSheet_(), rows = gaRows_(sh), at = {}, out = [], n = 0, dup = 0;
+        rows.forEach(function (r) { if (r[0] === a.to) at[r[1] + '|' + r[2]] = r; });
+        rows.forEach(function (r) {
+          if (r[0] !== a.from || !has[r[4]]) return out.push(r); n++; var q = at[r[1] + '|' + r[2]];
+          if (!q) { r[0] = a.to; at[r[1] + '|' + r[2]] = r; return out.push(r); }
+          dup++; if (gaDate_(r[6]) < gaDate_(q[6])) q[6] = r[6]; if (!q[9]) q[9] = r[9]; if (r[8]) q[8] = r[8]; if (/^必去/.test(r[3])) { q[3] = r[3]; q[4] = r[4]; }
+        });
+        if (n) { sh.getRange(2, 1, out.length, GA_COLS).setValues(out); if (rows.length > out.length) sh.getRange(out.length + 2, 1, rows.length - out.length, GA_COLS).clearContent(); }
+        var p = PropertiesService.getScriptProperties(), T = function (id) { return JSON.parse(p.getProperty('ga_top_' + id) || '[]'); }, t0 = T(a.to);
+        T(a.from).forEach(function (x) { if (has[x] && t0.indexOf(x) < 0) t0.push(x); }); p.setProperty('ga_top_' + a.to, JSON.stringify(t0)); p.setProperty('ga_j_' + a.to, String(Math.max(Number(p.getProperty('ga_j_' + a.to) || 0), Number(p.getProperty('ga_j_' + a.from) || 0))));
+        return { moved: n - dup, merged: dup };
+      } finally { unlock_(lock); }
     },
     /** 各地區目前的數量、今天新增、上次結果 */
     'gather.status': function (a, who) {

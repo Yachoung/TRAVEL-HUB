@@ -50,3 +50,12 @@ test('景點附介紹：來自維基百科、附連結；不是同一個地方�
   const f = mk(); f.call('gather.run', { id: ID }); const r = f.call('gather.intro', { id: ID }); A.equal(r.wrote, 1); A.ok(r.looked > 1); A.match(f.st.ai, /某座城/);
   const v = f.call('gather.view', { id: ID, kind: 'sight' }).items; A.ok(v[0].must); const w = v.find((x) => x.intro && x.intro.i); A.match(w.intro.u, /^https:\/\/zh\.wikipedia\.org\/wiki\//); A.ok(v.some((x) => x.intro && !x.intro.i)); A.equal(f.call('gather.intro', { id: ID }).left, 0);
 });
+
+test('搬到另一個地區：只搬有選的地方，兩邊都有的合成一筆，進度接過去', () => {
+  const f = mk(), S = f.sheets, B = 'gat_01MA0Z5SP815D69CF6Q7Z0AX5E'; f.call('gather.run', { id: ID });
+  const d = JSON.parse(S.docs.rows.find((r) => r[0] === ID)[3]), n = Object.assign({}, d, { id: B, data: Object.assign({}, d.data, { name: '新的' }) }); S.docs.rows.push([B, 'gather', '', JSON.stringify(n), 1, '']);
+  const G = () => S.gather.rows.slice(1).filter((r) => r[0]), old = G().filter((r) => r[0] === ID), one = old.find((r) => r[1] === 'sight'); S.gather.rows.push([B, 'sight', one[2], '必去景點', one[4], 1, '2027-02-01', '2027-02-01', '', '']); S.gather.rows.push([ID, 'eat', 'X9', '餐廳', '沒選的地方', 1, '2026-12-25', '2026-12-25', '', '']);
+  const r = f.call('gather.move', { from: ID, to: B }); A.equal(r.merged, 1); A.equal(r.moved, old.length - 1);
+  A.equal(G().filter((x) => x[0] === B).length, old.length); A.deepEqual(G().filter((x) => x[0] === ID).map((x) => x[2]), ['X9']); A.equal(String(G().find((x) => x[0] === B && x[2] === one[2])[6]).slice(0, 10), String(one[6]).slice(0, 10));
+  A.throws(() => f.call('gather.move', { from: ID, to: ID }));
+});

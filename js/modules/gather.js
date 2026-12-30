@@ -22,10 +22,15 @@
   }
   /** 額度只給 id 這個地區：其他收集中的先暫停 */
   async function only(id, list) { for (const g of list || (await TH.docs.list('gather'))) if (g.id !== id && live(g.data)) await TH.docs.patch(g.id, { on: false }); }
+  /** 還有沒有額度：有別的在收集就問要不要先暫停；已經滿了回 false。skip＝不算的那一份 */
+  async function room(name, skip) {
+    const have = (await TH.docs.list('gather')).filter((g) => g.id !== skip && live(g.data));
+    if (have.length && confirm('現在每天在收集「' + have.map((g) => g.data.name).join('、') + '」。\n\n要改成把每天的額度都給「' + name + '」嗎？\n\n確定：原本的先暫停，找到的都還在。\n取消：一起收集，額度平分。')) await only(null, have);
+    else if (have.length >= MAX) { TH.toast('同時最多收集 ' + MAX + ' 個地區，先停掉一個', 3500); return false; }
+    return true;
+  }
   async function start(data, trip) {
-    const have = (await TH.docs.list('gather')).filter((g) => live(g.data));
-    if (have.length && confirm('現在每天在收集「' + have.map((g) => g.data.name).join('、') + '」。\n\n要改成把每天的額度都給「' + data.name + '」嗎？\n\n確定：原本的先暫停，找到的都還在。\n取消：一起收集，額度平分。')) await only(null, have);
-    else if (have.length >= MAX) { TH.toast('同時最多收集 ' + MAX + ' 個地區，先停掉一個', 3500); return null; }
+    if (!(await room(data.name))) return null;
     if (data.lat == null && data.start && data.areas[0]) { try { const r = (await TH.geoSearch([data.areas[0], data.country].filter(Boolean).join(' ')))[0]; if (r) { data.lat = r.lat; data.lng = r.lng; } } catch (e) { /* 沒有位置：只是先不查飯店 */ } }
     const doc = await TH.docs.save('gather', Object.assign({ on: true }, data), { trip: trip || null });
     TH.go('#/gather/' + doc.id); return doc;
@@ -76,6 +81,12 @@
           if (!s.c) return TH.toast('請選國家'); if (s.c === 'JPN' && !s.reg) return TH.toast('請選日本的地區');
           const tx = TH.$('#gt', box), ex = own ? s.pr.concat(split(tx.value).filter((x) => !s.pr.includes(x))).slice(0, 10) : [], areas = pf ? (s.pr.length ? s.pr : s.c === 'JPN' ? pf : []) : ex.length ? ex : hot, country = F.name('W', s.c); if (s.c === 'TWN' && !areas.length) return TH.toast('請選縣市');
           e.target.disabled = true; const nm = s.c === 'JPN' ? (s.pr.length ? s.pr.join('、') : '日本' + s.reg) : own ? country + (ex.length ? '：' + ex.slice(0, 3).join('、') + (ex.length > 3 ? '等 ' + ex.length + ' 處' : '') : '') : areas.length ? areas.join('、') : country;
+          /* 換成別的國家：原本找到的要留在原本那一份，不可以整份改名（使用者 2026-12-30：瑞士改成北海道，瑞士的就看不到了） */
+          const L = await TH.docs.list('gather'), cur = s.id && L.find((g) => g.id === s.id), other = cur && cur.data.country && cur.data.country !== country;
+          if (other) { if (live(cur.data)) await TH.docs.patch(cur.id, { on: false }); s.id = ''; }
+          /* 這個國家以前收集過、停掉的：接著用，不要從零開始。日本每次選的地區不同，要一樣才算 */
+          const old = !s.id && L.find((g) => !g.trip && !live(g.data) && (!cur || g.id !== cur.id) && g.data.country === country && (s.c !== 'JPN' || split((g.data.areas || []).join('、')).sort().join() === areas.slice().sort().join()));
+          if (old) { if (!(await room(nm, old.id))) { e.target.disabled = false; return; } await TH.docs.patch(old.id, { on: true, name: nm, areas: areas.length ? areas : [country] }); TH.sheet.close(); TH.toast('接著上次的「' + nm + '」繼續找，之前找到的都在', 3500); await TH.sync.run().catch(() => {}); return TH.go('#/gather/' + old.id); }
           if (s.id) { await TH.docs.patch(s.id, { name: nm, country, areas: areas.length ? areas : [country] }); TH.sheet.close(); TH.toast('改好了，明天開始照新的範圍找'); await TH.sync.run().catch(() => {}); return TH.render(); }
           if (await start({ name: nm, country, areas: areas.length ? areas : [country], start: '', end: '', lat: null, lng: null, bases: [] })) TH.sheet.close(); else e.target.disabled = false;
         };

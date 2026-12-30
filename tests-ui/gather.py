@@ -31,6 +31,10 @@ with sync_playwright() as p:
     go('#/gather/'+ID+'/hotel');g.wait_for_selector('.gh');shot('3hotel',True);assert '便宜' in g.inner_text('#gl') or '最低' in g.inner_text('#gl'),g.inner_text('#view')
     go('#/gather');shot('4home',True);g.click('#gnew');g.wait_for_timeout(300);g.click('[data-rg="北陸"]');g.click('[data-pf="石川"]');g.wait_for_timeout(200);g.screenshot(path=O+'5pick.png');g.click('#gok');g.wait_for_selector('.gi');assert '石川' in g.inner_text('#top')
     g.click('#gt1');g.wait_for_timeout(900);assert '已停止' in g.inner_text('#gs')
+    # 換國家：原本的留著、另外開一份；再選回來接著用，找到的都在（2026-12-30 瑞士改成北海道後看不到）
+    L="async()=>(await TH.docs.list('gather')).map(x=>[x.id,x.data.name,x.data.country,x.data.on!==false])";go('#/gather');g.click('#gnew');g.wait_for_timeout(300);g.click('[data-ct="2"]');g.select_option('#gc','CHE');g.wait_for_timeout(500);g.click('#gok');g.wait_for_selector('.gi');SW=g.evaluate('location.hash').split('/')[2];n0=len(g.evaluate(L));g.wait_for_selector('#gedit');g.wait_for_timeout(500)
+    g.click('#gedit');g.wait_for_timeout(300);g.click('[data-ct="1"]');g.select_option('#gc','KOR');g.wait_for_timeout(500);g.click('#gok');g.wait_for_timeout(2500);q=g.evaluate(L);assert len(q)==n0+1 and [x for x in q if x[0]==SW][0][2]=='瑞士' and not [x for x in q if x[0]==SW][0][3],q
+    go('#/gather');g.click('#gnew');g.wait_for_timeout(300);g.click('[data-ct="2"]');g.select_option('#gc','CHE');g.wait_for_timeout(500);g.click('#gok');g.wait_for_timeout(2500);assert g.evaluate('location.hash').split('/')[2]==SW and len(g.evaluate(L))==n0+1;assert g.locator('.gi').count()>0
     go('#/explore');shot('6explore');assert '每天自動收集' in g.inner_text('#view')
     go('#/map');assert '還沒有紀錄' not in g.inner_text('.fsum');go('#/map/J');assert '愛媛縣' in g.inner_text('#view')
     g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/gather/'+ID);g.wait_for_selector('.gi');assert g.locator('[data-no]').count()==0;go('#/map');assert g.locator('#fadd').count()==0

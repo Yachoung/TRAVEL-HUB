@@ -4,7 +4,7 @@ module.exports = function (opt) {
   opt = opt || {};
   const mk = (rows) => ({ rows, getLastRow: () => rows.length,
     getRange: (r, c, n, m) => ({ getValues: () => rows.slice(r - 1, r - 1 + n).map((x) => Array.from({ length: m }, (_, i) => (x[c - 1 + i] === undefined ? '' : x[c - 1 + i]))),
-      setValues: (v) => v.forEach((row, i) => { const q = (rows[r - 1 + i] = rows[r - 1 + i] || []); row.forEach((y, k) => { q[c - 1 + k] = y; }); }), setValue: (y) => { rows[r - 1][c - 1] = y; } }),
+      setValues: (v) => v.forEach((row, i) => { const q = (rows[r - 1 + i] = rows[r - 1 + i] || []); row.forEach((y, k) => { q[c - 1 + k] = y; }); }), setValue: (y) => { rows[r - 1][c - 1] = y; }, clearContent: () => rows.splice(r - 1, n) }),
     getDataRange: () => ({ getValues: () => rows }), appendRow: (x) => rows.push(x), getMaxRows: () => Math.max(rows.length, opt.maxRows || 1000), insertRowsAfter() {} });
   const sheets = { docs: mk([['id', 'kind', 'trip', 'json', 'updated', 'deleted']]), tokens: mk([['t'], ['ED', 'per_wife', 'editor', '', '']]) };
   const props = { OWNER_TOKEN: 'OWN', GOOGLE_MAPS_KEY: 'k', SERPAPI_KEY: 'k', GEMINI_KEY: 'k' };
