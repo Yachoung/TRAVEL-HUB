@@ -16,6 +16,10 @@ test('買得到的國家：日本只配日本，歐洲各國算同一區', () =>
   A.ok(S.sells('日本', '日本')); A.ok(!S.sells('日本', '奧地利、德國、捷克')); A.ok(!S.sells('德國', '日本')); A.ok(!S.sells('韓國', '日本'));
   A.ok(S.sells('法國', '奧地利、德國、捷克')); A.ok(S.sells('歐洲', '捷克')); A.ok(S.sells('臺灣', '台灣')); A.ok(!S.sells('', '日本')); A.ok(!S.sells('日本', ''));
 });
+test('搜尋：名稱、日文、店、國家、分類都找，多個詞要全部有', () => {
+  const t = S.text({ name: 'DHC 葉黃素', local: 'ルテイン', shop: '藥妝店', note: '看螢幕', country: '日本', cat: '藥品', sub: '護眼・葉黃素' });
+  ['dhc', 'ＤＨＣ', 'ルテイン', '藥妝', '日本 葉黃', '護眼'].forEach((q) => A.ok(S.match(t, q), q)); A.ok(!S.match(t, 'dhc 韓國')); A.ok(S.match(t, ''));
+});
 test('分組照順序，自己取的細分類排後面、選單裡也有', () => {
   const x = (cat, sub) => ({ data: { cat, sub, name: 'x' } }), L = [x('食品', '零食'), x('藥品', '自訂'), x('', ''), x('藥品', '腸胃')];
   A.deepEqual(S.group(L).map((g) => g.cat + g.sub), ['藥品腸胃', '藥品自訂', '食品零食', '']);

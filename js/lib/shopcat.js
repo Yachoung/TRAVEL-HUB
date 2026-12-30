@@ -46,6 +46,9 @@
   const countries = (t) => [...new Set(String(t || '').replace(/臺/g, '台').split(/[、，,\/・\s]+/).filter(Boolean))], inEU = (c) => EU.includes(c);
   /** 這個國家的東西，去 tripCountry 這趟買得到嗎。沒寫國家的不算 */
   const sells = (country, tripCountry) => { const a = countries(country), b = countries(tripCountry); return a.some((x) => b.some((y) => x === y || (inEU(x) && inEU(y)))); };
-  const api = { EU, NEAR, countries, inEU, sells, MAIN, SUB, of, subs, carry, group, LIMIT };
+  /* 搜尋：品名、當地名稱、店、說明、分類、國家都找；打好幾個詞就要全部有。全形半形、大小寫不分 */
+  const norm = (t) => String(t || '').normalize('NFKC').toLowerCase().replace(/臺/g, '台');
+  const text = (d) => norm([d.name, d.local, d.shop, d.note, d.city, d.country].concat(of(d)).join(' ')), match = (hay, q) => norm(q).split(/\s+/).every((w) => hay.includes(w));
+  const api = { text, match, EU, NEAR, countries, inEU, sells, MAIN, SUB, of, subs, carry, group, LIMIT };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TH_SHOPCAT = api;
 })(typeof window !== 'undefined' ? window : this);

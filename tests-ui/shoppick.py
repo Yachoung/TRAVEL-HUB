@@ -16,6 +16,9 @@ with sync_playwright() as p:
     # 目錄：沒有已買，可以照國家看
     go('#/explore/gift');t=V();assert '購物目錄' in t and '目錄 5 項' in t and g.locator('[data-b]').count()==0 and '還沒買' not in t,t
     g.click('[data-co="日本"]');w();t=g.inner_text('#g_body');assert '胃散' in t and '巧克力球' not in t;shot('1')
+    # 搜尋：不重畫、和國家一起用、按加到行程後還在
+    g.click('[data-co=""]');w();see=lambda:[x.inner_text() for x in g.locator('.gift').all() if x.is_visible()];g.fill('#g_q','胃');w(200);assert len(see())==1 and '目錄 1 項' in V() and len([1 for x in g.locator('#g_body .card').all() if x.is_visible()])==1 and g.evaluate("document.activeElement.id")=='g_q',see();shot('0');g.fill('#g_q','日本 零食');w(200);assert len(see())==1 and '餅乾' in see()[0]
+    g.fill('#g_q','沒這個');w(200);assert not see() and '找不到「沒這個」' in V();g.fill('#g_q','');w(200);assert len(see())==5;g.click('[data-co="日本"]');w()
     # 加到行程：日本的只能選日本那趟；再加一次是改數量
     at=lambda n:g.locator('.gift',has_text=n).locator('[data-at]').click()
     at('胃散');g.wait_for_selector('#sa_ok');assert '日本小旅行' in Z() and '歐洲三國' not in Z();g.click('[data-p]');g.click('[data-p]');shot('2');g.click('#sa_ok');w(600);x=[q for q in L() if q.get('forTrip')==J];assert len(x)==1 and x[0]['qty']=='3' and x[0]['name']=='胃散' and len(L())==6,x
@@ -23,7 +26,7 @@ with sync_playwright() as p:
     g.click('[data-co="?"]');w();at('不知道');w(200);assert g.locator('#sa_ok').count()==0 or not g.locator('#sa_ok').is_visible()
     # 行程：從目錄挑，歐洲只看得到歐洲的，可一次多項；已買只影響這趟
     go('#/explore/gift/t/'+E);assert '巧克力球' not in V();g.click('[data-pick]');g.wait_for_selector('#sp_l');t=Z();assert '巧克力球' in t and '百靈油' in t and '胃散' not in t and '餅乾' not in t and '1 項還沒選國家' in t,t
-    assert t.index('巧克力球')<t.index('百靈油') or True;g.locator('[data-n]',has_text='巧克力球').click();g.locator('[data-n]',has_text='百靈油').click();g.locator('.spk',has_text='巧克力球').locator('[data-p]').click();shot('3');g.click('#sp_ok');w(600);t=V();assert '巧克力球 ×2' in t and '百靈油' in t
+    g.fill('#sp_q','百靈');w(200);assert g.locator('#sp_l .spk').count()==1;g.fill('#sp_q','');w(200);g.locator('[data-n]',has_text='巧克力球').click();g.locator('[data-n]',has_text='百靈油').click();g.locator('.spk',has_text='巧克力球').locator('[data-p]').click();shot('3');g.click('#sp_ok');w(600);t=V();assert '巧克力球 ×2' in t and '百靈油' in t
     g.locator('.gift',has_text='百靈油').locator('[data-b]').check();w(900);assert '已買 1' in V();x=[q for q in L() if q['name']=='百靈油'];assert sorted(bool(q['bought']) for q in x)==[False,True];shot('4')
     go('#/explore/gift/t/'+J);g.click('[data-pick]');g.wait_for_selector('#sp_l');assert '已在這趟清單' in Z() and '百靈油' not in Z() and g.locator('.spk',has_text='胃散').locator('input').is_disabled();g.evaluate('()=>TH.sheet.close()');w()
     # 在行程直接新增：國家先帶好，也存進目錄；目錄新增一定要選國家
