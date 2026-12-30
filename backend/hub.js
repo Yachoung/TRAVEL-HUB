@@ -1828,9 +1828,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
           r = r.slice(); [14, 15, 17].forEach(function (c) { if (old[i][c] !== '') r[c] = old[i][c]; }); sh.getRange(i + 2, 1, 1, 24).setValues([r]); up++;
         });
         if (add.length) sh.getRange(n + 1, 1, add.length, 24).setValues(add);
-        SpreadsheetApp.flush();
         return { added: add.length, updated: up, bad: bad, from: n + 1 };
-      } finally { lock.releaseLock(); }
+      } finally { unlock_(lock); }
     },
     'places.areas': function (a, who) {
       need_(who, 'viewer');
