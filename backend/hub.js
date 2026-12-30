@@ -1315,19 +1315,21 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (n) sh.getRange(2, 10, rows.length, 1).setValues(rows.map(function (r) { return [r[9]]; })); return { looked: n, got: got };
     });
   }
-  var WM = 'https://commons.wikimedia.org/wiki/Special:FilePath/', wmUrl_ = function (f) { return WM + encodeURIComponent(f) + '?width=330'; };
+  var WMWHY = '', WM = 'https://commons.wikimedia.org/wiki/Special:FilePath/', wmUrl_ = function (f) { return WM + encodeURIComponent(f) + '?width=330'; };
   /** 維基共享資源找照片：名稱要對得上，拍攝地點也要在 1 公里內，才不會拿到別的地方。list：[{ n: 名稱, lat, lng }]，回檔名；沒有回空白；忙線回 null */
   function wmFind_(list) {
     var clean = function (n) { return String(n || '').replace(/[（(].*?[)）]/g, ' ').replace(/[":|~\\]/g, ' ').replace(/\s+/g, ' ').trim(); };
     var BAD = /\bmap\b|地図|地圖|logo|丼|料理|menu|sign\b|案内|路線|swisstopo|ETH-BIB|\bair\b|nawabari|碑/i;
-    var ask = function (l, q) {
-      return UrlFetchApp.fetchAll(l.map(function (x) { return { url: 'https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&list=search&srnamespace=6&srlimit=20&srprop=&srsearch=' + encodeURIComponent(q(x) + ' filetype:bitmap'), muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use)' } }; })).map(function (r, i) {
-        if (r.getResponseCode() !== 200) return null; var j = JSON.parse(r.getContentText()); if (!j.query) return null;
-        var n = sq_(clean(l[i].n)), t = (j.query.search || []).map(function (y) { return y.title.replace(/^File:/, ''); }).filter(function (y) { return /\.(?:jpe?g|png|webp)$/i.test(y) && !BAD.test(y); });
+    /* 一個一個問、中間停一下：一次問 6 個會被擋（2026-12-30）。被擋就停，剩下的回 null，下次再問 */
+    var stop = false, ask = function (l, q) {
+      return l.map(function (x) {
+        if (stop) return null; Utilities.sleep(1500);
+        var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&list=search&srnamespace=6&srlimit=20&srprop=&srsearch=' + encodeURIComponent(q(x) + ' filetype:bitmap'), { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use)' } });
+        if (r.getResponseCode() !== 200) { stop = true; WMWHY = r.getResponseCode() + ' ' + String(r.getContentText()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160); return null; } var j = JSON.parse(r.getContentText()); if (!j.query) { stop = true; WMWHY = r.getContentText().slice(0, 160); return null; }
+        var n = sq_(clean(x.n)), t = (j.query.search || []).map(function (y) { return y.title.replace(/^File:/, ''); }).filter(function (y) { return /\.(?:jpe?g|png|webp)$/i.test(y) && !BAD.test(y); });
         return t.filter(function (y) { return n.length > 1 && sq_(y).indexOf(n) >= 0; })[0] || t[0] || '';
       });
     };
-    var out = ask(list, function (x) { return clean(x.n) + ' nearcoord:1km,' + Number(x.lat).toFixed(5) + ',' + Number(x.lng).toFixed(5); });
     /* 很多照片沒寫拍攝座標：再用「完整名稱＋城市」找一次，說明裡兩個都要有 */
     var at = []; list.forEach(function (x, i) { if (out[i] === '' && x.c && clean(x.n).length > 2) at.push(i); });
     if (at.length) ask(at.map(function (i) { return list[i]; }), function (x) { return '"' + clean(x.n) + '" ' + clean(x.c).replace(/[市區区町]$/, ''); }).forEach(function (f, k) { out[at[k]] = f; });
@@ -1681,7 +1683,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 88 }; },
+    'ping': function () { return { pong: true, version: 89 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1725,10 +1727,11 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (!r.target && !r.special) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
       if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) >= 6) try { var mk = mkDaily_(); if (mk) r.market = mk; } catch (e) { r.mkWhy = String(e.message || e).slice(0, 200); }   // 每天一個目的地的行情
       try { var hd = hoDaily_(); if (hd) r.hotel = hd; } catch (e) { r.hotelWhy = String(e.message || e).slice(0, 200); }
-      try { var pc = spPics_(); if (pc) r.pics = pc; } catch (e) { r.picsWhy = String(e.message || e).slice(0, 200); }   // 名產照片
       try { var gp = gaPics_(); if (gp) r.gpics = gp; } catch (e) { r.gpWhy = String(e.message || e).slice(0, 200); }   // 收集到的景點照片
       try { var gf = gaFind_(); if (gf) r.gfind = gf; } catch (e) { r.gfWhy = String(e.message || e).slice(0, 200); }
       try { var pf = plPics_(); if (pf) r.favpics = pf; } catch (e) { r.pfWhy = String(e.message || e).slice(0, 200); }   // 收藏的照片
+      try { var pc = spPics_(); if (pc) r.pics = pc; } catch (e) { r.picsWhy = String(e.message || e).slice(0, 200); }   // 名產照片
+      if (WMWHY) r.wmWhy = WMWHY;
       return r;
     },
     /** 補一次景點介紹（測試、剛選好地區時用） */
