@@ -1562,7 +1562,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   /** 名產照片：從維基共享資源慢慢存到自己的 Drive（一次 8 張，中間停一下；對方說太快就下次再來）。只收可以自由使用的授權，作者和授權一起記 */
   function spPics_() {
     var sh = spSheet_(), todo = []; spRows_(sh).forEach(function (r, i) { var m = null; try { m = JSON.parse(r[15] || 'null'); } catch (e) {} if (m && m.f && !m.id && !(m.x >= 3)) todo.push({ i: i, id: r[0], m: m }); });
-    if (!todo.length) return null; var L = todo.slice(0, 8), H = { muteHttpExceptions: true, headers: { 'User-Agent': 'TRAVEL-HUB/1.0 (private family travel app; Google Apps Script)' } }, ok = 0, folder = null, stop = '';
+    if (!todo.length) return null; var L = todo.slice(0, 8), H = { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use) GoogleAppsScript/1.0' } }, ok = 0, folder = null, stop = '';
     var q = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?action=query&redirects=1&prop=imageinfo&iiprop=url%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CArtist&iiurlwidth=500&format=json&formatversion=2&titles=' + encodeURIComponent(L.map(function (x) { return 'File:' + x.m.f; }).join('|')), H);
     if (q.getResponseCode() !== 200) return { left: todo.length, why: '維基回應 ' + q.getResponseCode() };
     var j = JSON.parse(q.getContentText()).query || {}, key = function (s) { return String(s).replace(/_/g, ' ').normalize('NFC'); }, to = {}, info = {};
@@ -1571,7 +1571,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (stop) return; var t = key('File:' + x.m.f), n = info[t] || info[to[t]] || info[to[to[t]]], e = (n && n.extmetadata) || {}, val = function (k) { return String((e[k] && e[k].value) || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 80); }, lic = val('LicenseShortName'), bad = function () { x.m.x = (x.m.x || 0) + 1; };
       if (!n || !/^(CC|Public domain|PD|No restrictions|Attribution|GFDL|FAL|KOGL)/i.test(lic)) bad();
       else {
-        Utilities.sleep(800); var r = UrlFetchApp.fetch(String(n.thumburl || n.url).replace(/\?.*$/, ''), H), c = r.getResponseCode();
+        Utilities.sleep(1500); var r = UrlFetchApp.fetch(String(n.thumburl || n.url).replace(/\?.*$/, ''), H), c = r.getResponseCode();
         if (c === 429 || c >= 500) { stop = '維基回應 ' + c; return; }
         if (c !== 200) bad();
         else { folder = folder || DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FILES_FOLDER')); var f = folder.createFile(r.getBlob().setName(x.id + '.jpg')); f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); x.m = { f: x.m.f, id: f.getId(), by: val('Artist'), lic: lic }; ok++; }
@@ -1590,7 +1590,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 82 }; },
+    'ping': function () { return { pong: true, version: 83 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {

@@ -39,7 +39,7 @@
             '<div class="vchips"><button data-tg="must" data-id="' + s.id + '" aria-pressed="' + !!x.must + '">必去</button><button data-tg="needBook" data-id="' + s.id + '" aria-pressed="' + !!x.needBook + '">要預約或買票</button><button data-lg="' + s.id + '">填班次</button><button data-rm="' + s.id + '">' + icon('trash-2', 16) + '刪除</button></div>' : '') +
           tk.map((b) => '<button class="lnb" data-tk="' + b.id + '">' + icon('ticket', 18) + esc(b.data.name) + icon('chevron-right', 18) + '</button>').join('') +
           '<div class="act3"><a target="_blank" rel="noopener" href="' + esc(DD.nav(x, pv, DD.isWalk(r.leg))) + '">' + icon('navigation', 20) + '導航</a><button data-gr="' + s.id + '">' + icon('star', 20) + '評論</button><button data-rp="' + s.id + '">' + icon('flag', 20) + '回報</button>' +
-          (o.edit ? '<button data-food="' + s.id + '">' + icon('utensils', 20) + '附近找店</button><button data-ntk="' + s.id + '">' + icon('ticket', 20) + '加票券</button><button data-ed="' + i + '">' + icon('arrow-up-down', 20) + '調整順序</button>' : '') + '</div>';
+          (o.edit ? '<button data-food="' + s.id + '">' + icon('utensils', 20) + '附近找店</button><button data-ntk="' + s.id + '">' + icon('ticket', 20) + '加票券</button><button data-ed="' + i + '">' + icon('arrow-up-down', 20) + '調整順序</button><button data-pic="' + s.id + '">' + icon('image', 20) + '換插圖</button>' : '') + '</div>';
       });
       if (!rt.rows.length) h += '<div class="vcard pad mid"><p class="cap">這天還沒有安排</p></div>';
     }
@@ -67,6 +67,7 @@
     const on = (q, f, ev) => view.querySelectorAll(q).forEach((b) => (b[ev || 'onclick'] = () => f(b)));
     const mealOf = (s) => { const r = rt && rt.rows.find((q) => q.s.id === s.id); return r ? TH.auto.mealOf(s.data, r.arrive) : ''; };
     const edit = (opt) => TH.edit.open(o, day, tracks.length ? rt.id : '', again, opt), seen = () => (day > 0 && rt ? TH.edit.watch(o, day, tracks.length ? rt.id : '', again) : async () => {});
+    on('[data-pic]', async (b) => { try { if (!TH.artPick) await new Promise((ok, no) => { const e = document.createElement('script'); e.src = 'js/modules/artpick.js'; e.onload = ok; e.onerror = no; document.head.append(e); }); TH.artPick(stop(b.dataset.pic), again); } catch (e) { TH.toast('連上網路再試一次'); } });
     on('[data-ins]', (b) => edit({ insert: +b.dataset.ins })); on('[data-ed]', () => edit());
     const move = async (s, to) => { const w = seen(); if (to !== s.data.day && s.data.day) await TH.auto.skipMeal(o, s.data.day, mealOf(s)); const p = { day: to, order: to ? nextOrder(to) : 0, track: '' }; if (s.data.arrive && to !== s.data.day) p.arrive = ''; await save(s, p); st.open = ''; await again(); w(s.data.name + (to ? ' 移到 Day ' + to : ' 放回待排')); TH.toast(to ? '已移到 Day ' + to : '已放回待排'); };
     on('[data-go]', (b) => TH.go(b.dataset.go)); on('[data-day]', (b) => { st.day = +b.dataset.day; st.open = ''; st.route = ''; again(); }); DD.bindTimeline(view, st, again); DD.bindNotes(view, o); on('[data-allnt]', () => DD.noteKit((T) => T.all(o)));
