@@ -1702,7 +1702,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 92 }; },
+    'ping': function () { return { pong: true, version: 93 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2626,7 +2626,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     /** 回 saved、merged（自動合併）、conflicts（以雲端為準）、docs（手機要換成的雲端版本）。
      *  手機有送 base（改之前的版本）才能逐欄合併；沒送的舊版 App 照舊比版本號 */
     'sync.push': function (a, who) {
-      need_(who, 'editor');
+      need_(who, 'viewer');   // 只能看的人也會送「我加入了」；整批擋掉的話，手機連下載都不會做（2026-12-30 媽媽的手機）
       var docs = a.docs || [], conflicts = [], saved = [], errors = [], merged = [], back = [], by = who.member || who.role;
       var lock = LockService.getScriptLock(); lock.waitLock(20000);
       try {
@@ -2635,6 +2635,12 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
           try {
             if (!doc || !/^[a-z]{3}_[0-9A-Z]{26}$/.test(doc.id) || KINDS.indexOf(doc.kind) < 0) throw new Error('格式不對');
             if (!inScope_(who, doc)) throw new Error('不在可編輯的旅程內');
+            if (who.role === 'viewer') {   // 只收自己的加入時間，其他欄位和其他資料一律不收
+              var pi = t.index[doc.id], pd = doc.id === who.member && pi !== undefined ? JSON.parse(t.rows[pi][3]) : null;
+              if (!pd || pd.kind !== 'person' || pd.deleted) throw new Error('只能看，不能修改');
+              if (!pd.data.joinedAt && (doc.data || {}).joinedAt) { pd.data.joinedAt = pd.updated = Date.now(); pd.v = Number(pd.v) + 1; pd.updatedBy = by; writeDoc_(t, pd); }
+              merged.push(doc.id); back.push(clean_(pd, who)); return;
+            }
             var i = t.index[doc.id], base = doc.base && doc.base.data ? doc.base : null, out = doc, clash = [], isMerge = false;
             if (i !== undefined) {
               var old = JSON.parse(t.rows[i][3]);

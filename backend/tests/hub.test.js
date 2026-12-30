@@ -311,5 +311,5 @@ test('自己加另一台裝置：同一個人、同權限、只能用兩次；�
 
 test('行程卡筆記：存得進後端，只能看的人看得到、不能寫', () => {
   const f = fake(), n = { id: 'not_' + '1'.padStart(26, '0'), kind: 'note', trip: null, v: 1, updated: 1, data: { target: 'x', text: '加蔥免費' } }; f.sheets.tokens.rows.push(['VW', 'per_x', 'viewer', '', '']);
-  const r = f.call('sync.push', { docs: [n] }); A.deepEqual(r.errors || [], []); A.equal(f.docs('note')[0].data.text, '加蔥免費'); A.ok(f.call('sync.pull', { since: 0 }, 'VW').docs.some((d) => d.kind === 'note')); A.throws(() => f.call('sync.push', { docs: [n] }, 'VW'), /權限/);
+  const r = f.call('sync.push', { docs: [n] }); A.deepEqual(r.errors || [], []); A.equal(f.docs('note')[0].data.text, '加蔥免費'); A.ok(f.call('sync.pull', { since: 0 }, 'VW').docs.some((d) => d.kind === 'note')); { const r = f.call('sync.push', { docs: [n] }, 'VW'); A.equal(r.saved.length + r.merged.length, 0); A.match(r.errors[0].error, /只能看/); }
 });

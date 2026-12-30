@@ -54,7 +54,7 @@
       const name = TH.$('#pp_n', c).value.trim(); if (!name) return TH.toast('請輸入名字');
       const saved = await TH.docs.saveForm('person', doc, Object.assign({}, d, { name, role: TH.$('#pp_r', c).value }), { trip: null });
       TH.sheet.close();
-      if (!doc) invite(saved); else TH.render();
+      TH.render(); if (!doc) invite(saved);   // 名單先更新，不然新加的人看不到，會以為沒成功又加一次
     };
     const off = TH.$('#pp_off', c);
     if (off) off.onclick = async () => {
