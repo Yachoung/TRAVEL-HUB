@@ -551,6 +551,8 @@ var HUB_EXPORT = (function () {
   }
   /** 資料庫備份：哪些工作表要備份。commands 只是執行紀錄，不備份 */
   var DB_SHEETS = ['docs', 'faces', 'shares', 'gather', 'hotels', 'special', 'guides', 'uploads', 'tokens'];
+  /** 景點庫在另一份試算表，也一起備份：評分、筆記、狀態只有那裡有 */
+  function dbSheet_(n) { return n === '景點' ? SpreadsheetApp.openById(PLACES_SHEET).getSheetByName(n) : DB_SHEETS.indexOf(n) >= 0 ? sheet_(n) : null; }
   /** 行程、票券、記帳用到的圖（drive:、priv:） */
   function dbFiles_() {
     var o = {}; readDocs_().rows.forEach(function (r) { (String(r[3]).match(/"(?:drive|priv):[\w-]{10,}"/g) || []).forEach(function (x) { o[x.slice(1, -1).split(':')[1]] = 1; }); });
@@ -1711,7 +1713,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 94 }; },
+    'ping': function () { return { pong: true, version: 95 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -3027,10 +3029,10 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
      *  權杖和邀請碼不給：備份外流也進不了 App */
     'db.nas': function (a) {
       nasSigned_(a); var b = JSON.parse(a.body), p = PropertiesService.getScriptProperties();
-      if (a.op === 'list') return { version: API.ping().version, sheets: DB_SHEETS.filter(function (n) { return sheet_(n); }), files: dbFiles_() };
+      if (a.op === 'list') return { version: API.ping().version, sheets: DB_SHEETS.concat('景點').filter(dbSheet_), files: dbFiles_() };
       if (a.op === 'sheet') {
-        if (DB_SHEETS.indexOf(b.name) < 0) throw new Error('沒有這張表');
-        return { name: b.name, rows: sheet_(b.name).getDataRange().getValues().map(function (r, i) {
+        var bs = dbSheet_(b.name); if (!bs) throw new Error('沒有這張表');
+        return { name: b.name, rows: bs.getDataRange().getValues().map(function (r, i) {
           r = r.map(function (v) { return v instanceof Date ? { $d: v.toISOString() } : v; });
           if (b.name === 'tokens' && i) { r[0] = ''; if (r.length > 6) r[6] = ''; } return r;
         }) };

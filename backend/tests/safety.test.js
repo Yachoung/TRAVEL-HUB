@@ -65,5 +65,7 @@ test('備份：NAS 簽章才拿得到，權杖和邀請碼不給，只能拿用�
   assert.deepEqual(go('sheet', { name: 'docs' }).rows, f.sheets.docs.rows);
   const t = JSON.stringify(go('sheet', { name: 'tokens' })); assert.ok(!/SECRET|ABC234|"ED"/.test(t) && /名字/.test(t));
   assert.throws(() => go('sheet', { name: 'commands' }), /沒有這張表/); assert.throws(() => go('file', { id: '別的' }), /沒有這個檔案/); assert.throws(() => go('刪除'), /沒有這個動作/);
+  // 景點庫在另一份試算表，也要備份（2026-12-31）
+  f.sheets['景點'] = { getDataRange: () => ({ getValues: () => [['編號', '我的評分'], ['Q1', 5]] }) }; assert.ok(go('list').sheets.includes('景點')); assert.deepEqual(go('sheet', { name: '景點' }).rows[1], ['Q1', 5]);
   go('done', { docs: 1, files: 0, code: 'x' }); assert.equal(f.call('stats').backup.docs, 1);
 });
