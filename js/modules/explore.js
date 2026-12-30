@@ -105,7 +105,7 @@
   }
   let libNo = 0;
   /* 洲 → 國家 → 地區，跟足跡地圖一樣（使用者 2026-12-27）。景點庫的地區沒寫國家，外國的列在這裡，其他都是日本 */
-  const CT = [['1', '亞洲'], ['2', '歐洲'], ['3', '美洲'], ['4', '大洋洲'], ['5', '非洲']], LC = { 首爾: 'KOR', 釜山: 'KOR', 曼谷: 'THA', 新加坡: 'SGP', 吉隆坡: 'MYS', 河內: 'VNM', 馬尼拉: 'PHL', 琉森: 'CHE', '因特拉肯・少女峰': 'CHE', 策馬特: 'CHE', 蘇黎世: 'CHE', 伯恩: 'CHE', '日內瓦・蒙特勒': 'CHE' }, F = window.TH_FOOT;
+  const CT = [['1', '亞洲'], ['2', '歐洲'], ['3', '美洲'], ['4', '大洋洲'], ['5', '非洲']], LC = { 首爾: 'KOR', 釜山: 'KOR', 曼谷: 'THA', 新加坡: 'SGP', 吉隆坡: 'MYS', 河內: 'VNM', 馬尼拉: 'PHL', 琉森: 'CHE', '因特拉肯・少女峰': 'CHE', 策馬特: 'CHE', 蘇黎世: 'CHE', 伯恩: 'CHE', '日內瓦・蒙特勒': 'CHE', 奧克蘭: 'NZL', 威靈頓: 'NZL', 基督城: 'NZL', 羅托魯瓦: 'NZL' }, F = window.TH_FOOT;
   const nat = (area) => LC[area] || 'JPN', cont = (c) => String((F.G.W.r.find((x) => x[0] === c) || [])[3] || 1);
   const auto = (gs) => '<button class="vcard pad lnb gcard" data-gat style="margin-bottom:12px">' + ic('sparkles', 22) + '<span class="grow"><b>每天自動收集</b><small>' + (gs.length ? '收集中：' + esc(gs.map((g) => g.data.name).join('、')) : '選一個國家，每天到 Google 地圖找餐廳、購物、景點') + '</small></span>' + ic('chevron-right', 20) + '</button>';
   const autoBind = (view) => { const b = view.querySelector('[data-gat]'); if (b) b.onclick = () => TH.go('#/gather'); };
