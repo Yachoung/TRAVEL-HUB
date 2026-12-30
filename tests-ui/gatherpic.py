@@ -16,5 +16,6 @@ with sync_playwright() as p:
     g.locator('.gi').nth(2).scroll_into_view_if_needed();g.wait_for_timeout(500);assert [g.locator('.gi').nth(i).locator('.gip').count() for i in range(3)]==[1,0,0]
     assert any('A%20b' in u and 'width=500' in u for u in seen),seen;assert g.evaluate("()=>document.documentElement.scrollWidth")<=391
     g.locator('.gi').first.locator('[data-want]').click();g.wait_for_timeout(500);assert 'FilePath/A%20b' in g.evaluate("async()=>(await TH.docs.list('place'))[0].data.img")
+    g.wait_for_timeout(2600)
     if OUT: g.locator('.gi').first.scroll_into_view_if_needed();g.evaluate("()=>{const e=document.querySelector('.gi');scrollBy(0,e.getBoundingClientRect().top-110)}");g.wait_for_timeout(300);g.screenshot(path=OUT+'/gatherpic.png')
     assert not errs,errs;print('收集的景點照片 通過')
