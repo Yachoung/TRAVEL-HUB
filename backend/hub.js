@@ -1315,6 +1315,64 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (n) sh.getRange(2, 10, rows.length, 1).setValues(rows.map(function (r) { return [r[9]]; })); return { looked: n, got: got };
     });
   }
+  var WM = 'https://commons.wikimedia.org/wiki/Special:FilePath/', wmUrl_ = function (f) { return WM + encodeURIComponent(f) + '?width=330'; };
+  /** 維基共享資源找照片：名稱要對得上，拍攝地點也要在 1 公里內，才不會拿到別的地方。list：[{ n: 名稱, lat, lng }]，回檔名；沒有回空白；忙線回 null */
+  function wmFind_(list) {
+    var clean = function (n) { return String(n || '').replace(/[（(].*?[)）]/g, ' ').replace(/[":|~\\]/g, ' ').replace(/\s+/g, ' ').trim(); };
+    var BAD = /\bmap\b|地図|地圖|logo|丼|料理|menu|sign\b|案内|路線|swisstopo|ETH-BIB|\bair\b|nawabari|碑/i;
+    var ask = function (l, q) {
+      return UrlFetchApp.fetchAll(l.map(function (x) { return { url: 'https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&list=search&srnamespace=6&srlimit=20&srprop=&srsearch=' + encodeURIComponent(q(x) + ' filetype:bitmap'), muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use)' } }; })).map(function (r, i) {
+        if (r.getResponseCode() !== 200) return null; var j = JSON.parse(r.getContentText()); if (!j.query) return null;
+        var n = sq_(clean(l[i].n)), t = (j.query.search || []).map(function (y) { return y.title.replace(/^File:/, ''); }).filter(function (y) { return /\.(?:jpe?g|png|webp)$/i.test(y) && !BAD.test(y); });
+        return t.filter(function (y) { return n.length > 1 && sq_(y).indexOf(n) >= 0; })[0] || t[0] || '';
+      });
+    };
+    var out = ask(list, function (x) { return clean(x.n) + ' nearcoord:1km,' + Number(x.lat).toFixed(5) + ',' + Number(x.lng).toFixed(5); });
+    /* 很多照片沒寫拍攝座標：再用「完整名稱＋城市」找一次，說明裡兩個都要有 */
+    var at = []; list.forEach(function (x, i) { if (out[i] === '' && x.c && clean(x.n).length > 2) at.push(i); });
+    if (at.length) ask(at.map(function (i) { return list[i]; }), function (x) { return '"' + clean(x.n) + '" ' + clean(x.c).replace(/[市區区町]$/, ''); }).forEach(function (f, k) { out[at[k]] = f; });
+    return out;
+  }
+  /** 收集到的景點，維基百科那一頁沒有圖或對不到的，改到圖庫找。一次 6 個，找過記日期（q），90 天後再找 */
+  function gaFind_() {
+    var sh = gaSheet_(), t = today_(), jp = {}; readDocs_().rows.forEach(function (r) { if (r[1] === 'gather' && !r[5]) jp[r[0]] = /日本/.test(JSON.parse(r[3]).data.country || '') ? 'ja' : 'en'; });
+    var todo = gaRows_(sh).filter(function (r) { if (r[1] !== 'sight' || r[8] || !r[9] || !jp[r[0]]) return false; var j = JSON.parse(r[9]); return !j.p && (!j.u || j.p === '') && (!j.q || days_(j.q, t) >= 90); }).slice(0, 6); if (!todo.length) return null;
+    var list = todo.map(function (r) { use_('g.basic'); var j = gplaces_('places/' + encodeURIComponent(r[2]) + '?languageCode=' + jp[r[0]], null, 'displayName,location', 'get'); return { n: (j.displayName || {}).text || '', lat: (j.location || {}).latitude, lng: (j.location || {}).longitude, c: r[4] }; });
+    var got = wmFind_(list), out = [];
+    gaWrite_(sh, function (rows) {
+      todo.forEach(function (x, k) { if (got[k] === null) return; out.push(list[k].n + ' → ' + got[k]);
+        rows.forEach(function (r, i) { if (r[0] !== x[0] || r[1] !== x[1] || r[2] !== x[2]) return; var j = JSON.parse(r[9] || '{}'); j.p = got[k]; j.q = t; sh.getRange(i + 2, 10, 1, 1).setValues([[JSON.stringify(j)]]); }); });
+    });
+    return out;
+  }
+  /** 收藏裡沒有照片也沒有截圖的景點補照片：先用收集到的、景點庫的，再到圖庫找。一次 6 個；餐廳、住宿不找（容易拿錯） */
+  function plPics_() {
+    var t = today_(), P = PropertiesService.getScriptProperties(), tried = JSON.parse(P.getProperty('pl_pics') || '{}'), keep = {}, todo = [];
+    readDocs_().rows.forEach(function (r) {
+      if (r[1] !== 'place' || r[5]) return; var d = JSON.parse(r[3]), x = d.data || {}; if (x.img || (x.shots || []).length || !x.name || /餐廳|咖啡|甜點|住宿|飯店/.test(x.type || '')) return;
+      if (tried[d.id] && days_(tried[d.id], t) < 90) { keep[d.id] = tried[d.id]; return; } todo.push(d);
+    });
+    if (!todo.length) return null; todo = todo.slice(0, 6);
+    var ga = {}; gaRows_(gaSheet_()).forEach(function (r) { if (r[1] === 'sight' && r[9]) { var j = JSON.parse(r[9]); if (j.p) ga[r[2]] = j.p; } });
+    var sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點'), n = sh.getLastRow(), lib = n > 1 ? sh.getRange(2, 1, n - 1, 15).getValues() : [], got = {}, ask = [];
+    todo.forEach(function (d) {
+      var x = d.data; if (x.gid && ga[x.gid]) { got[d.id] = wmUrl_(ga[x.gid]); return; }
+      var h = lib.filter(function (r) { return r[11] && ((x.wd && r[0] === x.wd) || (x.gid && r[14] === x.gid) || (x.lat != null && r[7] && km2_(x.lat, x.lng, r[7], r[8]) < 1 && [r[1], r[2]].some(function (y) { return y && (sq_(y) === sq_(x.name) || sq_(y) === sq_(x.gname || x.name)); }))); })[0];
+      if (h) got[d.id] = String(h[11]).replace(/^http:/, 'https:') + '?width=330'; else if (x.lat != null && x.lng != null) ask.push(d); else keep[d.id] = t;
+    });
+    if (ask.length) {
+      var list = ask.map(function (d) { var x = d.data, n = x.ja || x.name; if (x.gid && /日本/.test(x.country || '')) try { use_('g.basic'); n = (gplaces_('places/' + encodeURIComponent(x.gid) + '?languageCode=ja', null, 'displayName', 'get').displayName || {}).text || n; } catch (e) {} return { n: n, lat: x.lat, lng: x.lng, c: x.city || '' }; });
+      wmFind_(list).forEach(function (f, i) { if (f) got[ask[i].id] = wmUrl_(f); else if (f === '') keep[ask[i].id] = t; });
+    }
+    var ids = Object.keys(got); if (ids.length) plSet_(got); P.setProperty('pl_pics', JSON.stringify(Object.keys(keep).sort(function (a, b) { return keep[b] < keep[a] ? -1 : 1; }).slice(0, 150).reduce(function (o, k) { o[k] = keep[k]; return o; }, {})));
+    return todo.map(function (d) { return d.data.name + ' → ' + (got[d.id] || ''); });
+  }
+  /** 只改收藏的照片欄位，走一般的同步合併，不會蓋掉正在改的內容 */
+  function plSet_(got) {
+    var T = readDocs_(), docs = [];
+    Object.keys(got).forEach(function (id) { var i = T.index[id]; if (i === undefined || T.rows[i][5]) return; var o = JSON.parse(T.rows[i][3]); docs.push(Object.assign({}, o, { v: o.v + 1, updated: Date.now(), data: Object.assign({}, o.data, { img: got[id] }), base: { v: o.v, data: o.data } })); });
+    return docs.length ? API['sync.push']({ docs: docs }, { role: 'owner' }) : null;
+  }
   /** 一個地區收集一輪：餐廳、購物、景點各查一次（字詞和城市每天輪流），飯店看日期決定要不要查 */
   function gaRound_(doc) {
     var d = doc.data, p = PropertiesService.getScriptProperties(), nk = 'ga_n_' + doc.id, n = Number(p.getProperty(nk) || 0), sh = gaSheet_(), rows = gaRows_(sh), out = { added: {}, errors: [] };
@@ -1623,7 +1681,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 86 }; },
+    'ping': function () { return { pong: true, version: 88 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1669,6 +1727,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       try { var hd = hoDaily_(); if (hd) r.hotel = hd; } catch (e) { r.hotelWhy = String(e.message || e).slice(0, 200); }
       try { var pc = spPics_(); if (pc) r.pics = pc; } catch (e) { r.picsWhy = String(e.message || e).slice(0, 200); }   // 名產照片
       try { var gp = gaPics_(); if (gp) r.gpics = gp; } catch (e) { r.gpWhy = String(e.message || e).slice(0, 200); }   // 收集到的景點照片
+      try { var gf = gaFind_(); if (gf) r.gfind = gf; } catch (e) { r.gfWhy = String(e.message || e).slice(0, 200); }
+      try { var pf = plPics_(); if (pf) r.favpics = pf; } catch (e) { r.pfWhy = String(e.message || e).slice(0, 200); }   // 收藏的照片
       return r;
     },
     /** 補一次景點介紹（測試、剛選好地區時用） */
@@ -1682,6 +1742,13 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     },
     /** 把一個收集地區找到的搬到另一個（只搬 to 有選的地方；兩邊都有的合成一筆，留介紹、最早日期、「不要」）。找到哪裡的進度也接過去 */
     /** 擁有者：同一個地方存成兩筆的合成一筆 */
+    /** 擁有者：指定照片。items：[{ id: 收藏編號 或 key: 收集的 Google 編號, f: 圖庫檔名（空白＝拿掉） }] */
+    'pics.set': function (a, who) {
+      need_(who, 'owner'); var got = {}, by = {}, t = today_(), sh = gaSheet_(), n = 0; (a.items || []).slice(0, 100).forEach(function (x) { if (x.id) got[x.id] = x.f ? wmUrl_(x.f) : ''; if (x.key) by[x.key] = String(x.f || ''); });
+      if (Object.keys(got).length) plSet_(got);
+      if (Object.keys(by).length) gaWrite_(sh, function (rows) { rows.forEach(function (r, i) { if (r[1] !== 'sight' || by[r[2]] === undefined) return; var j = JSON.parse(r[9] || '{}'); j.p = by[r[2]]; j.q = t; sh.getRange(i + 2, 10, 1, 1).setValues([[JSON.stringify(j)]]); n++; }); });
+      return { places: Object.keys(got).length, gather: n };
+    },
     'gather.tidy': function (a, who) { need_(who, 'owner'); return gaTidy_(gaSheet_()); },
     'gather.move': function (a, who) {
       need_(who, 'owner'); if (a.from === a.to) throw new Error('要搬到另一個地區'); gaDoc_(who, a.from);
