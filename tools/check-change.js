@@ -76,7 +76,7 @@ function say(R) {
   p('動到舊程式（寫進工作紀錄：動了什麼、為什麼）', R.old.map((x) => x.f + (x.st === 'D' ? '（刪掉）' : '（加 ' + x.add + ' 行、拿掉 ' + x.del + ' 行）') + (CORE.includes(x.f) ? '　共用檔，影響全部功能' : '')));
   p('可能受影響的其他檔案', R.hit.map((x) => x.f + ' → ' + x.who.join('、')));
   p('新檔案', R.neu);
-  p('這次要跑的測試', (R.unit ? ['node --test backend/tests/*.test.js'] : []).concat(R.ui.map((t) => 'python3 tests-ui/' + t + '.py'), R.nas ? ['nas 資料夾裡改到的那個程式的測試'] : []));
+  p('這次要跑的測試（一次跑完：python3 tools/run-tests.py）', (R.unit ? ['node --test backend/tests/*.test.js'] : []).concat(R.ui.map((t) => 'python3 tests-ui/' + t + '.py'), R.nas ? ['nas 資料夾裡改到的那個程式的測試'] : []));
   return o.length ? o.join('\n').trim() : '沒有改動';
 }
 module.exports = { check, contract, gives };
