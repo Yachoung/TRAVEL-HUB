@@ -1330,6 +1330,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         return t.filter(function (y) { return n.length > 1 && sq_(y).indexOf(n) >= 0; })[0] || t[0] || '';
       });
     };
+    var out = ask(list, function (x) { return clean(x.n) + ' nearcoord:1km,' + Number(x.lat).toFixed(5) + ',' + Number(x.lng).toFixed(5); });
     /* 很多照片沒寫拍攝座標：再用「完整名稱＋城市」找一次，說明裡兩個都要有 */
     var at = []; list.forEach(function (x, i) { if (out[i] === '' && x.c && clean(x.n).length > 2) at.push(i); });
     if (at.length) ask(at.map(function (i) { return list[i]; }), function (x) { return '"' + clean(x.n) + '" ' + clean(x.c).replace(/[市區区町]$/, ''); }).forEach(function (f, k) { out[at[k]] = f; });
