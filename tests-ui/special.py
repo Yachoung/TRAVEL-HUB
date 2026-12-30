@@ -14,6 +14,7 @@ with sync_playwright() as p:
     b=p.chromium.launch();c=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,service_workers='block',locale='zh-TW',timezone_id='Asia/Taipei');g=c.new_page();g.set_default_timeout(8000);g.on('pageerror',lambda e:errs.append(str(e)));g.on('dialog',lambda d:(dlg.append(d.message),d.accept()))
     g.goto('http://127.0.0.1:8765/');assert not g.evaluate("()=>!!TH.special"),'名產庫用到才載入'
     g.evaluate("()=>TH.settings.set({backendUrl:location.origin+'/api',token:'OWN',myName:'測試'})");r=g.evaluate("i=>TH.api('sp.import',{items:i})",seed);assert not r['bad'],r
+    g.evaluate("()=>{const o=TH.api;TH.api=async(a,x)=>{const r=await o(a,x);if(a==='sp.list')r.items.forEach(i=>{i.img={u:'drive:X',by:'作者',lic:'CC0',f:'a.jpg'}});return r}}")
     T=g.evaluate("""async()=>{const S=(n,c,k,a,b,st)=>TH.docs.save('trip',{name:n,city:c,country:k,start:a,end:b,stage:st||'plan',plan:{}});const t=await S('四國 8 天','松山、高松','日本','2027-04-03','2027-04-10');const u=await S('金澤小旅行','金澤','日本','2027-06-05','2027-06-07');await S('2024 東京','東京','日本','2024-06-19','2024-06-23','review');await TH.docs.save('souvenir',{name:'橄欖油',shop:'四國 Shop 88',city:'高松',price:'1,190 日圓',bought:false,forTrip:t.id},{trip:null});await TH.docs.save('souvenir',{name:'去年買的',city:'松山',bought:true},{trip:null});return [t.id,u.id]}""")
     def shot(n,full=True):
         w=g.evaluate("()=>[...document.querySelectorAll('#view *')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&r.right>391&&!e.closest('svg,.chips,.dtabs,.spf')}).map(e=>e.className+'|'+e.textContent.slice(0,20)).slice(0,4)");assert not w,(n,w);g.screenshot(path=O+n+'.png',full_page=full)
@@ -21,6 +22,8 @@ with sync_playwright() as p:
     go('#/trips/'+T[0]);g.locator('[data-go*="gift/t/"]').first.click();g.wait_for_timeout(500);assert '四國 8 天' in tx() and '橄欖油' in tx() and '去年買的' not in tx()
     g.click('[data-gs="1"]');g.wait_for_selector('.spc');shot('1lib');t=tx();assert '坊っちゃん団子' in t and '莫札特' not in t and '挑小件：小碟' in t and '不能帶回台灣' in t
     if len(sys.argv)<2: assert '灸饅頭' not in t.split('項')[1]
+    # 有照片的卡片：照片在右邊、按鈕在卡片裡面、卡片不重疊
+    B=g.evaluate("()=>[...document.querySelectorAll('.spc')].map(c=>{const q=(s)=>c.querySelector(s).getBoundingClientRect(),r=c.getBoundingClientRect();return [r.top,r.bottom,q('.pa').bottom,q('.spp').left>r.left+r.width/2]})");assert B and all(b[2]<=b[1] and b[3] for b in B) and all(B[i][1]<=B[i+1][0] for i in range(len(B)-1)),B[:3]
     want('少爺糰子').locator('[data-want]').click();g.wait_for_timeout(300);want('砥部燒').locator('[data-want]').click();g.wait_for_timeout(300);want('伊予柑').locator('[data-want]').click();g.wait_for_timeout(300);assert any('生鮮蔬果' in d for d in dlg)
     want('伊予柑').locator('[data-want]').click();g.wait_for_timeout(300);want('Evisu').locator('[data-want]').click();g.wait_for_timeout(300);assert '想逛' in want('Evisu').inner_text()
     g.click('[data-ez]');g.wait_for_timeout(200);assert '伊予柑' not in tx('#s_l') and '砥部燒' not in tx('#s_l');g.click('[data-ez]');g.click('[data-ca="當地品牌"]');g.wait_for_timeout(200);assert 'Evisu' in tx('#s_l') and '少爺' not in tx('#s_l');shot('2brand',False);g.click('[data-ca="當地品牌"]')
