@@ -20,7 +20,10 @@
     try { const h = view.innerHTML.replace(/src="blob:[^"]*"/g, 'src="data:image/gif;base64,R0lGODlhAQABAAAAACw="'); if (h.length < 1e6) localStorage.setItem('th-home', JSON.stringify({ h, t: document.getElementById('tabs').innerHTML, n: document.getElementById('title').textContent })); else localStorage.removeItem('th-home'); } catch (e) { /* 存不了就照舊 */ }
   };
   let sT; new MutationObserver(() => { clearTimeout(sT); sT = setTimeout(snap, 700); }).observe(view, { childList: true });
-  TH.render().then(() => { TH.t1 = performance.now(); const t = window.TH_TAP && home() && view.querySelector(window.TH_TAP); window.TH_TAP = ''; if (t) t.click(); });
+  /* 家人改過的素材名稱和用法：畫面出來前先套用，同步到新的也套用 */
+  const arts = async () => { try { window.TH_ART.apply(await TH.docs.list('art')); } catch (e) { /* 讀不到就用原本的 */ } };
+  TH.events.on('sync.pulled', (l) => { if ((l || []).some((d) => d.kind === 'art')) arts(); });
+  arts().then(() => TH.render()).then(() => { TH.t1 = performance.now(); const t = window.TH_TAP && home() && view.querySelector(window.TH_TAP); window.TH_TAP = ''; if (t) t.click(); });
   TH.sync.status();
   TH.sync.soon();
   setTimeout(() => TH.extras.hours(), 6000);   // 快出發的旅程：自動重查營業時間

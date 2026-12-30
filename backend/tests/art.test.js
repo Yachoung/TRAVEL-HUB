@@ -10,3 +10,11 @@ test('沒有的才列待畫，同一種只列一次', () => {
   const m = A.missing([{ name: '根室花丸壽司' }, { name: '藏壽司' }, { name: '一蘭拉麵' }, { name: '隨便一家店' }]);
   assert.equal(m.length, 1); assert.equal(m[0].zh, '壽司'); assert.equal(m[0].from.length, 2);
 });
+test('家人改名、改用途：照改過的；沒改用途的對照不變；不用的不出現', () => {
+  const d = (base, x) => ({ id: 'art_' + base, data: Object.assign({ base }, x) });
+  A.apply([d('gate', { zh: '紅色樓門', kw: '測試神社、大社' }), d('financier', { zh: '原味費南雪' }), d('onsen', { off: true }), d('pagoda', { kw: '測試神社' })]);
+  assert.equal(A.BY.gate.zh, '紅色樓門'); assert.equal(A.BY.financier.zh, '原味費南雪'); assert.equal(f('出雲大社'), 'gate'); assert.notEqual(f('湊川神社'), 'gate'); assert.equal(f('大阪城'), 'castle'); assert.equal(f('草津溫泉'), '');
+  const got = new Set('甲乙丙丁戊己庚辛'.split('').map((c) => f(c + '測試神社'))); assert.deepEqual([...got].sort(), ['gate', 'pagoda']); assert.equal(f('甲測試神社'), f('甲測試神社')); assert.equal(A.uses('gate'), '測試神社、大社');
+  A.apply([]); assert.equal(A.BY.gate.zh, '神社樓門'); assert.equal(f('湊川神社'), 'gate'); assert.equal(f('草津溫泉'), 'onsen');
+});
+test('燒賣和炸雞分開', () => { assert.equal(f('551 蓬萊燒賣', '餐廳'), 'karaage'); assert.equal(f('中津唐揚炸雞', '餐廳'), ''); });

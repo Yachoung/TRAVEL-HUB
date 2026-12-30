@@ -35,7 +35,8 @@
   /** 從名產庫加入：從旅程進來就放那趟，不然放目錄 */
   async function fromLib(x, trip) {
     const nat = /全國$/.test(x.city), t = trip || null;
-    await TH.docs.save('souvenir', { name: x.name, local: x.local || '', price: '', cost: null, qty: '', note: (x.pick ? '挑小件：' + x.pick + '。' : '') + (x.why || ''), shop: x.where || (x.cat === '當地品牌' ? '想逛的當地品牌' : ''), city: nat ? '' : x.city, country: x.country, carry: x.carry || [], spId: x.id, forTrip: t ? t.id : '', shots: [], bought: false, source: 'library', url: (x.src[0] || {}).url || '' }, { trip: null });
+    const kind = { 零食: ['食品', '零食'], 手工藝品: ['百貨', ''] }[x.cat] || ['', ''];   // 目錄的分類；特色產品有吃的有用的，不猜
+    await TH.docs.save('souvenir', { name: x.name, local: x.local || '', cat: kind[0], sub: kind[1], price: '', cost: null, qty: '', note: (x.pick ? '挑小件：' + x.pick + '。' : '') + (x.why || ''), shop: x.where || (x.cat === '當地品牌' ? '想逛的當地品牌' : ''), city: nat ? '' : x.city, country: x.country, carry: x.carry || [], spId: x.id, forTrip: t ? t.id : '', shots: x.img ? [x.img.u] : [], credit: x.img ? [x.img.by, x.img.lic].filter(Boolean).join('，') : '', bought: false, source: 'library', url: (x.src[0] || {}).url || '' }, { trip: null });
     return t;
   }
   let sp = null;

@@ -66,7 +66,7 @@ var HUB_EXPORT = (function () {
     throw new Error('權杖無效或已作廢');
   }
   function need_(who, role) { if (RANK[who.role] < RANK[role]) throw new Error('權限不足'); }
-  var SHARED = ['place', 'souvenir', 'source', 'person', 'gather'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
+  var SHARED = ['place', 'souvenir', 'source', 'person', 'gather', 'art'];   // 口袋名單、伴手禮、影片文章分析：全家共用（不屬於任何旅程）
   function inScope_(who, doc) { return !who.trip || doc.trip === who.trip || doc.id === who.trip || (!doc.trip && SHARED.indexOf(doc.kind) >= 0); }
 
   /* ---------- 檔案：把截圖（data URL）存到 Drive，換成 drive:<編號> ---------- */
@@ -1386,7 +1386,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
    * 來源只用可以自由使用的：維基百科（日本各縣的土產點心和國家指定工藝品、各國的點心分類）、維基導遊的 Buy／Eat，加上全家收藏的影片裡提到的商品。
    * 不用 Reddit（2025-11 起要審核，2026-10-31 起不收新申請）、不抓部落格。AI 只負責翻譯和分類，每一項都要在原文找得到。
    * 工作表 special 只記「有哪些名產」；要買、已買記在各自的伴手禮清單（souvenir），更新名產不會動到。 */
-  var SP_COLS = 15;   // id, country, city, cat, name, local, why, where, made, carry, src, first, last, hide, pick
+  var SP_COLS = 16;   // id, country, city, cat, name, local, why, where, made, carry, src, first, last, hide, pick, img（照片 {f 維基檔名, id Drive 編號, by 作者, lic 授權, x 失敗次數}）
   var SP_CAT = ['零食', '特色產品', '手工藝品', '當地品牌'], SP_DAY = 2, SP_TRY = 4;
   /* 手工藝品只收平價、小件的（使用者 2026-12-28）。一定要選得出下面其中一種小東西才收；大件、貴重的直接不要。來源沒有價錢，所以是照種類判斷 */
   var SP_SMALL = '小碟、杯子、小碗、筷子、筷架、湯匙、扇子、手帕、頭巾、襪子、零錢包、小布包、書籤、明信片、便條紙、磁鐵、吊飾、鑰匙圈、胸針、耳環、髮飾、手環、杯墊、桌巾、小盒子、香皂、蠟燭、線香、小玩偶、小擺飾、木頭玩具、餅乾模、鈴鐺、口簧琴、童玩'.split('、');
@@ -1409,7 +1409,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     var g = {}, out = []; Object.keys(SP_CITY).forEach(function (c) { var n = SP_CITY[c][0]; (g[n] = g[n] || (SP_NAT[n] ? [n + '全國'] : [])).push(c); });
     for (var i = 0, more = true; more; i++) { more = false; Object.keys(g).forEach(function (n) { if (g[n][i]) { out.push(g[n][i]); more = true; } }); } return out;
   }
-  function spSheet_() { var sh = sheet_('special'); if (!sh) { sh = ss_().insertSheet('special'); sh.appendRow(['id', 'country', 'city', 'cat', 'name', 'local', 'why', 'where', 'made', 'carry', 'src', 'first', 'last', 'hide', 'pick']); } return sh; }
+  function spSheet_() { var sh = sheet_('special'); if (!sh) { sh = ss_().insertSheet('special'); sh.appendRow(['id', 'country', 'city', 'cat', 'name', 'local', 'why', 'where', 'made', 'carry', 'src', 'first', 'last', 'hide', 'pick', 'img']); } return sh; }
   function spRows_(sh) { var n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, SP_COLS).getValues(); }
   function spJson_(k) { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(k) || '{}'); } catch (e) { return {}; } }
   function spSave_(k, o) { PropertiesService.getScriptProperties().setProperty(k, JSON.stringify(o)); }
@@ -1436,11 +1436,11 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     if (hit >= 0) {
       var o = rows[hit], src = JSON.parse(o[10] || '[]');
       (x.src || []).forEach(function (s) { if (!src.some(function (q) { return q.url === s.url; })) src.push(s); });
-      [[5, 'local'], [6, 'why'], [7, 'where'], [8, 'made'], [14, 'pick']].forEach(function (m) { if (!o[m[0]] && x[m[1]]) o[m[0]] = x[m[1]]; });
+      [[5, 'local'], [6, 'why'], [7, 'where'], [8, 'made'], [14, 'pick'], [15, 'img']].forEach(function (m) { if (!o[m[0]] && x[m[1]]) o[m[0]] = x[m[1]]; });
       var c = o[9] ? String(o[9]).split('、') : []; (x.carry || []).forEach(function (q) { if (c.indexOf(q) < 0) c.push(q); });
       o[9] = c.join('、'); o[10] = JSON.stringify(src.slice(0, 8)); o[12] = t; sh.getRange(hit + 2, 1, 1, SP_COLS).setValues([o]); return 0;
     }
-    var n = [newId_('spc'), x.country, x.city, x.cat, x.name, x.local, x.why || '', x.where || '', x.made || '', (x.carry || []).join('、'), JSON.stringify((x.src || []).slice(0, 8)), t, t, '', x.pick || ''];
+    var n = [newId_('spc'), x.country, x.city, x.cat, x.name, x.local, x.why || '', x.where || '', x.made || '', (x.carry || []).join('、'), JSON.stringify((x.src || []).slice(0, 8)), t, t, '', x.pick || '', x.img || ''];
     sh.appendRow(n); rows.push(n); return 1;
   }
   /** 只差一兩個字的寫法（坊っちゃん団子／坊ちゃん団子）。「羊羹」和「薄墨羊羹」這種包含關係不算同一項 */
@@ -1558,6 +1558,28 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     if (SP_NAT[n] && r.city !== k && !spJson_('sp_city')[k]) try { var q = spRound_(k, n); r.found += q.found; r.added += q.added; } catch (e) { r.why = String(e.message || e).slice(0, 160); }
     return r;
   }
+  function spImg_(v) { var m = null; try { m = JSON.parse(v || 'null'); } catch (e) {} return m && m.id ? { u: 'drive:' + m.id, by: m.by, lic: m.lic, f: m.f } : null; }
+  /** 名產照片：從維基共享資源慢慢存到自己的 Drive（一次 8 張，中間停一下；對方說太快就下次再來）。只收可以自由使用的授權，作者和授權一起記 */
+  function spPics_() {
+    var sh = spSheet_(), todo = []; spRows_(sh).forEach(function (r, i) { var m = null; try { m = JSON.parse(r[15] || 'null'); } catch (e) {} if (m && m.f && !m.id && !(m.x >= 3)) todo.push({ i: i, id: r[0], m: m }); });
+    if (!todo.length) return null; var L = todo.slice(0, 8), H = { muteHttpExceptions: true, headers: { 'User-Agent': 'TRAVEL-HUB/1.0 (private family travel app; Google Apps Script)' } }, ok = 0, folder = null, stop = '';
+    var q = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?action=query&redirects=1&prop=imageinfo&iiprop=url%7Cextmetadata&iiextmetadatafilter=LicenseShortName%7CArtist&iiurlwidth=500&format=json&formatversion=2&titles=' + encodeURIComponent(L.map(function (x) { return 'File:' + x.m.f; }).join('|')), H);
+    if (q.getResponseCode() !== 200) return { left: todo.length, why: '維基回應 ' + q.getResponseCode() };
+    var j = JSON.parse(q.getContentText()).query || {}, key = function (s) { return String(s).replace(/_/g, ' ').normalize('NFC'); }, to = {}, info = {};
+    (j.normalized || []).concat(j.redirects || []).forEach(function (n) { to[key(n.from)] = key(n.to); }); (j.pages || []).forEach(function (p) { if (p.imageinfo) info[key(p.title)] = p.imageinfo[0]; });
+    L.forEach(function (x) {
+      if (stop) return; var t = key('File:' + x.m.f), n = info[t] || info[to[t]] || info[to[to[t]]], e = (n && n.extmetadata) || {}, val = function (k) { return String((e[k] && e[k].value) || '').replace(/<[^>]*>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, 80); }, lic = val('LicenseShortName'), bad = function () { x.m.x = (x.m.x || 0) + 1; };
+      if (!n || !/^(CC|Public domain|PD|No restrictions|Attribution|GFDL|FAL|KOGL)/i.test(lic)) bad();
+      else {
+        Utilities.sleep(800); var r = UrlFetchApp.fetch(String(n.thumburl || n.url).replace(/\?.*$/, ''), H), c = r.getResponseCode();
+        if (c === 429 || c >= 500) { stop = '維基回應 ' + c; return; }
+        if (c !== 200) bad();
+        else { folder = folder || DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FILES_FOLDER')); var f = folder.createFile(r.getBlob().setName(x.id + '.jpg')); f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); x.m = { f: x.m.f, id: f.getId(), by: val('Artist'), lic: lic }; ok++; }
+      }
+      sh.getRange(x.i + 2, 16).setValue(JSON.stringify(x.m));
+    });
+    var o = { saved: ok, left: todo.length - ok }; if (stop) o.why = stop; return o;
+  }
   function spDaily_() {
     if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) < 5) return null;
     var t = today_(), s = spJson_('sp_day'); if (s.at !== t) s = { at: t, ok: 0, n: 0 }; if (s.ok >= SP_DAY || s.n >= SP_TRY) return null;
@@ -1568,7 +1590,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 81 }; },
+    'ping': function () { return { pong: true, version: 82 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1580,7 +1602,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     'sp.list': function (a, who) {
       need_(who, 'viewer');
       return { items: spRows_(spSheet_()).filter(function (r) { return (!a.country || r[1] === a.country) && (!a.city || r[2] === spName_(a.city)); }).map(function (r) {
-        return { id: r[0], country: r[1], city: r[2], cat: r[3], name: String(r[4]), local: String(r[5]), why: r[6], where: r[7], made: r[8], carry: r[9] ? String(r[9]).split('、') : [], src: JSON.parse(r[10] || '[]'), first: gaDate_(r[11]), last: gaDate_(r[12]), hide: !!r[13], pick: r[14] || '' };
+        return { id: r[0], country: r[1], city: r[2], cat: r[3], name: String(r[4]), local: String(r[5]), why: r[6], where: r[7], made: r[8], carry: r[9] ? String(r[9]).split('、') : [], src: JSON.parse(r[10] || '[]'), first: gaDate_(r[11]), last: gaDate_(r[12]), hide: !!r[13], pick: r[14] || '', img: spImg_(r[15]) };
       }) };
     },
     /** 馬上找一個城市（全家一天最多 6 次） */
@@ -1597,8 +1619,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     },
     /** 匯入查好的（只有管理員） */
     'sp.import': function (a, who) {
-      need_(who, 'owner'); var sh = spSheet_(), rows = spRows_(sh), n = 0, bad = [];
-      (a.items || []).slice(0, 300).forEach(function (x) { if (!x.city || !x.name || SP_CAT.indexOf(x.cat) < 0 || !(x.src || []).some(function (s) { return /^https?:/.test(s.url || ''); })) { bad.push(x.name || '?'); return; } if (x.cat === SP_CAT[2] && (!x.pick || SP_BIG.test(x.name + ' ' + (x.local || '')))) { bad.push(x.name); return; } x.carry = spCarry_(x.cat, x.name, x.local || '', x.k); n += spPut_(sh, rows, x); });
+      need_(who, 'owner'); if (a.name) { var ff = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('HUB_FOLDER')).getFilesByName(String(a.name)); if (!ff.hasNext()) throw new Error('私人資料夾裡找不到這個檔案'); a = { items: JSON.parse(ff.next().getBlob().getDataAsString()) }; }
+      var sh = spSheet_(), rows = spRows_(sh), n = 0, bad = [];
+      (a.items || []).slice(0, 300).forEach(function (x) { if (!x.city || !x.name || SP_CAT.indexOf(x.cat) < 0 || !(x.src || []).some(function (s) { return /^https?:/.test(s.url || ''); })) { bad.push(x.name || '?'); return; } if (x.cat === SP_CAT[2] && (!x.pick || SP_BIG.test(x.name + ' ' + (x.local || '')))) { bad.push(x.name); return; } x.carry = spCarry_(x.cat, x.name, x.local || '', x.k); x.img = x.img ? JSON.stringify({ f: String(x.img).slice(0, 200) }) : ''; n += spPut_(sh, rows, x); });
       return { added: n, merged: (a.items || []).length - n - bad.length, bad: bad };
     },
     /** 心跳：commands 工作表放兩列 tick，輪流把對方改回「還沒執行」，外殼就會每 10 分鐘叫一次。列數不會增加 */
@@ -1611,6 +1634,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (!r.target && !r.special) try { r.intro = gaIntro_(); } catch (e) { r.why = String(e.message || e).slice(0, 200); }   // 沒有要抓的時候，補景點介紹
       if (Number(Utilities.formatDate(new Date(), 'Asia/Taipei', 'H')) >= 6) try { var mk = mkDaily_(); if (mk) r.market = mk; } catch (e) { r.mkWhy = String(e.message || e).slice(0, 200); }   // 每天一個目的地的行情
       try { var hd = hoDaily_(); if (hd) r.hotel = hd; } catch (e) { r.hotelWhy = String(e.message || e).slice(0, 200); }
+      try { var pc = spPics_(); if (pc) r.pics = pc; } catch (e) { r.picsWhy = String(e.message || e).slice(0, 200); }   // 名產照片
       return r;
     },
     /** 補一次景點介紹（測試、剛選好地區時用） */
