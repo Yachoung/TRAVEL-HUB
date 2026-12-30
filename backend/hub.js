@@ -1321,7 +1321,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     var clean = function (n) { return String(n || '').replace(/[（(].*?[)）]/g, ' ').replace(/[":|~\\]/g, ' ').replace(/\s+/g, ' ').trim(); };
     var BAD = /\bmap\b|地図|地圖|logo|丼|料理|menu|sign\b|案内|路線|swisstopo|ETH-BIB|\bair\b|nawabari|碑/i;
     /* 一個一個問、中間停一下：一次問 6 個會被擋（2026-12-30）。被擋就停，剩下的回 null，下次再問 */
-    var stop = false, ask = function (l, q) {
+    var stop = !!WMWHY, ask = function (l, q) {
       return l.map(function (x) {
         if (stop) return null; Utilities.sleep(1500);
         var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&list=search&srnamespace=6&srlimit=20&srprop=&srsearch=' + encodeURIComponent(q(x) + ' filetype:bitmap'), { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use)' } });
@@ -1339,7 +1339,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   /** 收集到的景點，維基百科那一頁沒有圖或對不到的，改到圖庫找。一次 6 個，找過記日期（q），90 天後再找 */
   function gaFind_() {
     var sh = gaSheet_(), t = today_(), jp = {}; readDocs_().rows.forEach(function (r) { if (r[1] === 'gather' && !r[5]) jp[r[0]] = /日本/.test(JSON.parse(r[3]).data.country || '') ? 'ja' : 'en'; });
-    var todo = gaRows_(sh).filter(function (r) { if (r[1] !== 'sight' || r[8] || !r[9] || !jp[r[0]]) return false; var j = JSON.parse(r[9]); return !j.p && (!j.u || j.p === '') && (!j.q || days_(j.q, t) >= 90); }).slice(0, 6); if (!todo.length) return null;
+    var todo = gaRows_(sh).filter(function (r) { if (r[1] !== 'sight' || r[8] || !r[9] || !jp[r[0]]) return false; var j = JSON.parse(r[9]); return !j.p && (!j.u || j.p === '') && (!j.q || days_(j.q, t) >= 90); }).slice(0, 6); if (!todo.length || WMWHY) return null;
     var list = todo.map(function (r) { use_('g.basic'); var j = gplaces_('places/' + encodeURIComponent(r[2]) + '?languageCode=' + jp[r[0]], null, 'displayName,location', 'get'); return { n: (j.displayName || {}).text || '', lat: (j.location || {}).latitude, lng: (j.location || {}).longitude, c: r[4] }; });
     var got = wmFind_(list), out = [];
     gaWrite_(sh, function (rows) {
@@ -1684,7 +1684,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 89 }; },
+    'ping': function () { return { pong: true, version: 90 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1731,8 +1731,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       try { var gp = gaPics_(); if (gp) r.gpics = gp; } catch (e) { r.gpWhy = String(e.message || e).slice(0, 200); }   // 收集到的景點照片
       try { var gf = gaFind_(); if (gf) r.gfind = gf; } catch (e) { r.gfWhy = String(e.message || e).slice(0, 200); }
       try { var pf = plPics_(); if (pf) r.favpics = pf; } catch (e) { r.pfWhy = String(e.message || e).slice(0, 200); }   // 收藏的照片
-      try { var pc = spPics_(); if (pc) r.pics = pc; } catch (e) { r.picsWhy = String(e.message || e).slice(0, 200); }   // 名產照片
-      if (WMWHY) r.wmWhy = WMWHY;
+      if (!WMWHY) try { var pc = spPics_(); if (pc) r.pics = pc; } catch (e) { r.picsWhy = String(e.message || e).slice(0, 200); }   // 名產照片
+      if (WMWHY) { r.wmWhy = WMWHY; WMWHY = ''; }   // 被維基限制次數：這一輪都不再問，下一輪再試
       return r;
     },
     /** 補一次景點介紹（測試、剛選好地區時用） */
