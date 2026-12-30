@@ -59,3 +59,17 @@ test('搬到另一個地區：只搬有選的地方，兩邊都有的合成一�
   A.equal(G().filter((x) => x[0] === B).length, old.length); A.deepEqual(G().filter((x) => x[0] === ID).map((x) => x[2]), ['X9']); A.equal(String(G().find((x) => x[0] === B && x[2] === one[2])[6]).slice(0, 10), String(one[6]).slice(0, 10));
   A.throws(() => f.call('gather.move', { from: ID, to: ID }));
 });
+test('存成兩筆的合成一筆：日期留早的、介紹留著、不要的留著；再收集不會重複', () => {
+  const f = mk(), S = f.sheets; f.call('gather.run', { id: ID }); const G = () => S.gather.rows.slice(1).filter((r) => r[0]), n = G().length, one = G()[0];
+  S.gather.rows.push([one[0], one[1], one[2], one[3], one[4], one[5], '2026-12-20', '2026-12-26', 1, '{"i":"介紹"}']); const r = f.call('gather.tidy', {}); A.equal(r.removed, 1); A.equal(G().length, n);
+  const q = G().find((x) => x[1] === one[1] && x[2] === one[2]); A.equal(String(q[6]).slice(0, 10), '2026-12-20'); A.equal(q[8], 1); A.match(q[9], /介紹/); f.call('gather.run', { id: ID });
+  const K = G().map((x) => x.slice(0, 3).join('|')); A.equal(new Set(K).size, K.length); A.throws(() => f.call('gather.tidy', {}, 'ED'));
+});
+test('景點照片：跟著維基百科那一頁拿，轉址、簡繁都對得到；沒有圖的記空白不重找', () => {
+  const post = []; const ok = (o) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(o) }), D = '2026-12-30';
+  const f = fake({ now: (x) => (x === 'H' ? '1' : x === 'yyyy-MM' ? '2026-12' : D), fetch: (u, o) => { if (/wikipedia/.test(u)) { post.push(o.payload.titles); return ok({ query: { converted: [{ from: '教堂橋', to: '教堂桥' }], redirects: [{ from: '教堂桥', to: '卡貝爾橋' }], pages: [{ title: '卡貝爾橋', pageimage: 'A b.jpg' }, { title: '沒圖' }, { title: '標誌', pageimage: 'x.svg' }] } }); } return ok({}); } });
+  f.sheets.commands = { rows: [['api'], ['tick', '{}', '', '', '']] }; f.sheets.commands.getDataRange = () => ({ getValues: () => f.sheets.commands.rows }); f.sheets.commands.getRange = () => ({ setValues() {} });
+  f.call('sync.push', { docs: [doc()] }); const j = (t) => JSON.stringify({ i: '介紹', u: 'https://zh.wikipedia.org/wiki/' + encodeURIComponent(t), at: D }); A.equal(f.call('gather.tidy', {}).removed, 0);
+  ['教堂橋', '沒圖', '標誌'].forEach((t, i) => f.sheets.gather.rows.push([ID, 'sight', 'K' + i, '必去景點', '琉森', 1, D, D, '', j(t)])); const r = f.call('tick', {}); A.deepEqual(r.gpics, { looked: 3, got: 1 });
+  A.deepEqual(f.sheets.gather.rows.slice(1).map((x) => JSON.parse(x[9]).p), ['A b.jpg', '', '']); f.call('tick', {}); A.equal(post.length, 1);
+});
