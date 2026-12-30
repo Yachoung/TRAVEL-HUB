@@ -77,3 +77,13 @@ test('稱呼：取錯的名字改掉後，家人看到的也跟著對；「我�
   c('album.faceName', { gid: 'g3', name: '我' }); A.equal(names(), '媽媽,我'); A.equal(names('ED'), '粗勇的媽媽,粗勇');
   c('album.faceCall', { gid: 'g1', name: '婆婆' }, 'ED'); c('album.faceCall', { gid: 'g1', name: '阿母' }); A.equal(names('ED'), '婆婆,粗勇');
 });
+test('邀請時名字跟照片裡的人一樣，自動連起來；同名不只一個、已經是別人的不動', () => {
+  const { f, c, trips } = setup(), inv = (m, n, x) => { const r = f.call('invite.create', Object.assign({ member: m, name: n, role: 'viewer' }, x)); return [r.linked, f.call('invite.redeem', { code: r.code }).token]; };
+  c('album.faceName', { gid: 'g1', name: '媽媽' }); c('album.faceName', { gid: 'g3', name: '小明' });
+  A.equal(inv('per_z', '路人')[0], false); A.equal(inv('per_t', '媽媽', { trip: 'trp_x' })[0], false);
+  const [ok, tk] = inv('per_mama', '媽媽'); A.equal(ok, true); A.equal(trips(tk), 'K');            // 只看得到有她的那本
+  const [no, t2] = inv('per_mama2', '媽媽'); A.equal(no, false); A.equal(trips(t2), '');           // 已經是別人的，不搶
+  A.equal(inv('per_mama', '小明')[0], false);                                                      // 一個人只連一張臉
+  f.call('invite.revokeMember', { member: 'per_mama' }); A.equal(inv('per_mama2', '媽媽')[0], true); // 原本那位停用了才換
+  A.throws(() => f.call('invite.create', { member: 'per_q', name: '小明' }, 'ED'), /權限/);
+});

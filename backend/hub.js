@@ -506,6 +506,15 @@ var HUB_EXPORT = (function () {
     }
     return ACC;
   }
+  /** 邀請「媽媽」時，擁有者在照片裡剛好有一個人叫「媽媽」→ 直接連起來，她一加入就看得到有她的相簿（使用者 2026-12-30）。
+   *  名字要完全一樣而且只有一個；那張臉已經是別人的、或這個人已經連過，就不動。回傳有沒有連 */
+  function linkByName_(per, name, who) {
+    name = faceName_(name); if (!per || !name) return false;
+    var fm = faceMap_(), ids = people_(fm).filter(function (id) { return id.indexOf('old:') !== 0 && label_(fm, 'owner', id) === name; });
+    if (ids.length !== 1 || Object.keys(fm).some(function (k) { return k.indexOf('m:') === 0 && fm[k] === per; })) return false;
+    var now = fm['m:' + ids[0]]; if (now && members_().some(function (p) { return p.id === now; })) return false;
+    faceSet_('m:' + ids[0], per, who); return true;
+  }
   /** 用 App 的人：親友名單＋拿過邀請碼的（親友名單還沒同步上來時，也認得邀請碼上的名字） */
   function members_() {
     var o = {}, off = {}, sh = sheet_('tokens'), n = sh.getLastRow();
@@ -1702,7 +1711,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 93 }; },
+    'ping': function () { return { pong: true, version: 94 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2687,7 +2696,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       for (var i = 0; i < 6; i++) code += abc.charAt(Math.floor(Math.random() * abc.length));
       var tok = Utilities.getUuid().replace(/-/g, ''), exp = Date.now() + 7 * 864e5;
       sheet_('tokens').appendRow([tok, a.member || '', role, a.trip || '', '', String(a.name || '').slice(0, 40), code, exp, 0]);
-      return { code: code, exp: exp, role: role };
+      var linked = false; if (!a.trip) try { linked = linkByName_(a.member, a.name, who); } catch (e) {}   // 連不成也照樣給邀請碼
+      return { code: code, exp: exp, role: role, linked: linked };
     },
     /** 已經加入的人，自己加另一台手機、平板、電腦：同一個人、同樣權限、同樣範圍。1 天內有效、最多用 2 次（Safari 和主畫面 App 各一次） */
     'invite.self': function (a, who) {
