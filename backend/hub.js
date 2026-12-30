@@ -976,6 +976,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   var SPOT_NAME = /停留場|停車場|(?:^|[^A-Za-z])(?:基地|駐屯地|飛行場)$|火災|火灾|事故|事件$|地震$|空襲|戰役|之戰|の戦い|マラソン|馬拉松|選手權|大學$|大学$|高校$|高等学校|研究所$|市役所|縣廳|県庁|區役所|警察署|刑務所|拘置所|病院$|醫院$|株式会社|有限公司|銀行$|放送|テレビ|(?:系統|線)$|ターミナル$/;
   /* 名氣大到類型再怪也留下 */
   var SPOT_KEEP = /Harukas|六本木|赤坂$|空中庭園|梅田藍天|梅田スカイ|^明洞|道頓堀|中之島|日本橋|五箇山|任天堂世界|仁寺洞|三清洞|北村|南大門市場|東大門|廣藏|甘川文化村|渡月橋|北野町|下北澤|惠比壽|汐留|西大門刑務所|瀨戶大橋|吉隆坡塔|默迪卡118|樂天世界塔|63大廈|釜山塔|聖淘沙|萊佛士酒店|明石海峽大橋|狸小路$|弘大|梨泰院|江南區|益善洞|聖水洞|新世界|難波$|築地|銀座|原宿|淺草|秋葉原|晴空塔|東京鐵塔|台場|濱海灣|雙子|石油|武道館|國技館|甲子園|築地|展望|太陽之塔|時計台|鐘樓|紅磚|赤レンガ/;
+  /** 標籤欄寫「停留 180 分」的，給 App 當這個景點的停留時間 */
+  function placeStay_(t) { var m = /停留 ?(\d+) ?分/.exec(String(t || '')); return m ? { min: Number(m[1]), max: Number(m[1]) } : null; }
   /** 回空字串＝是景點；不然回原因 */
   function notSpot_(name, ja, raw, desc, cat, pop) {
     var n = String(name || '') + '|' + String(ja || ''), t = String(raw || ''), d = String(desc || '');
@@ -1590,7 +1592,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 84 }; },
+    'ping': function () { return { pong: true, version: 85 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -1813,6 +1815,23 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     },
 
     /* ---------- 景點庫 ---------- */
+    /** 擁有者：把整理好的景點（私人資料夾裡的 JSON，一列 24 欄）放進景點庫。編號一樣的更新內容，但評分、狀態、Google 編號照原本的 */
+    'places.import': function (a, who) {
+      need_(who, 'owner'); if (a.name) { var ff = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('HUB_FOLDER')).getFilesByName(String(a.name)); if (!ff.hasNext()) throw new Error('私人資料夾裡找不到這個檔案'); a = { items: JSON.parse(ff.next().getBlob().getDataAsString()) }; }
+      var lock = LockService.getScriptLock(); lock.waitLock(20000);
+      try {
+        var sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點'), n = sh.getLastRow(), old = n > 1 ? sh.getRange(2, 1, n - 1, 24).getValues() : [], at = {}, bad = [], add = [], up = 0;
+        old.forEach(function (r, i) { at[r[0]] = i; });
+        (a.items || []).slice(0, 300).forEach(function (r) {
+          if (!r || r.length !== 24 || !/^Q\d+$/.test(r[0]) || !r[1] || !r[6] || !isFinite(r[7]) || !isFinite(r[8]) || !r[7] || !r[8] || notSpot_(r[1], r[2], r[4], r[10])) { bad.push((r && r[1]) || '?'); return; }
+          var i = at[r[0]]; if (i === undefined) { at[r[0]] = -1; add.push(r); return; } if (i < 0) { bad.push(r[1]); return; }
+          r = r.slice(); [14, 15, 17].forEach(function (c) { if (old[i][c] !== '') r[c] = old[i][c]; }); sh.getRange(i + 2, 1, 1, 24).setValues([r]); up++;
+        });
+        if (add.length) sh.getRange(n + 1, 1, add.length, 24).setValues(add);
+        SpreadsheetApp.flush();
+        return { added: add.length, updated: up, bad: bad, from: n + 1 };
+      } finally { lock.releaseLock(); }
+    },
     'places.areas': function (a, who) {
       need_(who, 'viewer');
       var sh = SpreadsheetApp.openById(PLACES_SHEET).getSheetByName('景點'), n = sh.getLastRow();
@@ -1836,7 +1855,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         if (a.status && r[17] !== a.status) return;
         if (r[17] !== '想去' && notSpot_(r[1], r[2], r[4], r[10])) return;
         out.push({ id: r[0], name: r[1], ja: r[2], cat: r[3], adm: r[5], area: r[6], lat: r[7], lng: r[8], pop: r[9],
-          desc: r[10], img: r[11], web: r[12], wiki: r[13], gid: r[14], rating: r[15], tags: r[16], status: r[17] || '未看', note: r[18], intro: r[21] || '', season: r[22] || '' });
+          desc: r[10], img: r[11], web: r[12], wiki: r[13], gid: r[14], rating: r[15], tags: r[16], status: r[17] || '未看', note: r[18], intro: r[21] || '', season: r[22] || '', dwell: placeStay_(r[16]) });
       });
       out.sort(function (x, y) { return (Number(y.pop) || 0) - (Number(x.pop) || 0); });
       return { places: out };
