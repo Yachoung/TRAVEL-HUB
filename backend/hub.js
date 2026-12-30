@@ -1334,16 +1334,24 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     /* 很多照片沒寫拍攝座標：再用「完整名稱＋城市」找一次，說明裡兩個都要有 */
     var at = []; list.forEach(function (x, i) { if (out[i] === '' && x.c && clean(x.n).length > 2) at.push(i); });
     if (at.length) ask(at.map(function (i) { return list[i]; }), function (x) { return '"' + clean(x.n) + '" ' + clean(x.c).replace(/[市區区町]$/, ''); }).forEach(function (f, k) { out[at[k]] = f; });
+    /* 文字搜尋太忙（常有）：改列出 500 公尺內的照片，檔名有這個名稱的才用。這條也不通就留到下次 */
+    if (stop) { var no = false; out = out.map(function (f, i) {
+      if (f !== null || no || list[i].lat == null) return f; Utilities.sleep(1500);
+      var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&list=geosearch&gsnamespace=6&gsradius=500&gslimit=300&gscoord=' + Number(list[i].lat).toFixed(5) + '%7C' + Number(list[i].lng).toFixed(5), { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use)' } });
+      var j = r.getResponseCode() === 200 ? JSON.parse(r.getContentText()) : {}; if (!j.query) { no = true; WMWHY += '｜' + r.getResponseCode() + String(r.getContentText()).slice(0, 60); return null; }
+      var n = sq_(clean(list[i].n)).toLowerCase(), hit = n.length < 3 ? [] : (j.query.geosearch || []).map(function (y) { return y.title.replace(/^File:/, ''); }).filter(function (t) { return /\.(?:jpe?g|png|webp)$/i.test(t) && !BAD.test(t) && sq_(t).toLowerCase().indexOf(n) >= 0; });
+      return hit[0] || null;
+    }); }
     return out;
   }
   /** 收集到的景點，維基百科那一頁沒有圖或對不到的，改到圖庫找。一次 6 個，找過記日期（q），90 天後再找 */
   function gaFind_() {
     var sh = gaSheet_(), t = today_(), jp = {}; readDocs_().rows.forEach(function (r) { if (r[1] === 'gather' && !r[5]) jp[r[0]] = /日本/.test(JSON.parse(r[3]).data.country || '') ? 'ja' : 'en'; });
-    var todo = gaRows_(sh).filter(function (r) { if (r[1] !== 'sight' || r[8] || !r[9] || !jp[r[0]]) return false; var j = JSON.parse(r[9]); return !j.p && (!j.u || j.p === '') && (!j.q || days_(j.q, t) >= 90); }).slice(0, 6); if (!todo.length || WMWHY) return null;
+    var todo = gaRows_(sh).filter(function (r) { if (r[1] !== 'sight' || r[8] || !r[9] || !jp[r[0]]) return false; var j = JSON.parse(r[9]); return !j.p && (!j.u || j.p === '') && (!j.q || days_(j.q, t) >= 90); }); if (todo.length > 6) { var at = Math.floor(Date.now() / 6e5) * 6 % todo.length; todo = todo.concat(todo).slice(at, at + 6); } if (!todo.length || WMWHY) return null;
     var list = todo.map(function (r) { use_('g.basic'); var j = gplaces_('places/' + encodeURIComponent(r[2]) + '?languageCode=' + jp[r[0]], null, 'displayName,location', 'get'); return { n: (j.displayName || {}).text || '', lat: (j.location || {}).latitude, lng: (j.location || {}).longitude, c: r[4] }; });
     var got = wmFind_(list), out = [];
     gaWrite_(sh, function (rows) {
-      todo.forEach(function (x, k) { if (got[k] === null) return; out.push(list[k].n + ' → ' + got[k]);
+      todo.forEach(function (x, k) { out.push(list[k].n + ' → ' + got[k]); if (got[k] === null) return;
         rows.forEach(function (r, i) { if (r[0] !== x[0] || r[1] !== x[1] || r[2] !== x[2]) return; var j = JSON.parse(r[9] || '{}'); j.p = got[k]; j.q = t; sh.getRange(i + 2, 10, 1, 1).setValues([[JSON.stringify(j)]]); }); });
     });
     return out;
@@ -1684,7 +1692,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 90 }; },
+    'ping': function () { return { pong: true, version: 91 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {

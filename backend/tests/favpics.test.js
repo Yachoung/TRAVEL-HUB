@@ -21,3 +21,9 @@ test('圖庫忙線就下次再找；可以指定或拿掉照片', () => {
   const { f, st, img } = mk(); st.busy = true; f.call('tick', {}); A.equal(img('C'), undefined); A.equal(JSON.parse(f.sheets.gather.rows[2][9]).q, undefined); st.busy = false; f.call('tick', {}); A.ok(img('C'));
   A.deepEqual(f.call('pics.set', { items: [{ id: pid('C'), f: 'A b.jpg' }, { key: 'K1', f: 'c.jpg' }] }), { places: 1, gather: 1 }); A.match(img('C'), /A%20b\.jpg/); A.equal(JSON.parse(f.sheets.gather.rows[2][9]).p, 'c.jpg'); A.throws(() => f.call('pics.set', { items: [] }, 'ED'));
 });
+test('文字搜尋太忙：改列出附近的照片，檔名對得上才用', () => {
+  const D2 = '2026-12-30', f = fake({ now: (x) => (x === 'H' ? '1' : x === 'yyyy-MM' ? '2026-12' : D2), fetch: (u) => { if (/list=geosearch/.test(u)) return ok({ query: { geosearch: [{ title: 'File:別的.jpg' }, { title: 'File:Hitsujigaoka Hill 2.jpg' }] } }); if (/commons/.test(u)) return ok({ error: { code: 'cirrussearch-too-busy-error' } }); return ok({ displayName: { text: /K1/.test(u) ? 'Hitsujigaoka Hill' : 'Other place' }, location: { latitude: 43, longitude: 141 } }); } });
+  f.sheets.commands = { rows: [['api'], ['tick', '{}', '', '', '']] }; f.sheets.commands.getDataRange = () => ({ getValues: () => f.sheets.commands.rows }); f.sheets.commands.getRange = () => ({ setValues() {} });
+  f.call('sync.push', { docs: [{ id: G, kind: 'gather', trip: null, v: 1, data: { name: 'x', country: '紐西蘭', areas: ['a'], on: false } }] }); f.call('gather.tidy', {}); ['K1', 'K2'].forEach((k) => f.sheets.gather.rows.push([G, 'sight', k, '必去景點', 'a', 1, D2, D2, '', '{"i":""}']));
+  const r = f.call('tick', {}); A.match(r.wmWhy, /too-busy/); const g = f.sheets.gather.rows.slice(1).map((x) => JSON.parse(x[9])); A.equal(g[0].p, 'Hitsujigaoka Hill 2.jpg'); A.equal(g[1].q, undefined);
+});
