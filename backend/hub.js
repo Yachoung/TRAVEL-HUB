@@ -1317,6 +1317,16 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   var WMWHY = '', WM = 'https://commons.wikimedia.org/wiki/Special:FilePath/', wmUrl_ = function (f) { return WM + encodeURIComponent(f) + '?width=330'; };
   /** 維基共享資源找照片：名稱要對得上，拍攝地點也要在 1 公里內，才不會拿到別的地方。list：[{ n: 名稱, lat, lng }]，回檔名；沒有回空白；忙線回 null */
+  /** 從候選檔名挑一張：檔名有完整名稱的先，多出來的字越少越好；名稱是英文等拼音的，至少要有一個夠長的字一樣；
+   *  名稱是中日文、檔名是拼音的（例如 Imamiya-Ebisu-jinja）無法比對，信任搜尋結果；都對不上就不用（盧加諾的教堂曾經配到旁邊的飯店，2026-12-30） */
+  function wmPick_(name, files) {
+    var n = sq_(name).toLowerCase(), cjk = /[\u3040-\u30ff\u4e00-\u9fff]/, low = function (t) { return sq_(t.replace(/\.[a-z]+$/i, '').replace(/[-_]?\s*panoramio.*$/i, '')).toLowerCase(); };
+    var full = files.filter(function (t) { return n.length > 1 && low(t).indexOf(n) >= 0; }).sort(function (a, b) { return low(a).length - low(b).length; }); if (full.length) return full[0];
+    if (cjk.test(name)) return files.filter(function (t) { return !cjk.test(t) || sim_(name, t.replace(/\.[a-z]+$/i, '')) >= 0.4; })[0] || '';
+    var GEN = /^(?:hotel|church|museum|chiesa|santa|saint|sankt|place|plaza|piazza|bridge|station|garden|gardens|tower|castle|lookout|walkway|point|beach|harbour|market|centre|center|cathedral|mount|street|lugano|geneva|geneve|zurich|luzern|lucerne|lausanne|moritz|zermatt|interlaken|grindelwald|auckland|christchurch|queenstown|switzerland|zealand)$/;
+    var w = function (t) { return t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z]+/).filter(function (x) { return x.length >= 5 && !GEN.test(x); }); }, ws = w(name);
+    return files.filter(function (t) { return w(t).some(function (x) { return ws.indexOf(x) >= 0; }); })[0] || '';
+  }
   function wmFind_(list) {
     var clean = function (n) { return String(n || '').replace(/[（(].*?[)）]/g, ' ').replace(/[":|~\\]/g, ' ').replace(/\s+/g, ' ').trim(); };
     var BAD = /\bmap\b|地図|地圖|logo|丼|料理|menu|sign\b|案内|路線|swisstopo|ETH-BIB|\bair\b|nawabari|碑/i;
@@ -1327,7 +1337,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         var r = UrlFetchApp.fetch('https://commons.wikimedia.org/w/api.php?format=json&formatversion=2&action=query&list=search&srnamespace=6&srlimit=20&srprop=&srsearch=' + encodeURIComponent(q(x) + ' filetype:bitmap'), { muteHttpExceptions: true, headers: { 'User-Agent': 'TravelHub/1.0 (https://github.com/Yachoung/TRAVEL-HUB; personal family use)' } });
         if (r.getResponseCode() !== 200) { stop = true; WMWHY = r.getResponseCode() + ' ' + String(r.getContentText()).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160); return null; } var j = JSON.parse(r.getContentText()); if (!j.query) { stop = true; WMWHY = r.getContentText().slice(0, 160); return null; }
         var n = sq_(clean(x.n)), t = (j.query.search || []).map(function (y) { return y.title.replace(/^File:/, ''); }).filter(function (y) { return /\.(?:jpe?g|png|webp)$/i.test(y) && !BAD.test(y); });
-        return t.filter(function (y) { return n.length > 1 && sq_(y).indexOf(n) >= 0; })[0] || t[0] || '';
+        return wmPick_(clean(x.n), t);
       });
     };
     var out = ask(list, function (x) { return clean(x.n) + ' nearcoord:1km,' + Number(x.lat).toFixed(5) + ',' + Number(x.lng).toFixed(5); });
@@ -1692,7 +1702,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 91 }; },
+    'ping': function () { return { pong: true, version: 92 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {

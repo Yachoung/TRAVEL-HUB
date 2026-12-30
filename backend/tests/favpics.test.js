@@ -27,3 +27,10 @@ test('文字搜尋太忙：改列出附近的照片，檔名對得上才用', ()
   f.call('sync.push', { docs: [{ id: G, kind: 'gather', trip: null, v: 1, data: { name: 'x', country: '紐西蘭', areas: ['a'], on: false } }] }); f.call('gather.tidy', {}); ['K1', 'K2'].forEach((k) => f.sheets.gather.rows.push([G, 'sight', k, '必去景點', 'a', 1, D2, D2, '', '{"i":""}']));
   const r = f.call('tick', {}); A.match(r.wmWhy, /too-busy/); const g = f.sheets.gather.rows.slice(1).map((x) => JSON.parse(x[9])); A.equal(g[0].p, 'Hitsujigaoka Hill 2.jpg'); A.equal(g[1].q, undefined);
 });
+test('挑照片：對不上名稱的不用，寧可留白', () => {
+  const pick = (name, files) => { const f = fake({ now: (x) => (x === 'H' ? '1' : x === 'yyyy-MM' ? '2026-12' : D), fetch: (u) => (/list=search/.test(u) ? ok({ query: { search: files.map((t) => ({ title: 'File:' + t })) } }) : ok({ displayName: { text: name }, location: { latitude: 43, longitude: 141 } })) });
+    f.sheets.commands = { rows: [['api'], ['tick', '{}', '', '', '']] }; f.sheets.commands.getDataRange = () => ({ getValues: () => f.sheets.commands.rows }); f.sheets.commands.getRange = () => ({ setValues() {} });
+    f.call('sync.push', { docs: [{ id: G, kind: 'gather', trip: null, v: 1, data: { name: 'x', country: '瑞士', areas: ['a'], on: false } }] }); f.call('gather.tidy', {}); f.sheets.gather.rows.push([G, 'sight', 'K1', '必去景點', 'a', 1, D, D, '', '{"i":""}']); const r = f.call('tick', {}); A.equal(r.gfWhy, undefined); return JSON.parse(f.sheets.gather.rows[1][9]).p; };
+  A.equal(pick('Chiesa di Santa Maria degli Angioli', ['Hotel International au Lac, Lugano - panoramio.jpg']), ''); A.equal(pick('Chiesa di Santa Maria degli Angioli', ['Hotel.jpg', 'Lugano Angioli facade.jpg']), 'Lugano Angioli facade.jpg');
+  A.equal(pick('Parco Ciani', ['Barometro Parco Ciani (Lugano).jpg', 'Parco Ciani 3.jpg']), 'Parco Ciani 3.jpg'); A.equal(pick('今宮戎神社', ['Imamiya-Ebisu-jinja Torii.jpg']), 'Imamiya-Ebisu-jinja Torii.jpg'); A.equal(pick('屋島神社', ['新世界通天閣.jpg']), '');
+});
