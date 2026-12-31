@@ -6,7 +6,7 @@
 
   /** 離線準備：真的去看手機裡有沒有，不是只記「按過」 */
   async function pack(o) {
-    const refs = [].concat(...o.bookings.map((b) => (b.data.files || []).filter((r) => !/^data:/.test(r)))); let have = 0;
+    const refs = [].concat(...(o.edit ? o.bookings : []).concat(o.mine, o.coupons).map((b) => (b.data.files || []).filter((r) => !/^data:/.test(r)))); let have = 0;
     for (const r of refs) if (await TH.meta.get('pf:' + r)) have++;
     const dirty = (await TH.docs.dirty()).length, at = await TH.meta.get('pack:' + o.id, 0); let app = true;
     if (location.protocol === 'https:' && window.caches) { app = false; for (const k of await caches.keys()) if (/^travelhub-/.test(k) && (await (await caches.open(k)).match('js/core.js', { ignoreSearch: true }))) app = true; }
@@ -57,6 +57,7 @@
     return '<div class="hero low"><img src="' + DD.scene(o.d, city) + '" alt=""><div class="hb"><span class="l">' + esc(o.d.name) + '<h1 class="serif">' + (l == null ? '還沒定日期' : l > 0 ? '再 ' + l + ' 天出發' : l === 0 ? '今天出發' : '已經出發了') + '</h1></span></div></div>' + nextCard(m) +
       '<section><h2 class="sec">準備進度</h2><div class="vcard rows">' +
       row('book', 'ticket', '預約買票', cx && cx.left <= 14 ? cx.name + '，' + till(cx) : some(m.books, m.books.length ? '都訂好了' : '沒有要訂的'), m.books.length ? cnt(m.books) : '') +
+      row('', 'lock', '我的票券', '入境 QR、eSIM，只有你看得到', m.o.mine.length || '').replace('data-do="go"', 'data-do="mine"') + row('', 'tag', '優惠券', '結帳前打開給店員掃', m.o.coupons.length || '').replace('data-do="go"', 'data-do="coupon"') +
       row('todo', 'list-checks', '待辦清單', some(m.todos, m.todos.length ? '都做完了' : '目前沒有'), m.todos.length ? cnt(m.todos) : '') +
       row('list', 'luggage', '出發前清單', some(m.list, '都準備好了'), cnt(m.list)) +
       row('check', 'eye', '最後看一眼', f.open ? (f.bad.length ? f.bad.length + ' 個有問題' : f.done < f.items.length ? '看有沒有臨時休息' : '都看過了') : f.from ? wd(f.from) + ' 開始' : '出發前 3 天', f.open && f.items.length ? f.done + ' / ' + f.items.length : '') +
@@ -66,7 +67,7 @@
   function packCard(m) {
     const p = m.pack, li = (ok, t) => '<p class="ln">' + icon(ok ? 'check' : 'circle-help', 18) + t + '</p>', d = p.at ? new Date(p.at) : null;
     return '<section class="vcard pad pk"><div class="ckh"><span class="bx">' + icon(p.ok ? 'check' : 'wifi-off', 22) + '</span><span class="grow"><h2>旅程離線包</h2><small class="cap">' + esc(packTxt(p)) + (d ? '，' + (d.getMonth() + 1) + '/' + d.getDate() + ' 下載過' : '') + '</small></span></div>' +
-      li(p.app, 'App 和行程') + (m.o.edit ? li(p.have === p.refs, '票面 ' + p.have + ' / ' + p.refs) : '') + li(!p.dirty, p.dirty ? p.dirty + ' 筆修改還沒上傳' : '修改都上傳了') +
+      li(p.app, 'App 和行程') + li(p.have === p.refs, '票券和優惠券圖片 ' + p.have + ' / ' + p.refs) + li(!p.dirty, p.dirty ? p.dirty + ' 筆修改還沒上傳' : '修改都上傳了') +
       '<button class="vbtn soft" data-do="pack">' + icon('download', 20) + (p.ok ? '檢查有沒有更新' : '全部下載到手機') + '</button><p class="cap">每支手機都要各按一次。</p>' + (m.maps.any ? '' : '<button class="vbtn soft" data-do="map">' + icon('map', 20) + '離線地圖</button>') + '</section>';
   }
 
@@ -133,7 +134,7 @@
     const bk = (id) => o.bookings.find((b) => b.id === id), stop = (id) => o.stops.find((s) => s.id === id);
     const look = async (b, ok) => { await TH.docs.patch(b.dataset.x, { look: { at: DD.today(), date: b.dataset.d, ok } }); const y = scrollY; await TH.render(); scrollTo(0, y); };
     const DO = {
-      go: (b) => TH.go(b.dataset.x), map: () => TH.tmap.sheet(o, null, () => TH.render()), pack: (b) => download(m, b), rules: () => TH.kit((T) => T.rules(o)).catch((e) => TH.toast(e.message)), tk: (b) => DD.ticketView(o, bk(b.dataset.x)), newtk: () => DD.ticketEdit(o, null, { type: '機票' }),
+      go: (b) => TH.go(b.dataset.x), mine: () => DD.mineKit((T) => T.all(o)), coupon: () => DD.mineKit((T) => T.coupons(o)), map: () => TH.tmap.sheet(o, null, () => TH.render()), pack: (b) => download(m, b), rules: () => TH.kit((T) => T.rules(o)).catch((e) => TH.toast(e.message)), tk: (b) => DD.ticketView(o, bk(b.dataset.x)), newtk: () => DD.ticketEdit(o, null, { type: '機票' }),
       got: (b) => { const s = stop(b.dataset.x), x = s.data; DD.ticketEdit(o, null, { name: x.name, ref: s.id, useDate: m.date(x.day), useTime: x.arrive || '', type: /餐/.test(x.cat || x.name) ? '餐廳訂位' : '門票' }); },
       find: (b) => (b.dataset.x === '機票' ? open('https://www.google.com/travel/flights?hl=zh-TW&q=' + encodeURIComponent('到' + (o.d.city || o.d.country || '') + '的機票 ' + o.d.start + ' 到 ' + (o.d.end || '')), '_blank', 'noopener') : TH.go('#/plan/' + o.id + '/wizard/3')),
       gotb: (b) => (b.dataset.x === '機票' ? TH.flight.open(o, () => TH.render()) : DD.ticketEdit(o, null, { type: b.dataset.x, name: '', useDate: o.d.start || '' })),

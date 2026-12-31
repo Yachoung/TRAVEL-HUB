@@ -28,7 +28,7 @@
     st.live = now;
     const day = st.day, dy = DD.day(o, day), rt = DD.myRoute(o, dy, st.route), date = DD.dateIso(o.d, day), isToday = live && day === now, go = (x) => { st.day = x; st.open = ''; st.route = ''; if (args[1]) history.replaceState(null, '', '#/today/' + o.id); render(view, [o.id]); };
     TH.setTitle('今天', '#/trips/' + o.id);
-    const c = new Date(), mins = c.getHours() * 60 + c.getMinutes(), idx = isToday ? rt.rows.findIndex((r) => r.leave > mins) : 0, next = rt.rows[idx], tks = DD.ticketsOf(o, day, rt);
+    const c = new Date(), mins = c.getHours() * 60 + c.getMinutes(), idx = isToday ? rt.rows.findIndex((r) => r.leave > mins) : 0, next = rt.rows[idx], tks = DD.ticketsOf(o, day, rt), own = o.mine.filter((b) => date && b.data.useDate === date);
     const city = [...new Set(rt.rows.map((r) => r.s.data.area).filter(Boolean).map((a) => a.split('・')[0]))].slice(0, 2).join('、') || String(o.d.city || '').split(/[、,]/)[0];
     const dt = date ? new Date(date + 'T00:00:00') : null;
     let h = '<div class="v2 today"><div class="hero"><img src="' + DD.scene(o.d, city) + '" alt=""><div class="ht"><span class="hp">' + (isToday ? '今天' : live ? (day < now ? '已經過了' : now + 1 === day ? '明天' : '還沒到') : esc(o.d.start ? '還沒出發' : '日期未定')) + '</span><span class="hp" id="wx" hidden></span></div><div class="hb"><h1 class="serif">Day ' + day + '</h1><span>' + esc(city) + '<br>' + (dt ? (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日 星期' + '日一二三四五六'[dt.getDay()] : '') + '</span></div></div>';
@@ -40,7 +40,8 @@
     } else h += '<section class="vcard pad mid"><h2>' + (rt.rows.length ? '今天的行程都走完了' : '這天還沒排行程') + '</h2>' + (rt.rows.length ? '' : '<button class="vbtn main" data-plan>去排行程</button>') + '</section>';
     h += '<div id="kt"></div>';
     h += '<section><div class="btw"><h2 class="sec">' + (isToday ? '今天' : '這天') + '的票券</h2>' + (o.edit ? '<button class="icb s" data-addtk aria-label="加票券">' + icon('plus', 20) + '</button>' : '') + '</div><div class="vcard rows">' +
-      (tks.length ? tks.map((b) => '<button class="tk" data-tk="' + b.id + '"><span class="bx">' + icon('ticket', 22) + '</span><span class="grow"><b>' + esc(b.data.name) + '</b><small>' + esc([b.data.useTime, b.data.type].filter(Boolean).join('，')) + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') : '<p class="cap none">這天沒有票券</p>') + '</div><p class="cap" id="off"></p></section>';
+      own.map((b) => '<button class="tk" data-mn="' + b.id + '"><span class="bx">' + icon('lock', 22) + '</span><span class="grow"><b>' + esc(b.data.name) + '</b><small>' + esc([b.data.useTime, '只有你看得到'].filter(Boolean).join('，')) + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') +
+      (tks.length ? tks.map((b) => '<button class="tk" data-tk="' + b.id + '"><span class="bx">' + icon('ticket', 22) + '</span><span class="grow"><b>' + esc(b.data.name) + '</b><small>' + esc([b.data.useTime, b.data.type].filter(Boolean).join('，')) + '</small></span>' + icon('chevron-right', 20) + '</button>').join('') : own.length ? '' : '<p class="cap none">這天沒有票券</p>') + '</div><p class="cap" id="off"></p></section>';
     if (rt.rows.length) h += '<section><h2 class="sec">' + (isToday ? '今天' : '這天') + '怎麼走</h2>' + DD.timeline(o, dy, rt, st.open, (r) => {
       const x = r.s.data, i = rt.rows.indexOf(r), pv = i ? rt.rows[i - 1].s.data : DD.startBase(o, day), tk = o.bookings.filter((b) => b.data.ref === r.s.id);
       return DD.reportHTML(o, r.s) + DD.hoursP(r.s, date) + tk.map((b) => '<button class="lnb" data-tk="' + b.id + '">' + icon('ticket', 18) + esc(b.data.name) + icon('chevron-right', 18) + '</button>').join('') +
@@ -59,7 +60,7 @@
     const at = isToday ? rt.rows.filter((r) => r.arrive <= mins).pop() : null;
     TH.kit((T) => view.contains(cur) && T.today(view, o, { day, date, live: isToday, rt, next: next && next.s.data, nextOut: next && next.leg ? D.T(next.arrive - next.leg.min) : '', here: at ? at.s.data : null, start: DD.startBase(o, day), hotel: DD.nights(o, day) })).catch(() => {});
     if (date) DD.wx(o, date).then((w) => { const e = view.querySelector('#wx'); if (w && e) { e.hidden = false; e.innerHTML = icon('cloud-sun', 18) + esc(w.txt); } }).catch(() => {});
-    if (o.bookings.some((b) => (b.data.files || []).length)) DD.prefetch(o).then((m) => { const e = view.querySelector('#off'); if (e) e.innerHTML = m ? '還有 ' + m + ' 張票面沒存到手機，連上網路再打開這頁' : icon('check', 15) + '票面都存在手機了，沒網路也打得開'; });
+    if (o.bookings.concat(o.mine, o.coupons).some((b) => (b.data.files || []).length)) DD.prefetch(o).then((m) => { const e = view.querySelector('#off'); if (e) e.innerHTML = m ? '還有 ' + m + ' 張票面沒存到手機，連上網路再打開這頁' : icon('check', 15) + '票面都存在手機了，沒網路也打得開'; });
   }
   TH.register({ id: 'today', title: '今天', tab: null, parent: 'trips', render });
   TH.events.on('sync.pulled', () => { if (/^#\/?(today|before|plan\/[^/]+(\/\d+)?$)/.test(location.hash) && document.getElementById('sheet').hidden) TH.render(); });

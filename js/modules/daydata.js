@@ -16,12 +16,12 @@
   DD.load = async function (tripId) {
     const t = await TH.docs.get(tripId); if (!t || t.deleted) return null;
     const get = (k) => TH.docs.list(k, { trip: tripId, asc: true });
-    const [stops, tracks, members, bookings, reports, todos, places, notes] = await Promise.all([get('stop'), get('track'), get('member'), get('booking'), get('report'), get('todo'), TH.docs.list('place'), get('note')]);
+    const [stops, tracks, members, bookings, reports, todos, places, notes, mineAll, coupons] = await Promise.all([get('stop'), get('track'), get('member'), get('booking'), get('report'), get('todo'), TH.docs.list('place'), get('note'), get('mine'), get('coupon')]);
     tracks.sort((a, b) => (a.data.order || 0) - (b.data.order || 0));
     const st = await TH.settings.all(), p = st.role ? null : await TH.people.me(), pid = st.personId || (p ? p.id : '');
     const me = members.find((m) => pid && m.data.personId === pid) || null;
     const base = (t.data.plan && t.data.plan.base) || null, dw = {}; places.forEach((x) => { if (x.data.dwell) dw[x.id] = x.data.dwell; });
-    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, notes, me, base, dw, stepLimit: st.stepLimit || 18000, stepMin: st.stepMin == null ? 15000 : +st.stepMin, edit: st.role !== 'viewer' };
+    return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, notes, mine: mineAll.filter((b) => !b.priv || b.priv === 'owner' || b.priv === pid), coupons, me, base, dw, stepLimit: st.stepLimit || 18000, stepMin: st.stepMin == null ? 15000 : +st.stepMin, edit: st.role !== 'viewer' };
   };
   const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
   /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
@@ -68,8 +68,7 @@
   };
   DD.prefetch = async function (o) {
     let miss = 0;
-    if (!o.edit) return 0;
-    for (const b of o.bookings) for (const ref of b.data.files || []) { try { await DD.file(b, ref); } catch (e) { miss++; } }
+    for (const b of (o.edit ? o.bookings : []).concat(o.mine, o.coupons)) for (const ref of b.data.files || []) { try { await DD.file(b, ref); } catch (e) { miss++; } }
     return miss;
   };
 
@@ -133,13 +132,19 @@
   DD.reportHTML = (o, s) => o.reports.filter((r) => r.data.target === s.id).slice(-2).map((r) => { const d = new Date(r.data.at); return '<div class="note amber sm">' + icon('flag', 18) + '<span><b>' + esc(r.data.kinds.concat(r.data.note || []).join('、')) + '</b><br><small>' + esc(r.data.by || '同行的人') + ' 回報，' + (d.getMonth() + 1) + '/' + d.getDate() + '</small></span></div>'; }).join('');
 
   /* ---------- 筆記：行程卡上看得到，寫和改在 js/modules/notes.js（用到才載入） ---------- */
-  let nk = null;
+  let nk = null, mk = null;
+  /* 我的票券、優惠券：畫面在 js/modules/mine.js（用到才載入） */
+  DD.mineKit = (f) => (mk = mk || new Promise((ok, no) => { const e = document.createElement('script'); e.src = 'js/modules/mine.js'; e.onload = ok; e.onerror = () => { mk = null; no(new Error('這個功能還沒存到手機，連上網路再試一次')); }; document.head.append(e); })).then(() => f(TH.mine)).catch((e) => TH.toast(e.message, 3000));
+  /* 這一站用得到的優惠券：指定這張卡，或店名對得上；用過、過期的不出現 */
+  const plain = (t) => String(t || '').toLowerCase().replace(/[\s・･\-]/g, '');
+  DD.couponsOf = (o, s) => o.coupons.filter((b) => { const x = b.data, k = plain(x.store); return !x.used && !(x.until && x.until < DD.today()) && (x.ref === s.id || (k.length > 1 && (plain(s.data.name) + '|' + plain(s.data.ja)).includes(k))); });
+  DD.couponHTML = (o, s) => DD.couponsOf(o, s).map((b) => '<button class="lnb" data-cp="' + b.id + '">' + icon('tag', 18) + esc(b.data.name) + icon('chevron-right', 18) + '</button>').join('');
   DD.noteKit = (f) => (nk = nk || new Promise((ok, no) => { const e = document.createElement('script'); e.src = 'js/modules/notes.js'; e.onload = ok; e.onerror = () => { nk = null; no(new Error('筆記功能還沒存到手機，連上網路再試一次')); }; document.head.append(e); })).then(() => f(TH.notes)).catch((e) => TH.toast(e.message, 3000));
   DD.noteRow = (o, n, lost) => { const d = new Date(n.data.at), k = o.edit ? 'button' : 'div'; return '<' + k + ' class="ntr"' + (o.edit ? ' data-nt="' + n.id + '"' : '') + '><span>' + esc(n.data.text) + '</span><small>' + esc([lost && n.data.name, n.data.by || '同行的人', (d.getMonth() + 1) + '/' + d.getDate()].filter(Boolean).join('，')) + '</small></' + k + '>'; };
   /* 重排行程會把同一個地方刪掉再建一張新卡：原本那張不在了，就接到同名的第一張 */
   DD.notesOf = (o, s) => (o.notes || []).filter((n) => { const t = n.data.target; if (!t || t === s.id) return !!t; return !!n.data.name && n.data.name === s.data.name && !o.stops.some((x) => x.id === t) && o.stops.find((x) => x.data.name === n.data.name) === s; });
   DD.notesHTML = (o, s) => DD.notesOf(o, s).map((n) => DD.noteRow(o, n)).join('') + (o.edit ? '<button class="lnb" data-nn="' + s.id + '">' + icon('pencil', 18) + '寫筆記' + icon('plus', 18) + '</button>' : '');
-  DD.bindNotes = (view, o) => { const stop = (id) => o.stops.find((s) => s.id === id); view.querySelectorAll('[data-nn]').forEach((b) => (b.onclick = () => DD.noteKit((T) => T.edit(o, stop(b.dataset.nn))))); view.querySelectorAll('[data-nt]').forEach((b) => (b.onclick = () => { const n = o.notes.find((x) => x.id === b.dataset.nt); DD.noteKit((T) => T.edit(o, stop(n.data.target), n)); })); };
+  DD.bindNotes = (view, o) => { view.querySelectorAll('[data-cp]').forEach((b) => (b.onclick = () => DD.mineKit((T) => T.coupon(o, o.coupons.find((x) => x.id === b.dataset.cp))))); view.querySelectorAll('[data-mn]').forEach((b) => (b.onclick = () => DD.mineKit((T) => T.view(o, o.mine.find((x) => x.id === b.dataset.mn))))); const stop = (id) => o.stops.find((s) => s.id === id); view.querySelectorAll('[data-nn]').forEach((b) => (b.onclick = () => DD.noteKit((T) => T.edit(o, stop(b.dataset.nn))))); view.querySelectorAll('[data-nt]').forEach((b) => (b.onclick = () => { const n = o.notes.find((x) => x.id === b.dataset.nt); DD.noteKit((T) => T.edit(o, stop(n.data.target), n)); })); };
 
   DD.nav = (x, from, walk) => 'https://www.google.com/maps/dir/?api=1' + (D.located(from) ? '&origin=' + from.lat + ',' + from.lng : '') + '&destination=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&destination_place_id=' + encodeURIComponent(x.gid) : '') + '&travelmode=' + (walk ? 'walking' : 'transit');
   DD.isWalk = (l) => !!l && (l.walk || l.mode === '走路');
@@ -175,7 +180,7 @@
       const x = r.s.data, k = TH.look.kind(x), art = TH.look.art(x), own = art && window.TH_ART.BY[art], img = own && own.day ? window.TH_ART.url(art) : k === 'sight' && !art ? TH.look.sceneOf(x, o.d) : '', ph = TH.guide ? TH.guide.photos(x)[0] : null, big = !!(ph || (img && x.must)), n = route.rows.indexOf(r) + 1;
       h += '<div class="st k-' + k + (on ? ' on' : '') + (x.must ? ' mu' : '') + '" id="c_' + r.s.id + '"><i class="no">' + n + '</i><div class="vcard">' + (big ? '<div class="pic' + (ph ? ' ph' : '') + '"><img src="' + esc(ph ? ph.url : img) + '" alt=""' + (ph ? ' loading="lazy"' : '') + '>' + (x.must ? '<span class="vt must">必去</span>' : '') + (ph ? '<small class="cr">' + TH.guide.credit(ph) + '</small>' : '') + '</div>' : '') +
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
-        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + (TH.guide ? TH.guide.btn(x, r.s.id) : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + DD.notesHTML(o, r.s) + more(r) + '</div>' : '') + '</div></div>';
+        '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + (TH.guide ? TH.guide.btn(x, r.s.id) : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + DD.couponHTML(o, r.s) + DD.notesHTML(o, r.s) + more(r) + '</div>' : '') + '</div></div>';
     });
     if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span>' + plus(route.rows.length) + '</div>'; else if (o.ins && route.rows.length) h += '<div class="lg nl"><span></span>' + plus(route.rows.length) + '</div>';
     if (E.end && route.rows.length) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '', true);

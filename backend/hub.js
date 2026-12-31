@@ -7,7 +7,7 @@ var HUB_EXPORT = (function () {
   'use strict';
   var RANK = { viewer: 1, editor: 2, owner: 3 };
   var KINDS = ['trip', 'member', 'place', 'source', 'souvenir', 'stop', 'booking', 'watch', 'expense', 'photo', 'event',
-    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather', 'shot', 'note'];
+    'person', 'track', 'meet', 'leg', 'todo', 'fest', 'vote', 'change', 'check', 'visit', 'rating', 'phrase', 'pack', 'art', 'report', 'conflict', 'gather', 'shot', 'note', 'mine', 'coupon'];
   var SENSITIVE = ['confirmCode', 'privateNote', 'files']; // 只能看的人收不到這些欄位
   var MAX_JSON = 45000; // 試算表一格最多 5 萬字
   var RADAR_SHEET = '1Yoe2-8CTtU0AMxvrW73zQKfGJktvl8UiL8H8nF-kqAE';   // 機票雷達（價格紀錄、追蹤城市）
@@ -98,7 +98,7 @@ var HUB_EXPORT = (function () {
     });
     return !!folder;
   }
-  function privKey_(doc) { return { booking: 'files', expense: 'shots', shot: 'files' }[doc.kind] || ''; }
+  function privKey_(doc) { return { booking: 'files', expense: 'shots', shot: 'files', mine: 'files', coupon: 'files' }[doc.kind] || ''; }
 
   /* ---------- 離線修改合併：base＝手機改之前看到的版本 ----------
    * 兩邊改不同欄位 → 自動合併；改同一欄位成不同值 → 先留雲端版，另存一筆 conflict 讓使用者選。 */
@@ -141,8 +141,18 @@ var HUB_EXPORT = (function () {
         fields: clash.map(function (c) { return JSON.stringify(c).length > 6000 ? { field: c.field, mine: '（內容太長）', theirs: '（內容太長）' } : c; }) } };
   }
 
+  /* ---------- 我的票券（kind='mine'）：文件的 priv＝誰的，只送給本人 ----------
+   * 擁有者的主手機沒有成員編號，用親友名單裡的「我」；還沒填名字時先記成 owner，之後照樣認得 */
+  function mineKeys_(t, who) {
+    if (who.role !== 'owner' && !who.member) return [];
+    var own = ''; for (var i = 0; i < t.rows.length && !own; i++) if (t.rows[i][1] === 'person' && !t.rows[i][5] && (JSON.parse(t.rows[i][3]).data || {}).isOwner) own = t.rows[i][0];
+    if (who.role === 'owner') return own ? [own, 'owner'] : ['owner'];
+    return who.member === own ? [own, 'owner'] : [who.member];
+  }
+  function isMine_(keys, doc) { return !!doc.priv && keys.indexOf(doc.priv) >= 0; }
+
   function clean_(doc, who) {
-    if (who.role !== 'viewer' || !doc.data) return doc;
+    if (who.role !== 'viewer' || !doc.data || doc.kind === 'mine' || doc.kind === 'coupon') return doc;   // 自己的票券、大家的優惠券：只能看的人也打得開
     var c = JSON.parse(JSON.stringify(doc));
     SENSITIVE.forEach(function (k) { delete c.data[k]; });
     return c;
@@ -1711,7 +1721,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 94 }; },
+    'ping': function () { return { pong: true, version: 96 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2595,11 +2605,11 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     'sync.pull': function (a, who) {
       need_(who, 'viewer');
       /* 時間在讀之前記，查的時候再往回多看 1 分鐘：讀的當下別人剛好在寫，下次才拿得到（審查 A2）。重複拿到的 App 會略過 */
-      var since = Number(a.since) || 0, from = since - 60000, at = Date.now(), t = readDocs_(), out = [];
+      var since = Number(a.since) || 0, from = since - 60000, at = Date.now(), t = readDocs_(), out = [], keys = mineKeys_(t, who);
       t.rows.forEach(function (r) {
         if (Number(r[4]) > from) {
           var doc = JSON.parse(r[3]);
-          if (inScope_(who, doc)) out.push(clean_(doc, who));
+          if (inScope_(who, doc) && (doc.kind !== 'mine' || isMine_(keys, doc))) out.push(clean_(doc, who));
         }
       });
       return { docs: out, serverTime: at };
@@ -2624,8 +2634,10 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       use_('tr'); return { text: LanguageApp.translate(t, a.sl, a.tl) };
     },
     'files.get': function (a, who) {
-      need_(who, 'editor');
+      need_(who, 'viewer');
       var t = readDocs_(), i = t.index[a.id], doc = i === undefined ? null : JSON.parse(t.rows[i][3]);
+      if (!doc || doc.kind !== 'mine' && doc.kind !== 'coupon') need_(who, 'editor');
+      if (doc && doc.kind === 'mine' && !isMine_(mineKeys_(t, who), doc)) throw new Error('找不到這張票券');
       if (!doc || !privKey_(doc) || doc.deleted || !inScope_(who, doc)) throw new Error('找不到這張票券');
       if (((doc.data || {})[privKey_(doc)] || []).indexOf(a.ref) < 0 || !/^priv:/.test(a.ref)) throw new Error('找不到這個檔案');
       var b = DriveApp.getFileById(a.ref.slice(5)).getBlob();
@@ -2639,12 +2651,18 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       var docs = a.docs || [], conflicts = [], saved = [], errors = [], merged = [], back = [], by = who.member || who.role;
       var lock = LockService.getScriptLock(); lock.waitLock(20000);
       try {
-        var t = readDocs_(); t.later = {};
+        var t = readDocs_(), keys = mineKeys_(t, who); t.later = {};
         docs.forEach(function (doc) {
           try {
             if (!doc || !/^[a-z]{3}_[0-9A-Z]{26}$/.test(doc.id) || KINDS.indexOf(doc.kind) < 0) throw new Error('格式不對');
             if (!inScope_(who, doc)) throw new Error('不在可編輯的旅程內');
-            if (who.role === 'viewer') {   // 只收自己的加入時間，其他欄位和其他資料一律不收
+            var had = t.index[doc.id] === undefined ? null : JSON.parse(t.rows[t.index[doc.id]][3]), mine = doc.kind === 'mine', drop = [];
+            if (mine || (had && had.kind === 'mine')) {   // 我的票券：別人的不能改，也不回傳內容；優先於下面的權限判斷，只能看的人也能放自己的
+              if (!keys.length) throw new Error('這支手機還沒連到你的名字，請先加入');
+              if (!mine || (had && (had.kind !== 'mine' || !isMine_(keys, had)))) throw new Error('不能修改這一項');
+              if (!doc.trip) throw new Error('格式不對');
+            }
+            if (who.role === 'viewer' && !mine) {   // 只收自己的加入時間，其他欄位和其他資料一律不收
               var pi = t.index[doc.id], pd = doc.id === who.member && pi !== undefined ? JSON.parse(t.rows[pi][3]) : null;
               if (!pd || pd.kind !== 'person' || pd.deleted) throw new Error('只能看，不能修改');
               if (!pd.data.joinedAt && (doc.data || {}).joinedAt) { pd.data.joinedAt = pd.updated = Date.now(); pd.v = Number(pd.v) + 1; pd.updatedBy = by; writeDoc_(t, pd); }
@@ -2657,6 +2675,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
               if (!base && Number(doc.v) <= Number(old.v)) { conflicts.push(doc.id); back.push(old); return; } // 別人先改過
               if (base && Number(base.v) !== Number(old.v)) {
                 var r = mergeDoc_(old, doc); clash = r.clash; isMerge = true; out = r.doc;
+                if (mine) {   // 同一個人兩支手機：以剛送來的為準，不開衝突（衝突那一筆大家都看得到）
+                  clash.forEach(function (c) { if (c.field === '_deleted') { if (!doc.deleted) out = JSON.parse(JSON.stringify(doc)); } else out.data[c.field] = c.mine === null ? '' : c.mine; }); clash = [];
+                }
                 if (same_(out.data, old.data) && !!out.deleted === !!old.deleted) {   // 沒有新東西要寫（例如重送、或全部衝突）
                   if (clash.length) writeDoc_(t, conflictDoc_(old, doc, clash, by));
                   (clash.length ? conflicts : merged).push(doc.id); back.push(old); return;
@@ -2665,11 +2686,17 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
               }
             }
             delete out.base; delete out.dirty;
+            if (mine) {
+              out.priv = had ? had.priv : keys[0]; if (out.deleted) out.data = { files: [] };
+              drop = ((had && had.data && had.data.files) || []).filter(function (x) { return /^priv:/.test(x) && (out.data.files || []).indexOf(x) < 0; });
+            } else delete out.priv;
+            if (out.kind === 'person' && who.role !== 'owner' && out.data) { if (had && (had.data || {}).isOwner) out.data.isOwner = true; else delete out.data.isOwner; }   // 誰是擁有者只有擁有者能標，不然能看到他的私人票券
             var img = storePrivate_(out, a.priv); img = storeImages_(out) || img;
             out.updated = Date.now(); // 用後端時間，手機時間不準也不會漏同步
             out.updatedBy = by;
             if (JSON.stringify(out).length > MAX_JSON) throw new Error('資料太大');
             writeDoc_(t, out);
+            drop.forEach(function (x) { try { DriveApp.getFileById(x.slice(5)).setTrashed(true); } catch (e) {} });   // 刪掉的入境 QR、證件不留檔
             if (clash.length) { writeDoc_(t, conflictDoc_(old, doc, clash, by)); conflicts.push(doc.id); } else if (isMerge) merged.push(doc.id); else saved.push(doc.id);
             if (isMerge || img) back.push(out);
           } catch (e) { errors.push({ id: doc && doc.id, error: String(e.message || e) }); conflicts.push(doc && doc.id); }
