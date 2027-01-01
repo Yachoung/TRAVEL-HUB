@@ -26,15 +26,15 @@
   const RATE = { 日本: ['円', (k) => Math.round(Math.max(190, 150 + 17 * k) / 10) * 10], 韓國: ['韓元', (k) => 1550 + Math.max(0, Math.ceil((k - 10) / 5)) * 100], 台灣: ['元', (k) => Math.round(Math.max(20, 12 + 1.5 * k) / 5) * 5] };
   function fare(country, legs) {
     const c = Object.keys(RATE).find((k) => String(country || '').includes(k)); if (!c) return null; let sum = 0;
-    legs.forEach((l) => { if (!l || /走路|飛機|航空/.test(l.mode || '') || l.walk || !(l.km > 1.2)) return; sum += /計程車|包車|開車/.test(l.mode || '') && c === '日本' ? Math.round((500 + 420 * Math.max(0, l.km - 1)) / 100) * 100 : RATE[c][1](l.km); });
-    return { cur: RATE[c][0], sum };
+    legs.forEach((l) => { if (!l || l.car || /走路|飛機|航空/.test(l.mode || '') || l.walk || !(l.km > 1.2)) return; sum += /計程車|包車|開車/.test(l.mode || '') && c === '日本' ? Math.round((500 + 420 * Math.max(0, l.km - 1)) / 100) * 100 : RATE[c][1](l.km); });
+    return { cur: RATE[c][0], sum, car: legs.some((l) => l && l.car) };
   }
   const hm = (n) => { n = Math.round(n); return n >= 60 ? Math.floor(n / 60) + ' 小時' + (n % 60 ? ' ' + (n % 60) + ' 分' : '') : n + ' 分'; }, sign = (n, f) => (n > 0 ? '+' : n < 0 ? '−' : '') + f(Math.abs(n));
   /** a、b：{go, start, end, steps, see, fare, cost, stops} → [{k, name, was, now, diff, good}]；good：1 變好、-1 變差、0 不分 */
   function compare(a, b) {
     const R = [], add = (k, name, was, now, d, f, less) => R.push({ k, name, was, now, diff: d ? sign(d, f) : '不變', good: !d || less == null ? 0 : (d < 0) === less ? 1 : -1 });
     add('go', '交通時間', hm(a.go), hm(b.go), Math.round(b.go) - Math.round(a.go), hm, true);
-    if (a.fare && b.fare) add('fare', '交通費（估）', a.fare.sum.toLocaleString('en-US') + ' ' + a.fare.cur, b.fare.sum.toLocaleString('en-US') + ' ' + b.fare.cur, b.fare.sum - a.fare.sum, (n) => n.toLocaleString('en-US') + ' ' + b.fare.cur, true);
+    if (a.fare && b.fare) add('fare', a.fare.car || b.fare.car ? '車資（不含租車、油錢）' : '交通費（估）', a.fare.sum.toLocaleString('en-US') + ' ' + a.fare.cur, b.fare.sum.toLocaleString('en-US') + ' ' + b.fare.cur, b.fare.sum - a.fare.sum, (n) => n.toLocaleString('en-US') + ' ' + b.fare.cur, true);
     if (a.cost && b.cost && (a.cost.sum || b.cost.sum)) add('cost', '門票、餐費（有填的）', a.cost.sum.toLocaleString('en-US') + ' ' + b.cost.cur, b.cost.sum.toLocaleString('en-US') + ' ' + b.cost.cur, b.cost.sum - a.cost.sum, (n) => n.toLocaleString('en-US') + ' ' + b.cost.cur, true);
     add('all', '全天時間', hm(a.end - a.start), hm(b.end - b.start), Math.round(b.end - b.start) - Math.round(a.end - a.start), hm, null);
     add('end', '結束時間', T(a.end), T(b.end), Math.round(b.end) - Math.round(a.end), (n) => hm(n), null); const e = R[R.length - 1]; if (b.end !== a.end && e.diff !== '不變') e.diff = (b.end > a.end ? '晚 ' : '早 ') + hm(Math.abs(b.end - a.end));

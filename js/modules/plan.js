@@ -560,5 +560,5 @@
   });
   /** 幫第 i 處住宿找飯店 */
   const hotelFor = async (tripId, i) => { const t = await TH.docs.get(tripId), b = ((t.data.plan || {}).bases || [])[i]; W[tripId] = { step: 3, areas: (t.data.plan && t.data.plan.areas) || [], picked: {}, base: b && !b.guess ? { name: b.name, lat: b.lat, lng: b.lng, hotel: true } : null, lib: {}, stay: b ? i : null }; TH.go('#/plan/' + tripId + '/wizard/3'); };
-  TH.plan = { hotelFor, centerOf, draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
+  TH.plan = { realLeg, hotelFor, centerOf, draft, leg, km, legOf, legKey, insideOf, stayOf, hhmm, dayCount, dateOf, crowdHTML, findFood, stepLimitOf };
 })();

@@ -23,7 +23,9 @@
     const base = (t.data.plan && t.data.plan.base) || null, dw = {}; places.forEach((x) => { if (x.data.dwell) dw[x.id] = x.data.dwell; });
     return { t, d: t.data, id: tripId, n: TH.plan.dayCount(t.data), stops, tracks, members, bookings, reports, todos, places, notes, mine: mineAll.filter((b) => !b.priv || b.priv === 'owner' || b.priv === pid), coupons, me, base, dw, stepLimit: st.stepLimit || 18000, stepMin: st.stepMin == null ? 15000 : +st.stepMin, edit: st.role !== 'viewer' };
   };
-  const fn = { leg: (a, b, rt) => TH.plan.legOf(a, b, rt), steps: (x) => TH.plan.insideOf(x) };
+  /* 每天的交通方式、租車還車（js/lib/ride.js） */
+  const RD = window.TH_RIDE, RP = { km: (a, b) => TH.plan.km(a, b), est: (a, b) => TH.plan.leg(a, b), real: (a, b, rt) => TH.plan.realLeg(a, b, rt), same: (a, b, rt) => rt.k === TH.plan.legKey(a, b) };
+  DD.ride = (o) => RD.resolve(o.stops, o.n, o.d.plan);
   /** 換飯店：trip.plan.bases = [{name, lat, lng, from, to}]，from～to 是「住第幾天晚上」。沒設就整趟同一間 */
   DD.nights = (o, d) => { const L = (o.d.plan && o.d.plan.bases) || []; return L.length ? L.find((b) => d >= b.from && d <= b.to) || null : o.base; };
   DD.startBase = (o, d) => DD.nights(o, ((o.d.plan && o.d.plan.bases) || []).length ? d - 1 : d);
@@ -34,12 +36,12 @@
     const start = day === 1 && hub(L[0]) ? null : DD.startBase(o, day), end = day === o.n && (hub(L[L.length - 1]) || ((o.d.plan && o.d.plan.bases) || []).length) ? null : DD.nights(o, day), swap = !!(start && end && !same(start, end));
     return { start, end, swap, missing: !end && day < o.n && L.length > 0, last: day === o.n, drop: L.findIndex((s) => TH.look.kind(s.data) === 'hotel') };
   };
-  DD.day = (o, day) => { const t = ((o.d.plan && o.d.plan.times) || {})[day]; return D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.ends(o, day).start, fn, DD.ends(o, day).end, t && t.start ? D.M(t.start) : null); };
+  DD.day = (o, day) => { const t = ((o.d.plan && o.d.plan.times) || {})[day]; return D.day(o.stops.filter((s) => s.data.day === day), o.tracks.filter((x) => x.data.day === day), DD.ends(o, day).start, RD.maker(RP, DD.ride(o), day, DD.startBase(o, day), (x) => TH.plan.insideOf(x)), DD.ends(o, day).end, t && t.start ? D.M(t.start) : null); };
   /** 整趟檢查（規則在 js/lib/tripcheck.js）。分開走時每條路線都查，同樣的只列一次 */
   DD.tripCheck = (o) => {
     const mk = (pick) => window.TH_TRIPCHECK.run({ n: o.n, bases: (o.d.plan && o.d.plan.bases) || [], days: Array.from({ length: o.n }, (_, i) => {
       const day = i + 1, e = DD.ends(o, day), all = DD.day(o, day).routes, rt = all[pick] || all[0];
-      return { day, start: e.start, end: e.end, swap: e.swap, last: e.last, out: rt.start, home: rt.end, back: rt.back && { min: rt.back.min, set: !!rt.back.real }, rows: rt.rows.map((r) => { const x = r.s.data; return { id: r.s.id, name: x.name, kind: TH.look.kind(x), lat: x.lat, lng: x.lng, arrive: r.arrive, leave: r.leave, eta: r.eta, bagOk: !!x.bagOk || x.meal === '早餐', plane: !!r.leg && TH.look.legIcon(r.leg) === 'plane', leg: r.leg && { min: r.leg.min, set: !!(r.leg.set || r.leg.real) } }; }) };
+      return { day, start: e.start, end: e.end, swap: e.swap, last: e.last, out: rt.start, home: rt.end, back: rt.back && { min: rt.back.min, set: !!(rt.back.real || rt.back.car) }, rows: rt.rows.map((r) => { const x = r.s.data; return { id: r.s.id, name: x.name, kind: TH.look.kind(x), lat: x.lat, lng: x.lng, arrive: r.arrive, leave: r.leave, eta: r.eta, bagOk: !!x.bagOk || x.meal === '早餐' || !!(r.leg && r.leg.car), plane: !!r.leg && TH.look.legIcon(r.leg) === 'plane', leg: r.leg && { min: r.leg.min, set: !!(r.leg.set || r.leg.real || r.leg.car) } }; }) };
     }) });
     const most = Math.max(1, ...Array.from({ length: o.n }, (_, i) => o.tracks.filter((t) => t.data.day === i + 1).length)), seen = {}, out = [];
     for (let k = 0; k < most; k++) mk(k).forEach((c) => { const key = [c.day, c.title, c.id].join('|'); if (!seen[key]) { seen[key] = 1; out.push(c); } });
@@ -146,7 +148,8 @@
   DD.notesHTML = (o, s) => DD.notesOf(o, s).map((n) => DD.noteRow(o, n)).join('') + (o.edit ? '<button class="lnb" data-nn="' + s.id + '">' + icon('pencil', 18) + '寫筆記' + icon('plus', 18) + '</button>' : '');
   DD.bindNotes = (view, o) => { view.querySelectorAll('[data-cp]').forEach((b) => (b.onclick = () => DD.mineKit((T) => T.coupon(o, o.coupons.find((x) => x.id === b.dataset.cp))))); view.querySelectorAll('[data-mn]').forEach((b) => (b.onclick = () => DD.mineKit((T) => T.view(o, o.mine.find((x) => x.id === b.dataset.mn))))); const stop = (id) => o.stops.find((s) => s.id === id); view.querySelectorAll('[data-nn]').forEach((b) => (b.onclick = () => DD.noteKit((T) => T.edit(o, stop(b.dataset.nn))))); view.querySelectorAll('[data-nt]').forEach((b) => (b.onclick = () => { const n = o.notes.find((x) => x.id === b.dataset.nt); DD.noteKit((T) => T.edit(o, stop(n.data.target), n)); })); };
 
-  DD.nav = (x, from, walk) => 'https://www.google.com/maps/dir/?api=1' + (D.located(from) ? '&origin=' + from.lat + ',' + from.lng : '') + '&destination=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&destination_place_id=' + encodeURIComponent(x.gid) : '') + '&travelmode=' + (walk ? 'walking' : 'transit');
+  DD.nav = (x, from, walk) => 'https://www.google.com/maps/dir/?api=1' + (D.located(from) ? '&origin=' + from.lat + ',' + from.lng : '') + '&destination=' + encodeURIComponent(D.located(x) ? x.lat + ',' + x.lng : x.ja || x.name) + (x.gid ? '&destination_place_id=' + encodeURIComponent(x.gid) : '') + '&travelmode=' + (typeof walk === 'string' ? walk : walk ? 'walking' : 'transit');
+  DD.how = (l) => RD.how(l);
   DD.isWalk = (l) => !!l && (l.walk || l.mode === '走路');
   DD.legTxt = (l) => l.mode + (l.note ? '，' + l.note : '，約 ' + (l.min >= 60 ? Math.floor(l.min / 60) + ' 小時' + (l.min % 60 ? ' ' + (l.min % 60) + ' 分' : '') : l.min + ' 分'));
 
@@ -167,13 +170,15 @@
     const day = route.rows.length ? route.rows[0].s.data.day : 0, E = DD.ends(o, day), plan = o.d.stage !== 'review', gapTxt = (m) => (m >= 60 ? Math.floor(m / 60) + ' 小時' + (m % 60 ? ' ' + (m % 60) + ' 分' : '') : m + ' 分');
     const swp = (b) => { if (!o.edit || !plan || !TH.hotels) return ''; const L = TH.stays.list(o), i = L.findIndex((x) => x.name === b.name && (b.from == null || x.from === b.from)); return i < 0 ? '' : '<button class="mini" data-go="#/hotels/' + o.id + '/' + i + '">更換</button>'; }, cost = (b) => (b.h && b.h.total ? 'NT$ ' + Math.round(TH.hotels ? TH.hotels.total(o, TH.stays.list(o).find((x) => x.name === b.name && (b.from == null || x.from === b.from)) || b) || b.h.total : b.h.total).toLocaleString('en-US') + '，' + (b.h.cls ? b.h.cls + ' 星，' : '') + (b.h.big ? esc(b.h.big.name) + ' ' + window.TH_HOTEL.say(b.h.big.km) : '') : '');
     const hotel = (b, at, head, sub, end) => '<div class="st bed"><i class="no">' + icon('hotel', 15) + '</i><div class="vcard"><span class="grow"><span class="tm">' + at + '<em>' + head + '</em></span><b>' + esc(b.name || '住宿') + '</b>' + (sub ? '<span class="nt">' + sub + '</span>' : '') + (end && cost(b) ? '<span class="nt">' + cost(b) + '</span>' : '') + '</span>' + (end ? swp(b) : '') + '</div></div>';
+    /* 每一段點了可以換怎麼去（js/modules/ride.js） */
+    const RL = DD.ride(o), RW = (id) => (o.ins ? ' class="rw" role="button" tabindex="0" data-ride="' + id + '"' : ''), tail = (l, r) => (!plan ? '' : (l.pend ? '<small class="rwn">路線待查</small>' : '') + (r && r.off ? '<small class="rwn">這段查到的是' + r.off + '，先照原本的</small>' : '') + (l.warn ? '<small class="rwn">' + esc(l.warn) + '</small>' : ''));
     let h = '<div class="vtl">';
     if (E.start && route.rows.length) h += hotel(E.start, D.T(route.start), '出發', E.swap ? '今天換飯店，退房帶行李' : E.last ? '退房，帶行李出發' : '');
     const plus = (i) => (o.ins ? '<button class="ins" data-ins="' + i + '" aria-label="在這裡加行程">' + icon('plus', 18) + '</button>' : '');
     route.rows.forEach((r, ri) => {
       const gap = ri && r.fixed && plan && !(r.leg && TH.look.legIcon(r.leg) === 'plane') ? r.arrive - r.eta : 0;
       if (gap >= 20) h += '<div class="lg gap"><i>' + icon('clock', 16) + '</i><span>' + (r.leg && r.leg.set && !DD.isWalk(r.leg) ? '等車或自由活動 ' : '自由活動 ') + gapTxt(gap) + '</span></div>';
-      if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + '</span>' + plus(ri) + '</div>';
+      if (r.leg) h += '<div class="lg' + (r.leg.set ? ' big' : '') + '"><i>' + icon(TH.look.legIcon(r.leg), 16) + '</i><span' + RW(r.s.id) + '>' + (r.leg.set && r.leg.note ? '<b>' + esc(r.leg.mode) + '</b><small>' + esc(r.leg.note) + '</small>' : esc(DD.legTxt(r.leg))) + tail(r.leg, RL.leg[r.s.id]) + '</span>' + plus(ri) + '</div>';
       else if (o.ins) h += '<div class="lg nl"><span>' + (r.unknown ? '交通時間算不出來' : '') + '</span>' + plus(ri) + '</div>';
       else if (r.unknown && o.d.stage !== 'review') h += '<div class="lg"><i>' + icon('circle-help', 16) + '</i><span>交通時間算不出來</span></div>';
       const on = open === r.s.id;
@@ -182,7 +187,7 @@
         '<button class="sh" data-open="' + r.s.id + '" aria-expanded="' + on + '">' + (big ? '' : img ? '<img class="th" src="' + img + '" alt="">' : TH.look.thumb(x)) +
         '<span class="grow"><span class="tm">' + D.T(r.arrive) + (r.fixed ? '' : '<small>左右</small>') + '<em>' + esc(TH.look.what(x, r.arrive)) + '</em></span><b>' + esc(x.name) + '</b>' + (x.note && !on ? '<span class="nt">' + esc(x.note) + '</span>' : '') + (on ? '' : TH.look.todo(x)) + '<span class="tgs">' + DD.tags(o, dy, r, big) + '</span></span>' + icon('chevron-down', 20) + '</button>' + (on ? '<div class="mo">' + (x.ja && x.ja !== x.name ? '<p class="cap">' + esc(x.ja) + '</p>' : '') + (x.note ? '<p>' + esc(x.note) + '</p>' : '') + (TH.guide ? TH.guide.btn(x, r.s.id) : '') + TH.look.todo(x, true) + TH.look.more(x, o.edit && r.s.id) + DD.couponHTML(o, r.s) + DD.notesHTML(o, r.s) + more(r) + '</div>' : '') + '</div></div>';
     });
-    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span>' + esc(DD.legTxt(route.back)) + '</span>' + plus(route.rows.length) + '</div>'; else if (o.ins && route.rows.length) h += '<div class="lg nl"><span></span>' + plus(route.rows.length) + '</div>';
+    if (route.back) h += '<div class="lg"><i>' + icon(TH.look.legIcon(route.back), 16) + '</i><span' + RW('back') + '>' + esc(DD.legTxt(route.back)) + tail(route.back, RL.back[day]) + '</span>' + plus(route.rows.length) + '</div>'; else if (o.ins && route.rows.length) h += '<div class="lg nl"><span></span>' + plus(route.rows.length) + '</div>';
     if (E.end && route.rows.length) h += hotel(E.end, D.T(route.end), E.start && !E.swap ? '回到住宿' : '今晚住這裡', '', true);
     else if (E.missing && plan) h += '<div class="note amber sm">' + icon('hotel', 18) + '<span><b>今晚還沒設定住哪裡</b><br>明天的出發點也會不知道</span></div>';
     return h + '</div>';

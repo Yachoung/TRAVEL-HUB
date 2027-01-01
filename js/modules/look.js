@@ -12,7 +12,7 @@
   const jp = (x, t) => (t && t.country ? /日本/.test(t.country) : x.lng == null || (+x.lng > 129 && +x.lat > 30));
   L.sceneOf = (x, t) => { if (x.art && !A.BY[x.art]) return src(x.art); const f = SC.find((q) => q[0] === cat(x)); return f && jp(x, t) ? src(f[1]) : ''; };
   /** 手繪素材（素材庫有才用）。回傳編號，沒有就空字串 */
-  L.art = (x) => { const a = A.find(x, cat(x)); return x.art || !/^(pagoda|tahoto|stone-pagoda|torii|gate|castle|shrine)$/.test(a) || x.lng == null || x.lng > 129 ? a : ''; };   // 日本樣子的塔、鳥居、城不拿去畫韓國、越南的寺廟
+  L.art = (x) => { if (x.rent && !x.art) return ''; const a = A.find(x, cat(x)); return x.art || !/^(pagoda|tahoto|stone-pagoda|torii|gate|castle|shrine)$/.test(a) || x.lng == null || x.lng > 129 ? a : ''; };   // 日本樣子的塔、鳥居、城不拿去畫韓國、越南的寺廟
   /** 小縮圖：手繪素材放在同一個米色底上，顏色才不會亂；沒有素材就用原本的圖示 */
   L.thumb = (x, size) => { const a = L.art(x); return a && A.BY[a].cat !== 'background' ? '<span class="th art"><img src="' + A.url(a) + '" alt="" loading="lazy"></span>' : a ? '<img class="th" src="' + A.url(a) + '" alt="">' : '<span class="th ic">' + icon(L.icon(x), size || 22) + '</span>'; };
   /** 水彩背景：有對得上的地方才用 */
@@ -40,7 +40,7 @@
     const pic = pics(o)[day] || '';
     return { list, title: pick.length ? pick.map((s) => s.data.name.split(/[＋（(]/)[0].trim()).join('、') : areas.length ? areas.join(' → ') : list.length ? list[0].data.name : '還沒安排', lead: (lead || list[0] || {}).data, img: pic || (fly && jp({}, o.d) ? src('flight') : L.cover(o.d, o.stops)), pic: !!pic, fly };
   };
-  L.icon = (x, at) => { const k = L.kind(x); return k === 'food' ? (/咖啡/.test(cat(x)) ? 'coffee' : 'utensils') : k === 'hotel' ? 'hotel' : k === 'move' ? (/機場|空港/.test(x.name) ? 'plane' : 'train-front') : k === 'shop' ? 'gift' : /花|公園/.test(cat(x)) ? 'sparkles' : 'landmark'; };
+  L.icon = (x, at) => { const k = L.kind(x); return k === 'food' ? (/咖啡/.test(cat(x)) ? 'coffee' : 'utensils') : k === 'hotel' ? 'hotel' : k === 'move' ? (x.rent ? 'car' : /機場|空港/.test(x.name) ? 'plane' : 'train-front') : k === 'shop' ? 'gift' : /花|公園/.test(cat(x)) ? 'sparkles' : 'landmark'; };
   L.what = (x, at) => { const k = L.kind(x); return k === 'food' ? (/咖啡|酒/.test(cat(x)) ? cat(x) : at < 630 ? '早餐' : at < 900 ? '午餐' : at < 1020 ? '點心' : '晚餐') : k === 'hotel' ? '住宿' : k === 'move' ? '交通' : cat(x); };
   L.legIcon = (l) => (DD.isWalk(l) ? 'footprints' : /航|飛|CI\d|BR\d/.test(l.mode) ? 'plane' : /渡輪|船/.test(l.mode) ? 'ship' : /計程車|開車|自駕/.test(l.mode) ? 'car' : /巴士|接駁|公車/.test(l.mode) && !/電車/.test(l.mode) ? 'bus' : 'train-front');
   /** 路線示意：照真實座標的相對位置畫，太遠的點（例如台灣的機場）不畫 */
@@ -53,7 +53,7 @@
     const g = []; p.forEach((q) => { const f = g.find((w) => Math.hypot(w.px - q.px, w.py - q.py) < 25); if (f) { if (!f.ns.includes(q.n)) f.ns.push(q.n); } else g.push({ px: q.px, py: q.py, ns: [q.n], x: q.x }); });
     let line = ''; p.forEach((q, i) => { if (!i) { line = 'M' + q.px.toFixed(1) + ' ' + q.py.toFixed(1); return; } const o = p[i - 1], mx = (o.px + q.px) / 2 + (q.py - o.py) * 0.14, my = (o.py + q.py) / 2 - (q.px - o.px) * 0.14; line += 'Q' + mx.toFixed(1) + ' ' + my.toFixed(1) + ' ' + q.px.toFixed(1) + ' ' + q.py.toFixed(1); });
     let grid = ''; for (let i = 1; i < 9; i++) grid += 'M' + i * 37 + ' 0V' + H; for (let i = 1; i < 5; i++) grid += 'M0 ' + i * 35 + 'H' + W;
-    const pt = (x) => x.lat + ',' + x.lng, mid = p.slice(1, -1).slice(0, 9).map((q) => pt(q.x)).join('|'), url = 'https://www.google.com/maps/dir/?api=1&origin=' + pt(p[0].x) + '&destination=' + pt(p[p.length - 1].x) + (mid ? '&waypoints=' + encodeURIComponent(mid) : '');
+    const pt = (x) => x.lat + ',' + x.lng, mid = p.slice(1, -1).slice(0, 9).map((q) => pt(q.x)).join('|'), url = 'https://www.google.com/maps/dir/?api=1&origin=' + pt(p[0].x) + '&destination=' + pt(p[p.length - 1].x) + (mid ? '&waypoints=' + encodeURIComponent(mid) : '') + (rows.some((r) => r.leg && r.leg.car) ? '&travelmode=driving' : '');
     return '<div class="rmap"><button class="rmo" aria-label="打開這天的地圖"></button><svg viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true"><path d="' + grid + '" stroke="#e4e6df" stroke-width="1"/><path d="' + line + '" fill="none" stroke="#1f2937" stroke-width="2" stroke-dasharray="1 6" stroke-linecap="round"/>' +
       g.map((q) => { const nn = q.ns.filter((n) => n !== '住'), t = (nn.length < q.ns.length ? '住' + (nn.length ? '·' : '') : '') + (nn.length > 2 ? nn[0] + '–' + nn[nn.length - 1] : nn.join('·')), w = t.length > 1 ? 12 + t.length * 7.5 + (t[0] === '住' ? 6 : 0) : 24; return '<rect x="' + (q.px - w / 2).toFixed(1) + '" y="' + (q.py - 12).toFixed(1) + '" width="' + w + '" height="24" rx="12" fill="' + (nn.some((n) => rows[n - 1].s.data.must) ? '#c2410c' : '#1f2937') + '" stroke="#fff" stroke-width="2"/><text x="' + q.px.toFixed(1) + '" y="' + (q.py + 4.5).toFixed(1) + '" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">' + t + '</text>'; }).join('') + '</svg><span class="rmt">' + icon('map', 16) + '看地圖</span></div><a class="rgo" target="_blank" rel="noopener" href="' + esc(url) + '">用 Google 地圖看交通路線</a>';
   };
