@@ -70,13 +70,13 @@
     };
     function leg(a, b, rt, r, end) {
       const d = P.km(a, b) * 1.3;
-      if (r.mode === 'car') { if (here(a, b) && (!ok(at) || here(at, a))) return Object.assign(walk(d), { min: 2 }); const hub = end || !!b.rent, bed = (end || /住宿|飯店/.test(b.cat || '')) && ok(at) && !here(at, b), back = ok(at) ? P.km(at, a) * 1.3 : 0, lim = back > 0.15 && foot(d) <= foot(back) + driveMin(d) + PARK ? 1.5 : NEAR; return d <= lim && !b.rent && !bed ? (d < 0.08 ? Object.assign(walk(d), { min: Math.max(1, r0(d * 14)) }) : walk(d)) : drive(a, b, rt, hub); }
+      if (r.mode === 'car') { if (here(a, b) && (!ok(at) || here(at, a))) return Object.assign(walk(d), { min: 2 }); const hub = end || !!b.rent, bed = (end || /住宿|飯店/.test(b.cat || '')) && ok(at) && !here(at, b), back = ok(at) ? P.km(at, a) * 1.3 : 0, lim = back > 0.15 && foot(d) <= foot(back) + driveMin(d) + PARK ? 1.5 : NEAR; return !r.own && d <= lim && !b.rent && !bed ? (d < 0.08 ? Object.assign(walk(d), { min: Math.max(1, r0(d * 14)) }) : walk(d)) : drive(a, b, rt, hub); }
       if (r.mode === 'walk') return Object.assign(walk(d), { real: true });
       if (r.mode === 'taxi') { const g = rt && rt.mode === 'DRIVE' && rt.min && P.same(a, b, rt) ? rt : null, m = (g ? g.min : driveMin(d)) + 5; return { mode: '計程車', min: m, steps: 200, km: g ? g.km : d, real: !!g, note: '約 ' + hm(m) + (g ? '' : '（估算）') + '，含叫車 5 分' }; }
-      if (d <= 1.2) return P.real(a, b, rt) || P.est(a, b);
+      const on = r.own && /rail|bus/.test(r.mode); if (d <= 1.2 && !on) return P.real(a, b, rt) || P.est(a, b);
       const fit = rt && (rt.pref || 'transit') === r.mode && !rt.noTransit ? P.real(a, b, rt) : null;
       if (fit) return rt.way && rt.way.length ? Object.assign(fit, { mode: '電車／巴士', note: rt.way.map((w) => [w.line, w.from && w.to ? w.from + ' → ' + w.to : ''].filter(Boolean).join(' ')).join('，轉') + '，約 ' + hm(fit.min) }) : fit;
-      const e = P.est(a, b); if (/飛機/.test(e.mode)) return e;
+      const e = d <= 1.2 ? { mode: '', min: r0(15 + d * 2.2), steps: 900, km: d } : P.est(a, b); if (/飛機/.test(e.mode)) return e;
       return Object.assign({}, e, { mode: r.mode === 'rail' ? '電車' : r.mode === 'bus' ? '巴士' : e.mode, min: r.mode === 'bus' ? r0(15 + Math.min(d, 20) * 3 + Math.max(0, d - 20) * 1.6) : e.min, pend: true });
     }
     return {
