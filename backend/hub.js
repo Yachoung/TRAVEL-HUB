@@ -618,6 +618,17 @@ var HUB_EXPORT = (function () {
     if (res.getResponseCode() !== 200) throw new Error('Google 地點服務錯誤：' + ((j.error && j.error.message) || res.getResponseCode()));
     return j;
   }
+  /** Google 地圖網址裡的店名、座標；list＝整份清單 */
+  function mapLink_(u) {
+    var o = { name: '', lat: null, lng: null, list: false }, dec = function (x) { try { return decodeURIComponent(String(x).replace(/\+/g, ' ')).trim(); } catch (e) { return ''; } }, m, c;
+    if ((m = /[?&](?:continue|link)=([^&#]+)/.exec(u)) && /google|goo\.gl/.test(dec(m[1]))) return mapLink_(dec(m[1]));
+    if (/\/maps\/(placelists|@\/data=)|\/local\/userlists/.test(u)) { o.list = true; return o; }
+    if ((m = /\/maps\/place\/([^\/?#]+)/.exec(u)) || (m = /\/maps\/search\/([^\/?#]+)/.exec(u))) o.name = dec(m[1]);
+    else if ((m = /[?&](?:q|query)=([^&#]+)/.exec(u))) o.name = dec(m[1]);
+    if ((c = /!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/.exec(u) || /@(-?\d+\.\d+),(-?\d+\.\d+)/.exec(u))) { o.lat = Number(c[1]); o.lng = Number(c[2]); }
+    if ((c = /^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/.exec(o.name))) { o.name = ''; o.lat = Number(c[1]); o.lng = Number(c[2]); }
+    return o;
+  }
   function hm_(t) { return t ? ('0' + (t.hour || 0)).slice(-2) + ':' + ('0' + (t.minute || 0)).slice(-2) : ''; }
   function slimPlace_(x) {
     return {
@@ -1723,7 +1734,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 97 }; },
+    'ping': function () { return { pong: true, version: 98 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2208,6 +2219,33 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
       return out;
     },
+    /** 找店家（使用者 2027-01-02：從 Google 地圖加餐廳、商家）：q＝店名或「琉森 餐廳」，lat、lng＝附近優先。一次最多 20 家，帶評分；6 小時內同樣的不重查 */
+    'places.find': function (a, who) {
+      need_(who, 'viewer');
+      var q = String(a.q || '').trim().slice(0, 80); if (!q) throw new Error('請輸入店名');
+      var ll = a.lat != null && a.lat !== '' && isFinite(Number(a.lat)) && isFinite(Number(a.lng)) ? [Number(a.lat), Number(a.lng)] : null, n = Math.min(20, Math.max(1, Number(a.n) || 8)), far = Math.min(50000, Number(a.r) || 30000);
+      var cache = CacheService.getScriptCache(), ck = 'find1_' + md5_([q, ll ? ll.map(function (x) { return x.toFixed(2); }).join() : '', n, far].join('|')), hit = cache.get(ck); if (hit) return JSON.parse(hit);
+      use_('g.local');
+      var body = { textQuery: q, languageCode: 'zh-TW', maxResultCount: n }; if (ll) body.locationBias = { circle: { center: { latitude: ll[0], longitude: ll[1] }, radius: far } };
+      var j = gplaces_('places:searchText', body, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.primaryTypeDisplayName,places.location,places.businessStatus,places.shortFormattedAddress,places.formattedAddress,places.addressComponents');
+      var out = { places: (j.places || []).map(function (x) { var p = slimPlace_(x), ad = addr_(x.addressComponents || []); return { gid: p.gid, name: p.name, gname: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', kind: kind_(x.primaryType || ''), lat: p.lat, lng: p.lng, status: p.status, addr: x.shortFormattedAddress || x.formattedAddress || '', country: ad.country, city: ad.city, area: ad.area }; }).filter(function (p) { return p.lat != null; }) };
+      localizeJa_([out.places], key_('GOOGLE_MAPS_KEY')); out.places.forEach(function (p) { p.name = p.gname; });
+      try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
+      return out;
+    },
+    /** Google 地圖「分享」的連結 → 是哪一家。短網址只跟著 Google 自己的網址走，讀出店名和位置，再用店名找 */
+    'places.link': function (a, who) {
+      need_(who, 'viewer');
+      var u = String(a.url || '').trim(), ok = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|share\.google|g\.co\/kgs|(www\.|maps\.)?google\.(com|co\.jp|com\.tw|co\.kr|ch|de|fr|it|at|cz|co\.uk|co\.th|com\.sg|com\.my|com\.vn|com\.au|co\.nz|ca|es|nl))([\/?#]|$)/i;
+      if (!ok.test(u)) throw new Error('這不是 Google 地圖的連結');
+      for (var i = 0, m = mapLink_(u); i < 5 && !m.name && !m.list; i++) {
+        var r = UrlFetchApp.fetch(u, { muteHttpExceptions: true, followRedirects: false, headers: { 'Accept-Language': 'zh-TW,zh;q=0.9' } }), h = (r.getHeaders ? r.getHeaders() : {}) || {}, to = h.Location || h.location || '';
+        if (Array.isArray(to)) to = to[0]; if (/^\//.test(to)) to = u.match(/^https:\/\/[^\/]+/)[0] + to; if (!ok.test(to)) break; u = to; m = mapLink_(u);
+      }
+      if (m.list) throw new Error('這是一整份清單的連結，Google 不讓程式讀清單。請打開清單，一家一家分享，或直接打店名');
+      if (!m.name) throw new Error('這個連結讀不出店名，請直接打店名');
+      return { name: m.name, lat: m.lat, lng: m.lng, places: API['places.find']({ q: m.name, lat: m.lat, lng: m.lng, r: 2000, n: 5 }, who).places };
+    },
     /** 擁有者：補景點介紹和季節，寫進景點庫 V（介紹）、W（季節）、X（日期）欄。一次最多跑 4 分鐘，再叫一次就接著補 */
     'places.enrich': function (a, who) {
       need_(who, 'owner');
@@ -2408,8 +2446,9 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (url && !imgs.length && /youtu\.?be/i.test(url)) throw new Error('影片請到「影片文章」分析，提到的商品會自動出現在伴手禮');
       var pg = url && !imgs.length ? goodsPage_(url) : null, src = pg ? [pg.title, pg.price, pg.text].join('\n') : null;
       use_('ai');
-      var ai = gemini_(imgs.concat([{ text: GIFT_PROMPT + (pg ? '\n\n網站：' + (pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1]) + '\n標題：' + pg.title + (pg.price ? '\n網站標示的售價：' + pg.price : '') + '\n內容：\n' + pg.text : '') }]), { fast: !imgs.length, res: imgs.length ? 'HIGH' : 'LOW' });
+      var say = imgs.concat([{ text: GIFT_PROMPT + (pg ? '\n\n網站：' + (pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1]) + '\n標題：' + pg.title + (pg.price ? '\n網站標示的售價：' + pg.price : '') + '\n內容：\n' + pg.text : '') }]), res = imgs.length ? 'HIGH' : 'LOW', ai = gemini_(say, { fast: true, res: res });
       var items = goods_((ai.data || {}).items, src);
+      if (!items.length && imgs.length) { ai = gemini_(say, { res: res }); items = goods_((ai.data || {}).items, src); }   // 快速模型看不出來，才換慢的（2026-12-31：截圖停在讀取中）
       items = giftZh_(items);
       if (!items.length) throw new Error(imgs.length ? '截圖裡看不出商品，直接打名稱就好' : '這個網頁看不出是什麼商品，改用截圖或直接打名稱');
       var im = pg ? grabImg_(pg.cover) : ''; return { items: items, img: a.noImg ? 'size:' + im.length : im, title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model };

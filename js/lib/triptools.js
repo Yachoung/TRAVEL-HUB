@@ -46,11 +46,11 @@
   /** 站名給日本網站查：拿掉括號和前後空白 */
   const clean = (s) => String(s || '').replace(/[（(].*?[)）]/g, '').trim();
   /** Yahoo!路線情報（日本，有月台）。kind：dep 出發、arr 抵達、last 末班車。2026-12-29 實際打開確認 type=2 是末班車 */
-  function yahoo(from, to, date, hm, kind) {
+  function yahoo(from, to, date, hm, kind, noBus) {
     const t = /^(\d{1,2}):(\d{2})$/.exec(hm || '') || [0, '9', '00']; let h = +t[1], d = date;
     if (kind === 'last' && h < 4) d = plus(date, -1);   // 過了半夜還在找末班車，算前一天的
     const [y, m, dd] = d.split('-');
-    return 'https://transit.yahoo.co.jp/search/result?from=' + enc(from) + '&to=' + enc(to) + '&y=' + y + '&m=' + m + '&d=' + dd + '&hh=' + pad(h) + '&m1=' + t[2][0] + '&m2=' + t[2][1] + '&type=' + ({ arr: 4, last: 2 }[kind] || 1) + '&ticket=ic';
+    return 'https://transit.yahoo.co.jp/search/result?from=' + enc(from) + '&to=' + enc(to) + '&y=' + y + '&m=' + m + '&d=' + dd + '&hh=' + pad(h) + '&m1=' + t[2][0] + '&m2=' + t[2][1] + '&type=' + ({ arr: 4, last: 2 }[kind] || 1) + '&ticket=ic' + (noBus ? '&hb=0&lb=0' : '');   // hb 高速巴士、lb 路線巴士（2027-01-02 實際打開確認）
   }
   const pt = (x) => (typeof x === 'string' ? x : x && x.lat != null && x.lng != null && x.lat !== '' ? x.lat + ',' + x.lng : (x && (x.ja || x.name)) || '');
   /** Google 地圖大眾運輸。from 不給＝從現在位置 */

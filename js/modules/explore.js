@@ -36,7 +36,7 @@
     return mode === 'lib' ? lib(view) : list(view);
   }
 
-  const X = window.TH_TAX, ic = (n, z) => TH.icon(n, z);
+  const X = window.TH_TAX, KD = window.TH_KINDS, ic = (n, z) => TH.icon(n, z);
   /* 評分：只用 Google 即時的（後端查，不存進資料庫）。以前的星星是「有幾種語言的維基百科」，會被當成評分，改成文字（使用者 12/27） */
   const known = (pop) => (pop >= 20 ? '國際知名' : pop >= 10 ? '知名' : ''), top = (g) => !!g && g.count >= 3000 && g.rating >= 4.1;
   const rate = (g) => (g && g.rating ? '<span class="gr"><i>★</i> ' + Number(g.rating).toFixed(1) + '<small>（Google ' + Number(g.count).toLocaleString() + ' 則）</small></span>' : '');
@@ -68,8 +68,8 @@
   const facts = (x) => { const c = X.catOf(x.type || x.cat, x.name), own = TH.dwellStay(x.dwell), min = own || X.stay(c); return { cat: c, big: X.CATS[c][0], min, own: !!own, indoor: INDOOR.test(c), slot: X.slot(c), fest: X.isFest(x.name) }; };
   const STAY = [['s', '1 小時內', (m) => m > 0 && m <= 60], ['m', '1～2 小時', (m) => m > 60 && m <= 120], ['l', '2 小時以上', (m) => m > 120]];
   const SEA = ['櫻花', '紅葉', '梅花', '繡球花', '薰衣草', '紫藤', '螢火蟲', '玩水', '滑雪', '樹冰'];
-  const F0 = () => ({ sea: '', top: false, big: '', cat: '', stay: '', rain: false, hot: false, want: false, next: false, q: '' });
-  const pass = (f, x, k) => (!f.big || k.big === f.big) && (!f.cat || k.cat === f.cat) && (!f.stay || STAY.find((q) => q[0] === f.stay)[2](k.min)) && (!f.rain || k.indoor) && (!f.hot || (+x.pop || 0) >= 10 || !!x.g) && (!f.top || top(x.g)) && (!f.sea || String(x.season || '').includes(f.sea)) && (!f.fresh || x._new) && (!f.want || x.status === '想去') && (!f.next || (Array.isArray(x.tags) ? x.tags : []).includes('下次想去')) && (!f.q || [x.name, x.ja, x.adm, x.city, x.area, x.desc, x.intro, x.season, x.note, k.cat, (Array.isArray(x.tags) ? x.tags : []).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase()));
+  const F0 = () => ({ sea: '', top: false, kd: '', big: '', cat: '', stay: '', rain: false, hot: false, want: false, next: false, q: '' });
+  const pass = (f, x, k) => (!f.kd || KD.of(k.cat) === f.kd) && (!f.big || k.big === f.big) && (!f.cat || k.cat === f.cat) && (!f.stay || STAY.find((q) => q[0] === f.stay)[2](k.min)) && (!f.rain || k.indoor) && (!f.hot || (+x.pop || 0) >= 10 || !!x.g) && (!f.top || top(x.g)) && (!f.sea || String(x.season || '').includes(f.sea)) && (!f.fresh || x._new) && (!f.want || x.status === '想去') && (!f.next || (Array.isArray(x.tags) ? x.tags : []).includes('下次想去')) && (!f.q || [x.name, x.ja, x.adm, x.city, x.area, x.desc, x.intro, x.season, x.note, k.cat, (Array.isArray(x.tags) ? x.tags : []).join(' ')].join(' ').toLowerCase().includes(f.q.toLowerCase()));
   const count = (f) => ['sea', 'top', 'big', 'cat', 'stay', 'rain', 'hot', 'want', 'next'].filter((k) => f[k] && !(k === 'big' && f.cat)).length;
   const tags = (x, k) => '<div class="tgs"><span class="vt">' + esc(k.cat) + '</span>' + (k.min ? '<span class="vt">' + ic('clock', 14) + (k.own ? '停留 ' : '建議 ') + TH.dd.stayTxt(k.min) + '</span>' : '') + (k.indoor ? '<span class="vt">室內</span>' : '') + (k.slot === '早上' || k.slot === '晚上' ? '<span class="vt">' + k.slot + '去</span>' : '') + (k.fest ? '<span class="vt amber">活動，要對日期</span>' : '') + (x.season ? String(x.season).split('；').map((s) => '<span class="vt sea">' + esc(s) + '</span>').join('') : '') + '</div>';
   /** 篩選面板。items：目前這一區全部；數字會跟著條件變 */
@@ -103,7 +103,7 @@
     if (c) { if (navigator.onLine) get().then((v) => fresh(v)).catch(() => {}); return c.v || c.places; }
     return get().then((v) => { fresh(v, true); return v; });
   }
-  let libNo = 0;
+  let libNo = 0; const SHOP = {};
   /* 洲 → 國家 → 地區，跟足跡地圖一樣（使用者 2026-12-27）。景點庫的地區沒寫國家，外國的列在這裡，其他都是日本 */
   const CT = [['1', '亞洲'], ['2', '歐洲'], ['3', '美洲'], ['4', '大洋洲'], ['5', '非洲']], LC = { 首爾: 'KOR', 釜山: 'KOR', 曼谷: 'THA', 新加坡: 'SGP', 吉隆坡: 'MYS', 河內: 'VNM', 馬尼拉: 'PHL', 琉森: 'CHE', '因特拉肯・少女峰': 'CHE', 策馬特: 'CHE', 蘇黎世: 'CHE', 伯恩: 'CHE', '日內瓦・蒙特勒': 'CHE', 奧克蘭: 'NZL', 威靈頓: 'NZL', 基督城: 'NZL', 羅托魯瓦: 'NZL' }, F = window.TH_FOOT;
   const nat = (area) => LC[area] || 'JPN', cont = (c) => String((F.G.W.r.find((x) => x[0] === c) || [])[3] || 1);
@@ -144,14 +144,26 @@
       if (!here()) return;
     }
     let all = LIB.places[LIB.area];
-    view.innerHTML = top + '<div class="v2 xl">' + bar(LF, '搜尋名稱、地區') + '<div class="btw xn"><span class="cap" id="x_n"></span><label class="cap"><input type="checkbox" id="l_no"' + (LIB.showNo ? ' checked' : '') + '> 顯示「不去」</label></div><div id="x_l" class="plist"></div><p class="cap">評分是 Google 現在的；景點和介紹來自 Wikidata、維基百科。季節是照維基百科提到的花和活動整理，每年會差一兩週。瑞士由 Claude 查證整理，票價和時間出發前再看官網。按「想去」會同時加進收藏。</p></div>';
+    view.innerHTML = top + '<div class="v2 xl">' + '<div class="vchips spf kdr" id="l_kd"></div>' + bar(LF, '搜尋名稱、地區') + '<div class="btw xn"><span class="cap" id="x_n"></span><label class="cap"><input type="checkbox" id="l_no"' + (LIB.showNo ? ' checked' : '') + '> 顯示「不去」</label></div><div id="x_l" class="plist"></div><p class="cap">評分是 Google 現在的；景點和介紹來自 Wikidata、維基百科。季節是照維基百科提到的花和活動整理，每年會差一兩週。瑞士由 Claude 查證整理，票價和時間出發前再看官網。按「想去」會同時加進收藏。</p></div>' + (await TH.dd.canEdit() ? '<button class="btn fab" id="l_add">＋ 加店家</button>' : '');
     pickArea();
-    const box = TH.$('#x_l', view), fill = () => { if (!box.isConnected) return; const L = all.filter((p) => (LIB.showNo || p.status !== '不去') && pass(LF, p, facts(p))); TH.$('#x_n', view).textContent = L.length + ' 個，熱門的在前面'; if (L.length) pour(box, L, pcard); else { if (watch) watch.disconnect(); box.innerHTML = '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
-    fill(); bindBar(view, LF, () => all, true, fill, () => lib(view));
-    { const a0 = LIB.area; hot(a0, all).then((v) => { if (v === all || !here() || LIB.area !== a0) return; all = v; if (scrollY < 200) fill(); }); }
-    TH.$('#l_no', view).onchange = (e) => { LIB.showNo = e.target.checked; fill(); };
+    const box = TH.$('#x_l', view), a1 = LIB.area, mid = (k) => { const v = all.filter((p) => p.lat).map((p) => +p[k]).sort((a, b) => a - b); return v.length ? v[v.length >> 1] : null; };
+    /* 上方的種類（使用者 2027-01-02）。餐廳、咖啡廳、購物景點庫很少，選了就到 Google 地圖找這一區的，只放記憶體 */
+    const shops = (k) => (SHOP[a1 + '|' + k] || {}).list || [], pool = () => (LF.kd ? all.concat(shops(LF.kd).filter((p) => !all.some((q) => q.gid === p.gid))) : all), kdRow = TH.$('#l_kd', view);
+    const drawKd = () => { const n = {}; all.forEach((p) => { if (!LIB.showNo && p.status === '不去') return; const k = KD.of(facts(p).cat); if (k) n[k] = (n[k] || 0) + 1; }); const x0 = kdRow.scrollLeft; kdRow.innerHTML = '<button data-kd="" aria-pressed="' + !LF.kd + '">全部</button>' + KD.chips(n, LIB.ct === '1').map((c) => '<button data-kd="' + c.k + '" aria-pressed="' + (LF.kd === c.k) + '">' + esc(c.t) + '</button>').join(''); kdRow.scrollLeft = x0; };
+    kdRow.onclick = async (e) => {
+      const b = e.target.closest('[data-kd]'); if (!b) return; const k = (LF.kd = b.dataset.kd), d = KD.get(k), key = a1 + '|' + k; LF.big = LF.cat = ''; drawKd(); fill(); if (!d || !d.live || SHOP[key]) return;
+      SHOP[key] = { list: [], wait: true }; fill();
+      try { const mine = await TH.docs.list('place'), r = await TH.api('places.find', { q: a1.replace(/・/g, ' ') + ' ' + d.word, lat: mid('lat'), lng: mid('lng'), n: 20 }); SHOP[key] = { list: r.places.filter((g) => !/^CLOSED/.test(g.status) && KD.of(TH.gadd.catOf(g, k)) === k).sort((x, y) => (y.rating || 0) * Math.log(10 + (y.count || 0)) - (x.rating || 0) * Math.log(10 + (x.count || 0))).map((g) => ({ id: 'g:' + g.gid, gid: g.gid, name: g.name, gname: g.gname, ja: '', cat: TH.gadd.catOf(g, k), adm: g.city || '', city: g.city, sub: g.area, country: g.country, addr: g.addr, area: a1, lat: g.lat, lng: g.lng, pop: 0, desc: '', intro: '', season: '', img: '', status: mine.some((m) => m.data.gid === g.gid) ? '想去' : '未看', g, only: true })) }; }
+      catch (x) { console.warn('找店家', x.message); delete SHOP[key]; if (here()) TH.toast('Google 地圖查不到：' + x.message, 3500); }
+      if (here() && LIB.area === a1 && LF.kd === k) fill();
+    };
+    const fill = () => { if (!box.isConnected) return; const L = pool().filter((p) => (LIB.showNo || p.status !== '不去') && pass(LF, p, facts(p))), wait = (SHOP[a1 + '|' + LF.kd] || {}).wait; TH.$('#x_n', view).textContent = wait ? '到 Google 地圖找「' + a1 + '」的' + KD.get(LF.kd).t + '…' : L.length + ' 個，熱門的在前面'; if (L.length) pour(box, L, pcard); else { if (watch) watch.disconnect(); box.innerHTML = wait ? '' : '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
+    drawKd(); fill(); bindBar(view, LF, pool, true, fill, () => lib(view));
+    { const ad = TH.$('#l_add', view); if (ad) ad.onclick = () => TH.gadd.open({ area: a1, lat: mid('lat'), lng: mid('lng'), done: () => here() && lib(view) }); }
+    { const a0 = LIB.area; hot(a0, all).then((v) => { if (v === all || !here() || LIB.area !== a0) return; all = v; drawKd(); if (scrollY < 200) fill(); }); }
+    TH.$('#l_no', view).onchange = (e) => { LIB.showNo = e.target.checked; drawKd(); fill(); };
     box.onclick = (e) => {
-      const b = e.target.closest('[data-want],[data-no],[data-gp]'); if (!b) return; const p = all.find((x) => x.id === (b.dataset.want || b.dataset.no || b.dataset.gp)); if (!p) return;
+      const b = e.target.closest('[data-want],[data-no],[data-gp]'); if (!b) return; const p = pool().find((x) => x.id === (b.dataset.want || b.dataset.no || b.dataset.gp)); if (!p) return;
       if (b.dataset.gp) return TH.gplace(Object.assign({}, p, { wd: p.only ? '' : p.id }), (gid) => { p.gid = gid; }); mark(p, b.dataset.want ? '想去' : '不去', b.closest('.pcd'));
     };
   }
@@ -188,7 +200,7 @@
   async function markG(p, to, el) {
     const on = p.status === to; p.status = on ? '未看' : to; const t = document.createElement('div'); t.innerHTML = pcard(p); if (el && el.isConnected) el.replaceWith(t.firstElementChild);
     const mine = (await TH.docs.list('place')).find((x) => x.data.gid === p.gid);
-    if (to === '想去' && !on && !mine) { await TH.docs.save('place', { name: p.name, type: '景點', country: '', city: p.area || '', area: p.area || '', note: '', tags: [p.cat], shots: [], url: '', lat: p.lat, lng: p.lng, gid: p.gid, status: '已確認', source: 'google' }, { trip: null }); TH.toast('已加進收藏'); }
+    if (to === '想去' && !on && !mine) { await TH.gadd.save(Object.assign({}, p, { country: p.country || (LC[p.area] ? F.name('W', LC[p.area]) : ''), city: p.city || p.area || '', area: p.sub || p.area || '' })); TH.toast('已加進收藏'); }
     if (to === '想去' && on && mine) { await TH.docs.remove(mine.id); TH.toast('已從收藏拿掉'); }
   }
   /* 翻譯偶爾會整句留在日文，那種就不顯示 */
@@ -196,7 +208,7 @@
   function about(p) { return (jp(p.intro) ? '' : p.intro) || (/[ぁ-んァ-ヶ]/.test(p.desc || '') ? '' : p.desc || ''); }
   function pcard(p) {
     const k = facts(p), pop = Number(p.pop) || 0;
-    return '<div class="vcard pcd' + (p.status === '不去' ? ' off' : '') + '"><div class="pt">' + (!p.img ? TH.look.thumb({ name: p.name, cat: k.cat }, 24) : '') + (p.img ? '<img class="th" loading="lazy" decoding="async" width="84" height="84" src="' + esc(imgUrl(p.img)) + '" alt="" onerror="this.remove()">' : '') + '<div class="grow"><small>' + esc([p.adm || p.area, known(pop)].filter(Boolean).join('，')) + (top(p.g) ? ' <em class="hotb">熱門</em>' : '') + '</small><b>' + esc(p.name) + '</b>' + (p.ja && p.ja !== p.name ? '<small>' + esc(p.ja) + '</small>' : '') + rate(p.g) + '</div></div>' + tags(p, k) + (about(p) ? '<p class="nt">' + esc(about(p)) + '</p>' : '') + (p.note ? '<p class="cap" style="white-space:pre-line">' + esc(p.note) + '</p>' : '') +
+    return '<div class="vcard pcd' + (p.status === '不去' ? ' off' : '') + '"><div class="pt">' + (!p.img ? TH.look.thumb({ name: p.name, cat: k.cat }, 24) : '') + (p.img ? '<img class="th" loading="lazy" decoding="async" width="84" height="84" src="' + esc(imgUrl(p.img)) + '" alt="" onerror="this.remove()">' : '') + '<div class="grow"><small>' + esc([p.adm || p.area, known(pop)].filter(Boolean).join('，')) + (top(p.g) ? ' <em class="hotb">熱門</em>' : '') + '</small><b>' + esc(p.name) + '</b>' + (p.addr ? '<small>' + esc(p.addr) + '</small>' : '') + (p.ja && p.ja !== p.name ? '<small>' + esc(p.ja) + '</small>' : '') + rate(p.g) + '</div></div>' + tags(p, k) + (about(p) ? '<p class="nt">' + esc(about(p)) + '</p>' : '') + (p.note ? '<p class="cap" style="white-space:pre-line">' + esc(p.note) + '</p>' : '') +
       '<div class="pa"><button data-want="' + esc(p.id) + '" aria-pressed="' + (p.status === '想去') + '">' + ic(p.status === '想去' ? 'check' : 'plus', 18) + '想去</button>' + (p.only ? '' : '<button data-no="' + esc(p.id) + '" aria-pressed="' + (p.status === '不去') + '">' + ic('x', 18) + '不去</button>') + '<details><summary>' + ic('ellipsis', 18) + '更多</summary><div class="qs"><button class="btn sec small" data-gp="' + esc(p.id) + '">Google 評論</button><a target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.ja || p.name) + '">Google 地圖</a>' + (p.wiki ? '<a target="_blank" rel="noopener" href="' + esc(p.wiki) + '">維基百科</a>' : '') + (/^https?:/.test(p.web || '') ? '<a target="_blank" rel="noopener" href="' + esc(p.web) + '">官網</a>' : '') + '</div></details></div></div>';
   }
 
@@ -220,7 +232,7 @@
     const nw = flat.filter((d) => d._new).length, on = (await TH.docs.list('gather')).filter((g) => TH.gather.live(g.data)), hub = await TH.settings.get('backendUrl'); if (!nw) filter.fresh = false;
     view.innerHTML = segHTML() + (hub ? auto(on) : '') + (areas.length ? '<div class="chips scroll"><button data-a="" class="' + (filter.area ? '' : 'cur') + '">全部</button>' + (nw ? '<button data-new class="' + (filter.fresh ? 'cur' : '') + '">近 7 天新增 ' + nw + '</button>' : '') +
         areas.map((a) => '<button data-a="' + esc(a) + '" class="' + (filter.area === a ? 'cur' : '') + '">' + esc(a) + '</button>').join('') + '</div>' : '') +
-      (all.length ? '<div class="v2 xl">' + bar(filter, '搜尋名稱、地區、標籤') + (canEd ? '<button class="vbtn soft" id="x_fit" style="margin:10px 0 2px">' + TH.icon('calendar-days', 20) + '把收藏排進行程</button>' : '') + '<span class="cap xn" id="x_n"></span><div class="plist" id="x_l"></div></div>' :
+      (all.length ? '<div class="v2 xl">' + bar(filter, '搜尋名稱、地區、標籤') + (canEd ? '<button class="vbtn soft" id="x_fit" style="margin:10px 0 2px">' + TH.icon('calendar-days', 20) + '把收藏排進行程</button><button class="vbtn soft" id="x_gad" style="margin:8px 0 2px">' + TH.icon('map-pin', 20) + '從 Google 地圖加</button>' : '') + '<span class="cap xn" id="x_n"></span><div class="plist" id="x_l"></div></div>' :
         '<div class="empty"><div class="big">📌</div><p>口袋名單是空的</p><p class="muted">在 IG、脆、FB 看到想去的店或景點，按「＋ 收藏」把網址和截圖存進來。</p></div>') +
       '<button class="btn fab" id="add">＋ 收藏</button>';
     const fill = () => { const L = shownOf(), box = TH.$('#x_l', view); if (!box) return; TH.$('#x_n', view).textContent = L.length + ' 個收藏'; if (L.length) pour(box, L, card); else { if (watch) watch.disconnect(); box.innerHTML = '<div class="vcard pad mid"><p class="cap">沒有符合的，放寬條件看看</p></div>'; } };
@@ -233,7 +245,7 @@
       if (v.edit) { e.preventDefault(); return edit(await TH.docs.get(v.edit)); } if (v.loc) return locate(await TH.docs.get(v.loc)); if (v.share) { e.preventDefault(); return sharePlace(await TH.docs.get(v.share)); }
       if (v.ok) { await TH.docs.patch(v.ok, { status: '已確認' }); return list(view); } if (confirm('刪除這筆收藏？')) { await TH.docs.remove(v.del); list(view); }
     };
-    TH.$('#add', view).onclick = () => edit(); const fb = TH.$('#x_fit', view); if (fb) fb.onclick = () => TH.fit.start();
+    TH.$('#add', view).onclick = () => edit(); const fb = TH.$('#x_fit', view); if (fb) fb.onclick = () => TH.fit.start(); const gb = TH.$('#x_gad', view); if (gb) gb.onclick = () => TH.gadd.open({ done: () => list(view) });
     bindSeg(view);
   }
 
@@ -426,7 +438,7 @@
           const m = TH.parseMapsUrl(v);
           if (m.name) { $('q').value = m.name; doSearch(); }
           else if (m.lat != null && geo.lat == null) geo = Object.assign({}, geo, { lat: m.lat, lng: m.lng });
-          else if (m.short) TH.toast('Google 地圖短網址讀不到店名，請在上面輸入店名搜尋');
+          else if (m.short) { $('cands').innerHTML = '<p class="muted small">讀 Google 地圖連結…</p>'; TH.api('places.link', { url: v }).then((r) => candList($('cands'), r.places.map((p) => Object.assign({ gtype: p.type }, p)), (x) => apply(x), geo.gid)).catch((e) => { $('cands').innerHTML = '<p class="small">' + esc(e.message) + '</p>'; }); }
         };
         $('url').onchange = onUrl;
         $('paste').onclick = async () => {
