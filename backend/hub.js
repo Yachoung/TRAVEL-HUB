@@ -884,7 +884,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
     /* 12/19 實測：flash-lite-latest（3.5 flash lite）約 1 秒；flash-latest（3.8 flash）7～44 秒不穩；2.5 系列已停用 */
     if (opt && opt.fast) models = ['fast:gemini-flash-lite-latest'].concat(models);
     if (opt && opt.only) models = models.slice(0, 1);   // 大量補資料用：快速模型額度用完就停，不要換成很慢的、也不要吃掉大家平常要用的額度
-    var last = '', busy = false;
+    var last = '', busy = false, tried = [];
     if (!(opt && opt.fast)) models = models.concat(['wait', models[0], 'gemini-flash-lite-latest']);   // 忙線（5xx）才會走到這裡：等一下再試
     if (opt && opt.patient) models = models.concat(['wait:12', models[0], 'gemini-flash-lite-latest', 'wait:25', models[0], 'gemini-flash-lite-latest', 'wait:40', 'gemini-flash-lite-latest', models[0]]);   // 影片、文章分析：App 斷線也拿得到結果，忙線就多等幾次（2026-12-28 高松 IG 就是忙線）
     var began = Date.now();
@@ -900,10 +900,10 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       if (code === 200) {
         var txt = (((j.candidates || [])[0] || {}).content || {}).parts || [];
         txt = txt.map(function (x) { return x.text || ''; }).join('');
-        try { return { model: m, data: JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim()) }; }
-        catch (e) { last = 'AI 回傳的格式不對'; continue; }
+        try { return { model: m, tried: tried, data: JSON.parse(txt.replace(/^```(json)?|```$/g, '').trim()) }; }
+        catch (e) { last = 'AI 回傳的格式不對'; tried.push(m + '：' + last); continue; }
       }
-      last = (j.error && j.error.message) || ('HTTP ' + code); if (code >= 500) busy = true;
+      last = (j.error && j.error.message) || ('HTTP ' + code); if (code >= 500) busy = true; tried.push(m + '：' + code + ' ' + String(last).slice(0, 120));
       if (code !== 404 && code !== 400 && code < 500 && !(fast && code === 429)) break;   // 額度、權限問題不用換模型（快速模型額度用完就換回預設）
     }
     if (busy && /high demand|overloaded|unavailable/i.test(last)) throw new Error('Google 的 AI 現在太忙，試了幾次都沒有回應。請過幾分鐘再按一次');
@@ -1734,7 +1734,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 98 }; },
+    'ping': function () { return { pong: true, version: 99 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2224,11 +2224,11 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       need_(who, 'viewer');
       var q = String(a.q || '').trim().slice(0, 80); if (!q) throw new Error('請輸入店名');
       var ll = a.lat != null && a.lat !== '' && isFinite(Number(a.lat)) && isFinite(Number(a.lng)) ? [Number(a.lat), Number(a.lng)] : null, n = Math.min(20, Math.max(1, Number(a.n) || 8)), far = Math.min(50000, Number(a.r) || 30000);
-      var cache = CacheService.getScriptCache(), ck = 'find1_' + md5_([q, ll ? ll.map(function (x) { return x.toFixed(2); }).join() : '', n, far].join('|')), hit = cache.get(ck); if (hit) return JSON.parse(hit);
+      var cache = CacheService.getScriptCache(), ck = 'find2_' + md5_([q, ll ? ll.map(function (x) { return x.toFixed(2); }).join() : '', n, far].join('|')), hit = cache.get(ck); if (hit) return JSON.parse(hit);
       use_('g.local');
       var body = { textQuery: q, languageCode: 'zh-TW', maxResultCount: n }; if (ll) body.locationBias = { circle: { center: { latitude: ll[0], longitude: ll[1] }, radius: far } };
       var j = gplaces_('places:searchText', body, 'places.id,places.displayName,places.rating,places.userRatingCount,places.primaryType,places.primaryTypeDisplayName,places.location,places.businessStatus,places.shortFormattedAddress,places.formattedAddress,places.addressComponents');
-      var out = { places: (j.places || []).map(function (x) { var p = slimPlace_(x), ad = addr_(x.addressComponents || []); return { gid: p.gid, name: p.name, gname: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', kind: kind_(x.primaryType || ''), lat: p.lat, lng: p.lng, status: p.status, addr: x.shortFormattedAddress || x.formattedAddress || '', country: ad.country, city: ad.city, area: ad.area }; }).filter(function (p) { return p.lat != null; }) };
+      var out = { places: (j.places || []).map(function (x) { var p = slimPlace_(x), ad = addr_(x.addressComponents || []); return { gid: p.gid, name: p.name, gname: p.name, rating: p.rating, count: p.count, type: p.type, pt: x.primaryType || '', kind: kind_(x.primaryType || ''), lat: p.lat, lng: p.lng, status: p.status, addr: x.shortFormattedAddress || x.formattedAddress || '', country: ad.country, city: ad.city, area: /^[\d０-９]+$/.test(ad.area) ? '' : ad.area }; }).filter(function (p) { return p.lat != null; }) };
       localizeJa_([out.places], key_('GOOGLE_MAPS_KEY')); out.places.forEach(function (p) { p.name = p.gname; });
       try { cache.put(ck, JSON.stringify(out), 21600); } catch (e) {}
       return out;
@@ -2447,11 +2447,11 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
       var pg = url && !imgs.length ? goodsPage_(url) : null, src = pg ? [pg.title, pg.price, pg.text].join('\n') : null;
       use_('ai');
       var say = imgs.concat([{ text: GIFT_PROMPT + (pg ? '\n\n網站：' + (pg.site || (url.match(/^https?:\/\/([^\/]+)/) || [])[1]) + '\n標題：' + pg.title + (pg.price ? '\n網站標示的售價：' + pg.price : '') + '\n內容：\n' + pg.text : '') }]), res = imgs.length ? 'HIGH' : 'LOW', ai = gemini_(say, { fast: true, res: res });
-      var items = goods_((ai.data || {}).items, src);
-      if (!items.length && imgs.length) { ai = gemini_(say, { res: res }); items = goods_((ai.data || {}).items, src); }   // 快速模型看不出來，才換慢的（2026-12-31：截圖停在讀取中）
+      var pick = function (d) { return Array.isArray(d) ? d : (d || {}).items; }, items = goods_(pick(ai.data), src), tried = ai.tried || [];
+      if (!items.length && imgs.length) { tried = tried.concat(ai.model + '：看不出商品'); ai = gemini_(say, { res: res }); items = goods_(pick(ai.data), src); }   // 快速模型看不出來，才換慢的（2026-12-31：截圖停在讀取中）
       items = giftZh_(items);
       if (!items.length) throw new Error(imgs.length ? '截圖裡看不出商品，直接打名稱就好' : '這個網頁看不出是什麼商品，改用截圖或直接打名稱');
-      var im = pg ? grabImg_(pg.cover) : ''; return { items: items, img: a.noImg ? 'size:' + im.length : im, title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model };
+      var im = pg ? grabImg_(pg.cover) : ''; return { items: items, img: a.noImg ? 'size:' + im.length : im, title: pg ? pg.title.slice(0, 120) : '', url: url, model: ai.model, tried: tried };
     },
 
     /* ---------- 設定金鑰（擁有者用手機設定，不用開 Apps Script） ---------- */
