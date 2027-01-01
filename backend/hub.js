@@ -1713,7 +1713,7 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
   }
   /* ---------- 接口 ---------- */
   var API = {
-    'ping': function () { return { pong: true, version: 95 }; },
+    'ping': function () { return { pong: true, version: 96 }; },
     /* ---------- 名產庫 ---------- */
     /** 有哪些城市、各幾項、最後更新 */
     'sp.cities': function (a, who) {
@@ -2547,7 +2547,8 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         return { msg: '失敗：' + (e.message || e), added: [] };
       }
     },
-    /** 真實交通時間：legs=[{from:{lat,lng},to:{lat,lng}}]，1.2 公里內走路，其他大眾運輸（找不到改開車）。回 [{min, km, mode, lines}] */
+    /** 真實交通時間：legs=[{from:{lat,lng},to:{lat,lng},mode,allow}]。mode 可以指定 WALK、DRIVE、TRANSIT，allow 是 TRANSIT 只搭哪幾種（BUS、RAIL…）；
+     *  沒指定就 1.2 公里內走路，其他大眾運輸。大眾運輸找不到改開車並標 noTransit。回 [{min, km, mode, lines, way}]，way＝搭哪條線、哪站上下 */
     'routes.legs': function (a, who) {
       need_(who, 'viewer');
       var legs = (a.legs || []).slice(0, 25);
@@ -2558,16 +2559,17 @@ if (x) { var nm = String((x.displayName || {}).text || '').trim(), ad = String(x
         var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(p.lat * Math.PI / 180) * Math.cos(q.lat * Math.PI / 180) * Math.sin(dLo / 2) * Math.sin(dLo / 2); return 2 * R * Math.asin(Math.sqrt(h)); };
       var req = function (l, mode) {
         var body = { origin: { location: { latLng: { latitude: l.from.lat, longitude: l.from.lng } } }, destination: { location: { latLng: { latitude: l.to.lat, longitude: l.to.lng } } }, travelMode: mode, languageCode: 'zh-TW' };
+        var al = mode === 'TRANSIT' && Array.isArray(l.allow) ? l.allow.filter(function (x) { return ['BUS', 'SUBWAY', 'TRAIN', 'LIGHT_RAIL', 'RAIL'].indexOf(x) >= 0; }) : []; if (al.length) body.transitPreferences = { allowedTravelModes: al };
         return { url: 'https://routes.googleapis.com/directions/v2:computeRoutes', method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(body),
-          headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails.transitLine.nameShort,routes.legs.steps.transitDetails.transitLine.name' } };
+          headers: { 'X-Goog-Api-Key': key, 'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.legs.steps.travelMode,routes.legs.steps.transitDetails.transitLine.nameShort,routes.legs.steps.transitDetails.transitLine.name,routes.legs.steps.transitDetails.stopDetails.departureStop.name,routes.legs.steps.transitDetails.stopDetails.arrivalStop.name' } };
       };
-      var modes = legs.map(function (l) { return hav(l.from, l.to) * 1.3 <= 1.2 ? 'WALK' : 'TRANSIT'; }), errs = [];
+      var modes = legs.map(function (l) { return ['WALK', 'DRIVE', 'TRANSIT'].indexOf(l.mode) >= 0 ? l.mode : hav(l.from, l.to) * 1.3 <= 1.2 ? 'WALK' : 'TRANSIT'; }), errs = [];
       var parse = function (r, mode) {
         var j = {}; try { j = JSON.parse(r.getContentText() || '{}'); } catch (e) {}
         var rt = (j.routes || [])[0]; if (!rt) { if (j.error) errs.push(mode + '：' + (j.error.message || j.error.status)); return null; }
-        var lines = [];
-        (((rt.legs || [])[0] || {}).steps || []).forEach(function (st) { var tl = st.transitDetails && st.transitDetails.transitLine; if (tl) { var n = tl.nameShort || tl.name; if (n && lines.indexOf(n) < 0) lines.push(n); } });
-        return { min: Math.max(1, Math.round(parseInt(String(rt.duration || '0'), 10) / 60)), km: Math.round((rt.distanceMeters || 0) / 100) / 10, mode: mode, lines: lines };
+        var lines = [], way = [];
+        (((rt.legs || [])[0] || {}).steps || []).forEach(function (st) { var tl = st.transitDetails && st.transitDetails.transitLine; if (tl) { var n = tl.nameShort || tl.name; if (n && lines.indexOf(n) < 0) lines.push(n); var sd = st.transitDetails.stopDetails || {}; way.push({ line: n || '', from: (sd.departureStop || {}).name || '', to: (sd.arrivalStop || {}).name || '' }); } });
+        return { min: Math.max(1, Math.round(parseInt(String(rt.duration || '0'), 10) / 60)), km: Math.round((rt.distanceMeters || 0) / 100) / 10, mode: mode, lines: lines, way: way.slice(0, 6) };
       };
       var res = UrlFetchApp.fetchAll(legs.map(function (l, i) { return req(l, modes[i]); })).map(function (r, i) { return parse(r, modes[i]); });
       var retry = []; res.forEach(function (x, i) { if (!x && modes[i] === 'TRANSIT') retry.push(i); });

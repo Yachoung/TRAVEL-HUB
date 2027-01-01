@@ -12,7 +12,7 @@
   };
   /** 給檢查小幫手：這趟的第一天、最後一天 */
   A.check = function (o) {
-    const day = (k) => ({ rows: DD.myRoute(o, DD.day(o, k)).rows.map((r) => ({ id: r.s.id, name: r.s.data.name, arrive: r.arrive, leave: r.leave, hub: TH.look.kind(r.s.data) === 'move' })) });
+    const day = (k) => ({ rows: DD.myRoute(o, DD.day(o, k)).rows.map((r) => ({ id: r.s.id, name: r.s.data.name, arrive: r.arrive, leave: r.leave, hub: TH.look.kind(r.s.data) === 'move' && !r.s.data.rent })) });
     return F.check({ d: o.d, n: o.n, first: day(1), last: o.n > 1 ? day(o.n) : null, past: o.d.stage === 'review' || (o.d.start && o.d.start < DD.today()) });
   };
   A.open = function (o, done) {

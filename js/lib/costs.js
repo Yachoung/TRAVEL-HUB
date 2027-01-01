@@ -2,7 +2,7 @@
  * 每一項：{key, cat, name, day, amt（原幣、全部人）, cur, twd, st:'paid'|'ok'|'est'|'none', src, url, at, ref} */
 (function (root) {
   'use strict';
-  const CATS = { flight: '機票', hotel: '住宿', home: '台灣來回機場', port: '當地機場來回', long: '長途車、船', city: '市內交通', ticket: '門票、體驗', food: '餐飲', other: '其他' };
+  const CATS = { flight: '機票', hotel: '住宿', home: '台灣來回機場', port: '當地機場來回', long: '長途車、船', city: '市內交通', car: '租車、開車', ticket: '門票、體驗', food: '餐飲', other: '其他' };
   const ST = { paid: '已付', ok: '查到的', est: '估的', none: '還沒有價格' }, r0 = Math.round;
   const BOAT = /渡輪|船|フェリー|ferry/i, FAR = /特急|新幹線|高鐵|火車|JR|快線|巴士|客運|train|bus/i;
   /**
@@ -17,6 +17,7 @@
     const add = (key, cat, name, x) => { const pd = ref[key]; if (pd && !(x.hotel && left(key, x.hotel))) return; if (pd) moved.push({ id: pd.id, was: (pd.est && pd.est.hotel) || pd.title.replace(/，\d+ 晚$/, ''), now: x.hotel, twd: +pd.twd || 0, day: x.day }); const has = x.amt != null && isFinite(x.amt) && x.amt !== '', amt = has ? +x.amt * (x.per === 'group' ? 1 : o.n) : null; L.push({ key, cat, name, day: x.day || 0, amt, one: has ? +x.amt : null, per: x.per || 'person', cur: x.cur || 'TWD', twd: has ? tw(amt, x.cur || 'TWD') : 0, st: !has ? 'none' : x.est ? 'est' : 'ok', src: x.src || '', url: x.url || '', at: x.at || '', ref: x.ref || '', note: x.note || '', hotel: x.hotel || '' }); };
     o.paid.forEach((p) => L.push({ key: 'paid:' + p.id, cat: cat(p), name: p.title, day: 0, est: p.est ? +p.est.twd || 0 : null, estName: p.est ? p.est.name : '', kx: kx(p), pool: kx(p) ? '' : p.cat === 'food' ? 'food' : p.cat === 'transit' ? 'city' : '', amt: p.twd, one: p.twd, per: 'group', cur: 'TWD', twd: +p.twd || 0, st: 'paid', src: '記帳', at: p.date || '', url: '', ref: '', note: '' }));
     o.plans.forEach((p) => add('plan:' + p.id, CATS[p.cat] ? p.cat : p.cat === 'transit' ? 'long' : 'other', p.title, p));
+    (o.cars || []).forEach((c) => add('car:' + c.id, 'car', c.name, c));
     const had = (c) => L.some((x) => x.cat === c); if (o.abroad && !had('flight')) add('flight', 'flight', '來回機票', {}); if (o.abroad && !had('home')) add('home', 'home', '家裡到機場來回', {});
     o.stays.forEach((s) => { const k = 'hotel:' + s.from, nt = s.to - s.from + 1, h = s.h || {}, tot = h.total || (h.price ? h.price * nt : null); add(k, 'hotel', (s.name || '還沒決定住哪裡') + '，' + nt + ' 晚', { amt: tot, cur: 'TWD', per: 'group', day: s.from, est: !h.by, src: h.by || (tot ? 'Google 飯店參考價' : ''), url: h.url, at: h.at, hotel: s.name || '', note: h.rooms > 1 ? h.rooms + ' 間' : '' });
       if (s.tax && s.tax.amt) add('tax:' + s.from, 'hotel', '住宿稅（' + s.name + '）', { amt: s.tax.amt * nt, cur: s.tax.cur, per: 'person', day: s.from, est: s.tax.est, src: s.tax.src }); });

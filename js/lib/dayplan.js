@@ -12,19 +12,19 @@
   /** base＝早上出發的住宿，endBase＝晚上回去的住宿（換飯店那天不同，null＝沒有）。
    *  startAt＝自己訂的出門時間（分鐘）；第一站有約好時間的話以那個為準。
    *  stop.data.move {mode, min, note, steps}＝自己填的移動（例如查好的特急、船班），優先於估算。
-   *  fn: {leg(a,b,rt), steps(data)}；hold: 會合點要等到幾點 */
+   *  fn: {leg(a,b,rt,stop), steps(data)}，可以再給 begin()、move(stop)、done(stop)（js/lib/ride.js 用）；hold: 會合點要等到幾點 */
   function route(list, base, fn, hold, endBase, startAt) {
     if (endBase === undefined) endBase = base;
-    const rows = []; let prev = located(base) ? base : null, t = startAt == null ? START : startAt, steps = BASE_STEPS, out = null;
+    if (fn.begin) fn.begin(); const rows = []; let prev = located(base) ? base : null, t = startAt == null ? START : startAt, steps = BASE_STEPS, out = null;
     list.forEach((s, i) => {
-      const x = s.data, known = located(x), mv = x.move && x.move.min ? { mode: x.move.mode || '移動', min: +x.move.min, steps: x.move.steps == null ? 900 : +x.move.steps, note: x.move.note || '', real: true, set: true } : null,
-        l = mv || (prev && known ? fn.leg(prev, x, x.rt) : null), fixed = M(x.arrive);
+      const x = s.data, known = located(x), m = fn.move ? fn.move(s) : x.move, mv = m && m.min ? { mode: m.mode || '移動', min: +m.min, steps: m.steps == null ? 900 : +m.steps, note: m.note || '', real: true, set: true } : null,
+        l = mv || (prev && known ? fn.leg(prev, x, x.rt, s) : null), fixed = M(x.arrive);
       if (i === 0 && fixed != null) t = fixed - (l ? l.min : 0);
       if (i === 0) out = t;
       const eta = t + (l ? l.min : 0), at = fixed != null ? fixed : Math.max(eta, (hold && hold[s.id]) || 0);
       rows.push({ s, leg: l, unknown: !l && (!known || (!prev && i > 0)), eta, arrive: at, leave: at + (Number(x.stay) || 0), fixed: fixed != null, late: fixed != null && i > 0 && eta > fixed });
       t = at + (Number(x.stay) || 0); steps += (l ? l.steps : 0) + fn.steps(x);
-      if (known) prev = x;
+      if (known) prev = x; if (fn.done) fn.done(s);
     });
     let back = null;
     if (rows.length && located(endBase) && prev && prev !== endBase && fn.back !== false) { back = fn.leg(prev, endBase, list[list.length - 1].data.rtBack); steps += back.steps; t += back.min; }
