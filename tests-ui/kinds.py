@@ -20,6 +20,7 @@ with sync_playwright() as p:
     g.evaluate("()=>{window.bad=1}");g.click('[data-kd=cafe]');w(600);assert '沒有符合' in g.inner_text('#x_l');g.evaluate("()=>{window.bad=0}");g.click('[data-kd=shop]');w(600);assert '百貨公司' in g.inner_text('#x_l')
     # 換地區：種類清掉；日本叫寺廟
     g.evaluate("scrollTo(0,0)");g.click('[data-ct="1"]');w(700);g.wait_for_selector('#x_l .pcd');t=g.inner_text('#l_kd');assert '教堂' not in t and '寺廟' in t and '尾山神社' in g.inner_text('#x_l');g.click('[data-ct="2"]');w(600)
+    w(3600)
     # 從 Google 地圖加：打店名、貼連結、貼清單、貼別的網站
     g.click('#l_add');w(300);pic('k4-add0');g.fill('#ga_q','老城');g.click('#ga_f button');w(600);t=g.inner_text('#ga_l');assert '已收藏' in t and '湖畔義大利餐廳' in t,t;pic('k4-add');g.locator('#ga_l [data-k]').first.click();w(500);assert len(cnt())==2;pic('k5-added')
     g.fill('#ga_q','老城餐廳 https://maps.app.goo.gl/abc');g.click('#ga_f button');w(600);assert g.evaluate("calls[calls.length-1]")==['places.link',{'url':'https://maps.app.goo.gl/abc'}];assert '老城餐廳' in g.inner_text('#ga_l')
