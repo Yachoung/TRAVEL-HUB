@@ -1,6 +1,6 @@
 /* 離線程式：先用手機裡的版本（沒網路也打得開），同時在背景下載新版。
  * 每次改版要把 CACHE 的版本號加 1。 */
-const CACHE = 'travelhub-v108';
+const CACHE = 'travelhub-v109';
 const SHELL = [
   './', 'index.html', 'css/app.css', 'css/v2.css', 'css/v3.css', 'css/album.css', 'css/art.css', 'css/map.css', 'manifest.webmanifest',
   'js/lib/picbox.js', 'js/core.js', 'js/app.js', 'js/lib/icons.js', 'js/lib/taxonomy.js', 'js/lib/kinds.js', 'js/lib/art.js', 'js/lib/flat.js', 'js/lib/dayplan.js', 'js/lib/ride.js', 'js/lib/fill.js', 'js/lib/complete.js', 'js/lib/maptiles.js', 'js/lib/edit.js', 'js/lib/bases.js', 'js/lib/checks.js', 'js/lib/geo.js', 'js/lib/flight.js', 'js/lib/airports.js', 'js/lib/fares.js', 'js/lib/hotels.js', 'js/lib/costs.js', 'js/lib/split.js', 'js/modules/hotels.js', 'js/modules/costs.js', 'js/modules/flight.js', 'js/lib/footprint.js', 'js/lib/geo_city.js', 'js/lib/geo_states.js', 'js/lib/tripcheck.js', 'js/lib/timecheck.js', 'js/lib/prep.js', 'js/lib/countries.js', 'js/lib/triptools.js', 'js/lib/proxy.js', 'js/lib/shopcat.js', 'js/modules/proxy.js', 'js/modules/tools.js', 'js/modules/notes.js', 'js/modules/mine.js',

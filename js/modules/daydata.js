@@ -230,5 +230,5 @@
     if (op && op.gone) return 'Google 顯示' + op.gone; if (op) return op.closed.length ? '這天公休' : '這天 ' + op.from + '–' + op.to + (op.gap ? '（中間有休息）' : ''); if (!c || c.date !== date) return '這天的營業時間還沒查'; const n = Math.floor((TH.now() - c.at) / 864e5);
     return (c.bad && c.bad !== '沒有資料' ? '查過：這天' + c.bad : c.bad ? 'Google 沒有營業時間資料' : '查過，這天有開') + '（' + (n ? n + ' 天前' : '今天') + (n >= 7 ? '，該重查了' : '') + '）'; };
 
-  DD.scene = (d, city) => { const s = [city, d.city, d.name].join(' '); return 'img/scenes/' + (/京都/.test(city || '') ? 'kyoto' : /大阪/.test(city || '') ? 'osaka' : /大阪/.test(s) ? 'osaka' : /京都/.test(s) ? 'kyoto' : /北海道|札幌|小樽|函館|旭川|富良野|青森|長野/.test(s) ? 'snow' : /奈良|金澤|鎌倉/.test(s) ? 'temple' : 'fuji') + '.webp'; };
+  DD.scene = (d, city) => TH.look.cover(Object.assign({}, d, { city: city || d.city }));   // 今天這一站的封面，跟旅程封面同一套
 })();

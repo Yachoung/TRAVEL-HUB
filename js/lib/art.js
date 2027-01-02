@@ -3,7 +3,7 @@
  * src：photo＝用自己拍的照片畫的，drawn＝原創。不可以放照著網路貼文或別人照片畫的圖。 */
 (function (root) {
   'use strict';
-  const CATS = [['food', '食物'], ['transport', '交通工具'], ['sight', '景點'], ['thing', '景物・小物'], ['background', '背景']];
+  const CATS = [['food', '食物'], ['transport', '交通工具'], ['sight', '景點'], ['thing', '景物・小物'], ['background', '背景'], ['drawn', '插畫']];   // 插畫＝從頭畫的，使用者 2027-01-02 說太假：另外放一類，不自動用
   // [編號, 名稱, 分類, 寬, 高, 來源]
   const LIST = [
     ['ramen', '拉麵', 'food', 440, 402, 'photo'],
@@ -94,7 +94,7 @@
     ['bg-asakusa', '淺草寺塔', 'background', 1080, 548, 'photo'],
     ['bg-hoi-an', '會安橋', 'background', 1080, 686, 'photo'],
     ['bg-old-town-clock', '老街鐘樓', 'background', 1080, 612, 'photo'],
-  ].map((a) => ({ id: a[0], zh: a[1], cat: a[2], w: a[3], h: a[4], src: a[5] }));
+  ].map((a) => ({ id: a[0], zh: a[1], cat: a[5] === 'drawn' ? 'drawn' : a[2], w: a[3], h: a[4], src: a[5] }));
   const BY = {}; LIST.forEach((a) => (BY[a.id] = a));
   /* 每天一張：用那天自己拍的照片畫的，只給那趟用，不放進素材庫頁。檔案在 img/day */
   'eu-2 eu-3 eu-5 eu-6 eu-8 eu-9 eu-10 eu-11 eu-12 eu-13 eu-14 kix-1 kix-2 kix-3 kix-4 kix-5 kix-7 kix-8 kix-9 sel-2 sel-3 sel-6 sel-7 tyo-1 tyo-2 tyo-3 tyo-4 tyo-5 vn-1 vn-2 vn-3 vn-4 vn-5 vn-7 vn-8'.split(' ').forEach((id) => (BY[id] = { id, zh: '', cat: 'background', day: true }));
@@ -140,16 +140,18 @@
   const uses = (id) => (BY[id] && BY[id].kw) || CONCEPTS.filter((c) => c[2] === id).map((c) => c[0]).join('、');
   /* 好幾張都符合時照名稱固定挑一張：同一個地方每次都一樣，不同的地方會輪流用到不同張 */
   const ruled = (x) => { const s = [x.name, x.ja].filter(Boolean).join(' ').toLowerCase(), hit = RULE.map((r) => [r[0], Math.max(0, ...r[1].filter((w) => s.includes(w)).map((w) => w.length))]).filter((r) => r[1]); if (!hit.length) return ''; const m = Math.max(...hit.map((r) => r[1])), L = hit.filter((r) => r[1] === m); let h = 0; for (const c of s) h = (h * 31 + c.codePointAt(0)) >>> 0; return L[h % L.length][0]; };
+  const DR = (id) => !!BY[id] && BY[id].src === 'drawn';
   const concept = (x) => { const s = [x.name, x.ja].filter(Boolean).join(' '); return CONCEPTS.find((c) => c[1].test(s)) || null; };
+  const usable = (x) => { const s = [x.name, x.ja].filter(Boolean).join(' '); return CONCEPTS.find((c) => !DR(c[2]) && c[1].test(s)) || null; };   // 只有插畫的先跳過，看有沒有照片畫的
   /** 找素材；沒有就回空字串，畫面沿用原本的圖示。cat＝TH_TAX.catOf 的小類 */
   function find(x, cat) {
     if (!x) return ''; if (x.art && BY[x.art]) return x.art; const mine = ruled(x); if (mine) return mine;
-    const free = (id) => (OFF.has(id) ? '' : id); if (cat === '住宿') return free(KIND[cat]);
-    const c = concept(x); if (c) return OWN.has(c[2]) ? '' : free(c[2]); return free(KIND[cat] || '');
+    const free = (id) => (OFF.has(id) || DR(id) ? '' : id || ''); if (cat === '住宿') return free(KIND[cat]);
+    const c = usable(x); if (c) return OWN.has(c[2]) ? '' : free(c[2]); if (concept(x)) return ''; return free(KIND[cat] || '');
   }
   /** 待畫清單：收藏和行程裡出現、素材庫還沒有的。同一種只列一次 */
   function missing(list) {
-    const m = {}; (list || []).forEach((x) => { const c = concept(x); if (c && (!c[2] || OWN.has(c[2])) && !ruled(x)) (m[c[0]] = m[c[0]] || { zh: c[0], cat: c[3], from: [] }).from.push(x.name); });
+    const m = {}; (list || []).forEach((x) => { const c = concept(x); if (c && (!c[2] || OWN.has(c[2]) || (DR(c[2]) && !find(x))) && !ruled(x)) (m[c[0]] = m[c[0]] || { zh: c[0], cat: c[3], from: [] }).from.push(x.name); });
     return Object.values(m).map((q) => Object.assign(q, { from: [...new Set(q.from)] })).sort((a, b) => b.from.length - a.from.length);
   }
   const api = { apply, uses, words, CATS, LIST, BY, CONCEPTS, find, missing, url: (id) => (BY[id] ? (BY[id].day ? 'img/day/' : 'img/art/') + id + '.webp' : '') };

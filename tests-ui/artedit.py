@@ -14,10 +14,10 @@ with sync_playwright() as p:
     # 改名：用途沒動就不存用途
     g.click('[data-a="karaage"]');g.wait_for_selector('#ae_ok');g.fill('#ae_n','豬肉燒賣');g.click('#ae_ok');w();assert '豬肉燒賣' in V();D=g.evaluate("async()=>(await TH.docs.list('art')).map(x=>x.data)");assert D==[{'base':'karaage','zh':'豬肉燒賣','cat':'food','kw':'','off':False}],D
     # 換用途：看得到會用在哪裡，小卡馬上換
-    g.click('[data-c="sight"]');w(200);g.click('[data-a="torii"]');g.wait_for_selector('#ae_ok');g.fill('#ae_k','鳥居、神社');w(200);assert '湊川神社' in g.inner_text('#ae_h') and '三宮' not in g.inner_text('#ae_h');shot('改素材');g.click('#ae_ok');w();assert g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='torii' and '神社樓門' in V()
+    g.click('[data-c="drawn"]');w(200);g.click('[data-a="torii"]');g.wait_for_selector('#ae_ok');g.fill('#ae_k','鳥居、神社');w(200);assert '湊川神社' in g.inner_text('#ae_h') and '三宮' not in g.inner_text('#ae_h');shot('改素材');g.click('#ae_ok');w();assert g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='torii' and '祭典花車' in V()
     # 重開還在；不要用；改回原本的
     g.reload();w(900);go('#/art');assert '豬肉燒賣' in V() and g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='torii'
-    g.click('[data-c="sight"]');w(200);g.click('[data-a="torii"]');g.wait_for_selector('#ae_r');g.click('#ae_r');w();assert g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='gate'
-    g.click('[data-c="thing"]');w(200);g.click('[data-a="onsen"]');g.wait_for_selector('#ae_ok');g.check('#ae_o');g.click('#ae_ok');w();assert '溫泉（不用）' in V() and g.evaluate("TH.look.art({name:'草津溫泉',cat:'景點'})")==''
+    g.click('[data-c="drawn"]');w(200);g.click('[data-a="torii"]');g.wait_for_selector('#ae_r');g.click('#ae_r');w();assert g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='gate'
+    g.click('[data-c="drawn"]');w(200);g.click('[data-a="onsen"]');g.wait_for_selector('#ae_ok');g.check('#ae_o');g.click('#ae_ok');w();assert '溫泉（不用）' in V() and g.evaluate("TH.look.art({name:'草津溫泉',cat:'景點'})")==''
     g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/me');go('#/art');assert g.locator('[data-a]').count()==0
     assert not errs,errs;print('素材改名 通過')

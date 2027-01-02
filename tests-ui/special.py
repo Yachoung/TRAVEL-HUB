@@ -20,8 +20,11 @@ with sync_playwright() as p:
         w=g.evaluate("()=>[...document.querySelectorAll('#view *')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&r.right>391&&!e.closest('svg,.chips,.dtabs,.spf')}).map(e=>e.className+'|'+e.textContent.slice(0,20)).slice(0,4)");assert not w,(n,w);g.screenshot(path=O+n+'.png',full_page=full)
     go=lambda h:(g.evaluate("h=>TH.go(h)",h),g.wait_for_timeout(700));tx=lambda s='#view':g.inner_text(s);want=lambda n:g.locator('.spc',has=g.locator('b',has_text=n)).first
     go('#/trips/'+T[0]);g.locator('[data-go*="gift/t/"]').first.click();g.wait_for_timeout(500);assert '四國 8 天' in tx() and '橄欖油' in tx() and '去年買的' not in tx()
-    g.click('[data-gs="1"]');g.wait_for_selector('.spc');shot('1lib');t=tx();assert '坊っちゃん団子' in t and '莫札特' not in t and '挑小件：小碟' in t and '不能帶回台灣' in t
+    g.click('[data-gs="1"]');g.wait_for_selector('.spc');g.wait_for_timeout(400);shot('1lib');t=tx();assert '坊っちゃん団子' in t and '莫札特' not in t and '挑小件：小碟' in t and '不能帶回台灣' in t
     if len(sys.argv)<2: assert '灸饅頭' not in t.split('項')[1]
+    # 當地的在前、全國的在後；食品可以再細分（使用者 2027-01-02）
+    C=g.evaluate("()=>[...document.querySelectorAll('.spc>small')].filter(e=>e.textContent.includes('｜')).map(e=>/全國/.test(e.textContent))");assert C==sorted(C) and True in C,C;assert '各地都買得到' in t
+    g.click('[data-ca="食品"]');g.wait_for_timeout(200);t2=g.inner_text('#s_sub');assert '糕點・和菓子' in t2 and '特色產品' not in tx('#s_l');shot('1food',False);g.click('[data-fs="糕點・和菓子"]');g.wait_for_timeout(200);assert '少爺糰子' in tx('#s_l') and '伊予柑' not in tx('#s_l');shot('1sub',False);g.click('[data-ca="食品"]');g.wait_for_timeout(200);assert not g.is_visible('#s_sub') and '砥部燒' in tx('#s_l')
     # 有照片的卡片：照片在右邊、按鈕在卡片裡面、卡片不重疊
     B=g.evaluate("()=>[...document.querySelectorAll('.spc')].map(c=>{const q=(s)=>c.querySelector(s).getBoundingClientRect(),r=c.getBoundingClientRect();return [r.top,r.bottom,q('.pa').bottom,q('.spp').left>r.left+r.width/2]})");assert B and all(b[2]<=b[1] and b[3] for b in B) and all(B[i][1]<=B[i+1][0] for i in range(len(B)-1)),B[:3]
     want('少爺糰子').locator('[data-want]').click();g.wait_for_timeout(300);want('砥部燒').locator('[data-want]').click();g.wait_for_timeout(300);want('伊予柑').locator('[data-want]').click();g.wait_for_timeout(300);assert any('生鮮蔬果' in d for d in dlg)
