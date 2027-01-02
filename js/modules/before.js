@@ -54,7 +54,7 @@
   function home(m) {
     const o = m.o, l = m.left, f = m.finals, row = (k, ic, t, sub, r) => '<button class="tk" data-do="go" data-x="#/before/' + o.id + '/' + k + '"><span class="bx">' + icon(ic, 22) + '</span><span class="grow"><b>' + t + '</b><small>' + esc(sub) + '</small></span><span class="n">' + r + '</span>' + icon('chevron-right', 20) + '</button>';
     const cx = m.cancels[0], city = String(o.d.city || '').split(/[、,]/)[0];
-    return '<div class="hero low"><img src="' + DD.scene(o.d, city) + '" alt=""><div class="hb"><span class="l">' + esc(o.d.name) + '<h1 class="serif">' + (l == null ? '還沒定日期' : l > 0 ? '再 ' + l + ' 天出發' : l === 0 ? '今天出發' : '已經出發了') + '</h1></span></div></div>' + nextCard(m) +
+    const cs = TH.look.coverShot(o.d, o.stops); return '<div class="hero low">' + TH.look.img(cs, DD.scene(o.d, city)) + TH.look.credit(cs, true) + '<div class="hb"><span class="l">' + esc(o.d.name) + '<h1 class="serif">' + (l == null ? '還沒定日期' : l > 0 ? '再 ' + l + ' 天出發' : l === 0 ? '今天出發' : '已經出發了') + '</h1></span></div></div>' + nextCard(m) +
       '<section><h2 class="sec">準備進度</h2><div class="vcard rows">' +
       row('book', 'ticket', '預約買票', cx && cx.left <= 14 ? cx.name + '，' + till(cx) : some(m.books, m.books.length ? '都訂好了' : '沒有要訂的'), m.books.length ? cnt(m.books) : '') +
       row('', 'lock', '我的票券', '入境 QR、eSIM，只有你看得到', m.o.mine.length || '').replace('data-do="go"', 'data-do="mine"') + row('', 'tag', '優惠券', '結帳前打開給店員掃', m.o.coupons.length || '').replace('data-do="go"', 'data-do="coupon"') +

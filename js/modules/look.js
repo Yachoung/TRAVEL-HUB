@@ -24,6 +24,23 @@
   L.plain = (t, k) => { const l = (/-(10|11|12)-/.test((t && t.start) || '') ? ['maple-garden', 'river', 'gion'] : ['river', 'bamboo', 'gion']); return A.url('bg-' + l[(k || 0) % l.length]); };   // k＝第幾天，輪流用，不會每天都同一張
   /** 旅程封面：地名有專屬背景就用；沒有就用通用風景 */
   L.cover = (t, stops) => { const own = TH.extras && TH.extras.coverUrl(t.cover); if (own) return own; const w = L.bg([t.name, t.city, t.country].join(' ')) || (/京都/.test(t.city || '') ? A.url('bg-gion') : /大阪/.test(t.city || '') ? A.url('bg-osaka-castle') : ''); if (w) return w; if (/東京/.test([t.name, t.city].join(' '))) return A.url('bg-asakusa'); if (eu(t)) return A.url('bg-lake-town'); if (t.country && !/日本/.test(t.country)) return src('flight'); return L.plain(t); };
+  /* ---------- 封面放真的景點照片（使用者 2027-01-02）：行程卡有可自由使用的照片才用，一定標地點和作者；沒網路或圖壞了換回手繪 ----------
+   * 手帳（journal）要把圖畫進畫布，外站的照片不行，所以 L.cover、L.day().img 維持手繪，畫面才用 L.hero、L.shotOf */
+  const shot = (s) => { const p = s && TH.guide ? TH.guide.photos(s.data)[0] : null; return p ? { id: s.id, day: s.data.day, name: L.name(s.data.name)[0], p } : null; };
+  /** 有照片的景點，代表性高的在前：必去 → 城、寺社、溫泉這類地標 → 照行程順序 */
+  L.shots = (stops) => sights(stops || []).filter((s) => s.data.day && shot(s)).sort((a, b) => (b.data.must ? 1 : 0) - (a.data.must ? 1 : 0) || rank(a.data) - rank(b.data) || a.data.day - b.data.day || a.data.order - b.data.order).map(shot);
+  /** 旅程封面的照片：自己選的（cover＝ph:行程卡編號）→ 沒選過就用最有代表性的。選了手繪就不用照片 */
+  L.coverShot = (t, stops) => { const m = /^ph:(.+)$/.exec(t.cover || ''); if (t.cover && !m) return null; const l = L.shots(stops); return (m && l.find((q) => q.id === m[1])) || l[0] || null; };
+  /** 某一天的照片：自己照片畫的（dayArt）優先，不放照片；再來是那天的景點；那天沒有的，輪流借別天沒當封面的 */
+  L.dayShot = (o, day) => {
+    if (o.d.dayArt && A.BY[o.d.dayArt[day]]) return null; const l = L.shots(o.stops), of = (k) => l.find((q) => q.day === k); if (of(day)) return of(day);
+    const main = Array.from({ length: o.n }, (_, i) => of(i + 1)).filter(Boolean), rest = l.filter((q) => !main.includes(q)), no = Array.from({ length: o.n }, (_, i) => i + 1).filter((k) => !of(k)).indexOf(day), pool = rest.length ? rest : main; return pool.length ? pool[Math.max(0, no) % pool.length] : null;
+  };
+  const sized = (u, w) => u.replace(/\/960px-/, '/' + w + 'px-');
+  /** 一張圖：有照片放照片，載不到自動換 art（手繪）。w＝維基有的寬度 250、500、960 */
+  L.img = (q, art, w) => (q ? '<img src="' + esc(sized(q.p.url, w || 960)) + '" data-art="' + esc(art) + '" alt="' + esc(q.name) + '">' : '<img src="' + esc(art) + '" alt="">');
+  L.credit = (q, link) => { if (!q) return ''; const t = esc(q.name) + '｜' + TH.guide.credit(q.p), u = q.p.page; return link && /^https:\/\//.test(u || '') ? '<a class="cr" target="_blank" rel="noopener" href="' + esc(u) + '">' + t + '</a>' : '<small class="cr">' + t + '</small>'; };
+  document.addEventListener('error', (e) => { const i = e.target; if (!i || i.tagName !== 'IMG' || !i.dataset.art) return; const a = i.dataset.art, b = i.parentNode; delete i.dataset.art; i.src = a; i.alt = ''; const c = b && b.querySelector(':scope > .cr'); if (c) c.remove(); }, true);
   /** 每天一張、整趟不重複：先用那天照片畫的（trip.dayArt），再用景點對得到的背景。都用過了就留空，改放小圖 */
   function pics(o) {
     const own = o.d.dayArt || {}, used = {}, out = {}, take = (k, u) => (u && !used[u] ? ((used[u] = 1), (out[k] = u)) : '');

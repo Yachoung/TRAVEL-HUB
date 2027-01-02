@@ -70,7 +70,7 @@
     ['tulip', '鬱金香', 'thing', 360, 440, 'drawn'],
     ['snow-wall', '雪牆巴士', 'sight', 440, 402, 'drawn'],
     ['snowman', '雪人', 'thing', 383, 440, 'drawn'],
-    ['hydrangea', '繡球花', 'thing', 392, 440, 'drawn'],
+    ['hydrangea', '繡球花', 'thing', 377, 440, 'photo'],
     ['kadomatsu', '門松', 'thing', 296, 440, 'drawn'],
     ['kimono', '和服', 'thing', 440, 403, 'drawn'],
     ['lanterns', '祭典燈籠', 'thing', 440, 285, 'drawn'],

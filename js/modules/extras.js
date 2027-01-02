@@ -3,11 +3,11 @@
   'use strict';
   const { esc, icon } = TH, D = window.TH_DAY, DD = TH.dd, A = window.TH_ART, X = (TH.extras = {});
 
-  /* ---------- 換封面：圖庫裡的背景，可以改回自動 ---------- */
+  /* ---------- 換封面：行程裡景點的照片（ph:行程卡編號）或圖庫裡的背景，可以改回自動 ---------- */
   const SC = ['osaka', 'kyoto', 'temple', 'fuji', 'snow', 'castle', 'onsen', 'sea', 'garden', 'town', 'museum', 'sakura', 'flight', 'alps'];
   X.coverUrl = (k) => { const m = /^(art|sc):([\w-]+)$/.exec(k || ''); return !m ? '' : m[1] === 'art' ? A.url(m[2]) : SC.includes(m[2]) ? 'img/scenes/' + m[2] + '.webp' : ''; };
-  X.cover = function (t, done) {
-    const bg = A.LIST.filter((q) => /^bg-/.test(q.id)), ids = (d) => bg.filter((q) => (q.src === 'drawn') === d).map((q) => 'art:' + q.id), L = ids(false), L2 = ids(true).concat(SC.map((k) => 'sc:' + k)), pic = (k) => '<button data-c="' + k + '" aria-pressed="' + (k === cur) + '"><img src="' + X.coverUrl(k) + '" alt="' + esc((A.BY[k.slice(4)] || {}).zh || '封面圖') + '" loading="lazy"></button>', cur = t.data.cover || '', c = TH.sheet.open('<div class="v2"><h1 class="serif">換封面</h1><button class="vbtn soft" data-c="">' + (cur ? '改回自動選' : '現在是自動選') + '</button><div class="cvs">' + L.map(pic).join('') + '</div><h2 class="sec">插畫</h2><div class="cvs">' + L2.map(pic).join('') + '</div></div>');
+  X.cover = async function (t, done) {
+    const sh = TH.look.shots((await TH.docs.list('stop')).filter((s) => s.trip === t.id)), bg = A.LIST.filter((q) => /^bg-/.test(q.id)), ids = (d) => bg.filter((q) => (q.src === 'drawn') === d).map((q) => 'art:' + q.id), L = ids(false), L2 = ids(true).concat(SC.map((k) => 'sc:' + k)), pic = (k) => '<button data-c="' + k + '" aria-pressed="' + (k === cur) + '"><img src="' + X.coverUrl(k) + '" alt="' + esc((A.BY[k.slice(4)] || {}).zh || '封面圖') + '" loading="lazy"></button>', cur = t.data.cover || '', c = TH.sheet.open('<div class="v2"><h1 class="serif">換封面</h1><button class="vbtn soft" data-c="">' + (cur ? '改回自動選' : '現在是自動選') + '</button>' + (sh.length ? '<h2 class="sec">景點照片</h2><div class="cvs">' + sh.map((q) => '<button data-c="ph:' + q.id + '" aria-pressed="' + ('ph:' + q.id === cur) + '">' + TH.look.img(q, TH.look.plain(t.data), 500) + TH.look.credit(q) + '</button>').join('') + '</div><h2 class="sec">手繪</h2>' : '') + '<div class="cvs">' + L.map(pic).join('') + '</div><h2 class="sec">插畫</h2><div class="cvs">' + L2.map(pic).join('') + '</div></div>');
     c.querySelectorAll('[data-c]').forEach((b) => (b.onclick = async () => { await TH.docs.patch(t.id, { cover: b.dataset.c }); TH.sheet.close(); TH.toast('封面換好了'); done(); }));
   };
 
