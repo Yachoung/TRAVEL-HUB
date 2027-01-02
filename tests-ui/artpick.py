@@ -15,6 +15,6 @@ with sync_playwright() as p:
     def card(n):
         if g.locator('[data-pic]').count()==0: g.locator('#view [data-open], #view .stop, #view [data-s]',has_text=n).first.click();w()
     g.evaluate("h=>TH.go(h)",f'#/plan/{T}/1');w(1200);assert not g.evaluate("()=>!!TH.artPick"),'按了才載入';card('湊川神社');shot('小卡-換之前');b=g.locator('[data-pic]').first;b.scroll_into_view_if_needed();shot('小卡-按鈕');b.click();g.wait_for_selector('.sheet .artg figure, #sheet .artg figure');shot('換插圖')
-    assert g.evaluate(A,'湊川神社')=='gate';g.click('#sheet [data-c="drawn"]');w(200);g.click('#sheet [data-a="torii"]');w(900);assert g.evaluate(A,'湊川神社')=='torii' and g.evaluate(A,'生田神社')=='gate','只換這一站';card('湊川神社');g.evaluate("()=>scrollTo(0,0)");g.locator('#view .th.art').first.scroll_into_view_if_needed();g.evaluate("()=>scrollBy(0,200)");shot('小卡-換之後')
+    assert g.evaluate(A,'湊川神社')=='gate';g.click('#sheet [data-c="drawn"]');w(200);g.click('#sheet [data-a="umbrella"]');w(900);assert g.evaluate(A,'湊川神社')=='umbrella' and g.evaluate(A,'生田神社')=='gate','只換這一站';card('湊川神社');g.evaluate("()=>scrollTo(0,0)");g.locator('#view .th.art').first.scroll_into_view_if_needed();g.evaluate("()=>scrollBy(0,200)");shot('小卡-換之後')
     g.locator('[data-pic]').first.click();g.wait_for_selector('#ap_auto');g.click('#ap_auto');w(900);assert g.evaluate(A,'湊川神社')=='gate'
     assert not errs,errs;print('換插圖 通過')
