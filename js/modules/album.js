@@ -224,7 +224,7 @@
         return;
       }
       if (parts[0]) return this.trip(view, parts[0], parts[1]);
-      const me = ++turn, old = await saved.get('trips');
+      const me = ++turn, old = await saved.get('trips'); this.docs = await TH.docs.list('trip'); this.seg = this.seg || (await TH.meta.get('album:seg')) || 'out';
       if (old) this.home(view, old); else view.innerHTML = '<div class="empty">讀取相簿中…</div>';
       let r;
       try { r = got(await TH.api('album.trips', { nas: 1 })); } catch (e) {
@@ -236,14 +236,17 @@
       if (me === turn && location.hash === '#/album' && !(old && sig(old) === sig(r))) this.home(view, r);
     },
     home(view, r) {
-      const up = '<button class="btn sec block" id="al_up">上傳旅行照片</button><div class="muted small" id="al_us" style="margin:8px 2px 0"></div>', list = r.trips.slice().sort((a, b) => ((a.start || '') < (b.start || '') ? 1 : -1)); let y = '';
-      view.innerHTML = '<h2>旅行相簿</h2>' + up + (list.length ? list.map((t) => {
+      const up = '<button class="btn sec block" id="al_up">上傳旅行照片</button><div class="muted small" id="al_us" style="margin:8px 2px 0"></div>', all = r.trips.slice().sort((a, b) => ((a.start || '') < (b.start || '') ? 1 : -1)), by = { out: [], home: [] }; let y = '';
+      all.forEach((t) => by[window.TH_ALBUMSORT.of(t, this.docs)].push(t)); const two = by.out.length && by.home.length, cur = this.seg === 'home' ? 'home' : 'out', list = two ? by[cur] : all;   // 只有一種就不分
+      const seg = two ? '<div class="vseg al-seg" style="grid-template-columns:1fr 1fr">' + [['out', '國外旅遊'], ['home', '國內旅遊']].map((q) => '<button data-seg="' + q[0] + '" aria-pressed="' + (q[0] === cur) + '"><b>' + q[1] + '</b><small>' + by[q[0]].length + ' 本</small></button>').join('') + '</div>' : '';
+      view.innerHTML = '<h2>旅行相簿</h2>' + seg + up + (list.length ? list.map((t) => {
         const c = t.covers || [], q = (t.start || '').slice(0, 4), d = (s) => esc((s || '').slice(5).replace('-', '/')), hd = q !== y ? '<h2 class="al-y">' + esc(q || '其他') + '</h2>' : ''; y = q;
         return hd + '<div class="cover tap" data-f="' + esc(t.folder) + '"><div class="mosaic">' +
           c.map((f) => '<img data-ref="' + esc(f) + '" data-rw="600" alt="">').join('') + '</div>' +
           '<div class="info"><b>' + esc(t.name) + '</b><div class="muted small">' + (/其他$/.test(t.name) ? '' : d(t.start) + (t.end && t.end !== t.start ? '–' + d(t.end) : '') + '・') + '照片 ' + (t.photos || 0) +
           (t.videos ? '・影片 ' + t.videos : '') + '</div>' + (t.place ? '<div class="muted small">' + esc(t.place) + '</div>' : '') + '</div></div>';
       }).join('') : '<div class="empty"><div class="big">🖼️</div>還沒有你看得到的相簿。管理員在照片裡認出你之後，有你的旅程就會出現在這裡。</div>');
+      view.querySelectorAll('[data-seg]').forEach((b) => (b.onclick = () => { this.seg = b.dataset.seg; TH.meta.set('album:seg', this.seg); this.home(view, r); }));
       view.querySelectorAll('[data-f]').forEach((c) => (c.onclick = () => TH.go('#/album/' + encodeURIComponent(c.dataset.f))));
       TH.pic.lazy(view);
       view.querySelector('#al_up').onclick = () => TH.upload.open();
