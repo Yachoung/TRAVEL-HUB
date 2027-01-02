@@ -1,6 +1,6 @@
 /* 手繪素材庫。圖在 img/art/。
  * 原則（使用者 12/25）：素材庫有就沿用，不重畫；第一次遇到、還沒有的才列進「待畫」。
- * src：photo＝用自己拍的照片畫的，drawn＝原創。不可以放照著網路貼文或別人照片畫的圖。 */
+ * src：photo＝用自己拍的照片畫的，wiki＝用維基共享資源允許改作的照片畫的（第 7 欄寫作者和授權，素材庫頁要顯示），drawn＝原創。不可以放照著網路貼文或別人照片畫的圖。 */
 (function (root) {
   'use strict';
   const CATS = [['food', '食物'], ['transport', '交通工具'], ['sight', '景點'], ['thing', '景物・小物'], ['background', '背景'], ['drawn', '插畫']];   // 插畫＝從頭畫的，使用者 2027-01-02 說太假：另外放一類，不自動用
@@ -55,11 +55,11 @@
     ['duck', '綠頭鴨', 'thing', 440, 228, 'photo'],
     ['duck-brown', '褐色鴨子', 'thing', 440, 182, 'photo'],
     ['torii', '鳥居', 'sight', 440, 342, 'photo'],
-    ['plane', '飛機', 'transport', 440, 337, 'drawn'],
-    ['shinkansen', '新幹線', 'transport', 440, 188, 'drawn'],
+    ['plane', '飛機', 'transport', 440, 116, 'wiki', 'Cassiopeia_sweet，公有領域'],
+    ['shinkansen', '新幹線', 'transport', 440, 254, 'wiki', 'MaedaAkihiko，CC0'],
     ['cruise', '郵輪', 'transport', 440, 304, 'drawn'],
-    ['suitcase', '行李箱', 'thing', 282, 440, 'drawn'],
-    ['onsen', '溫泉', 'thing', 440, 437, 'drawn'],
+    ['suitcase', '行李箱', 'thing', 440, 254, 'wiki', 'Appraiser，公有領域'],
+    ['onsen', '溫泉', 'sight', 440, 262, 'wiki', 'Arnaud Malon，CC BY 2.0，改畫自〈Dōgo Onsen〉'],
     ['hotel', '住宿', 'sight', 440, 423, 'drawn'],
     ['gift-bag', '伴手禮', 'thing', 404, 440, 'drawn'],
     ['sakura', '櫻花', 'thing', 338, 319, 'photo'],
@@ -77,6 +77,8 @@
     ['umbrella', '雨傘', 'thing', 415, 440, 'drawn'],
     ['taiko', '太鼓', 'thing', 440, 419, 'drawn'],
     ['bunting', '掛旗', 'thing', 440, 227, 'drawn'],
+    ['ropeway', '空中纜車', 'transport', 289, 440, 'wiki', 'MaedaAkihiko，CC0'],
+    ['museum', '博物館', 'sight', 440, 384, 'wiki', 'Daderot，CC0'],
     ['bg-lake-town', '湖畔小鎮', 'background', 1080, 591, 'photo'],
     ['bg-lake-chapel', '湖上教堂', 'background', 1080, 735, 'photo'],
     ['bg-bamboo', '竹林', 'background', 1080, 577, 'photo'],
@@ -94,7 +96,7 @@
     ['bg-asakusa', '淺草寺塔', 'background', 1080, 548, 'photo'],
     ['bg-hoi-an', '會安橋', 'background', 1080, 686, 'photo'],
     ['bg-old-town-clock', '老街鐘樓', 'background', 1080, 612, 'photo'],
-  ].map((a) => ({ id: a[0], zh: a[1], cat: a[5] === 'drawn' ? 'drawn' : a[2], w: a[3], h: a[4], src: a[5] }));
+  ].map((a) => ({ id: a[0], zh: a[1], cat: a[5] === 'drawn' ? 'drawn' : a[2], w: a[3], h: a[4], src: a[5], from: a[6] || '' }));
   const BY = {}; LIST.forEach((a) => (BY[a.id] = a));
   /* 每天一張：用那天自己拍的照片畫的，只給那趟用，不放進素材庫頁。檔案在 img/day */
   'eu-2 eu-3 eu-5 eu-6 eu-8 eu-9 eu-10 eu-11 eu-12 eu-13 eu-14 kix-1 kix-2 kix-3 kix-4 kix-5 kix-7 kix-8 kix-9 sel-2 sel-3 sel-6 sel-7 tyo-1 tyo-2 tyo-3 tyo-4 tyo-5 vn-1 vn-2 vn-3 vn-4 vn-5 vn-7 vn-8'.split(' ').forEach((id) => (BY[id] = { id, zh: '', cat: 'background', day: true }));
@@ -122,13 +124,13 @@
     ['壽司', /壽司|寿司|鮨|sushi/i, '', 'food'], ['燒肉', /燒肉|焼肉|烤肉/, '', 'food'], ['螃蟹', /螃蟹|かに|蟹/, '', 'food'], ['鰻魚飯', /鰻|うなぎ/, '', 'food'], ['天婦羅', /天婦羅|天ぷら/, '', 'food'], ['章魚燒', /章魚燒|たこ焼/, '', 'food'], ['壽喜燒', /壽喜燒|すき焼|涮涮鍋|火鍋/, '', 'food'], ['漢堡排', /漢堡排|ハンバーグ|挽肉/, '', 'food'], ['披薩', /披薩|pizza/i, '', 'food'],
     ['大阪燒', /大阪燒|お好み焼|廣島燒/, 'okonomiyaki', 'food'], ['咖哩', /咖哩|カレー|curry|豬排|とんかつ/i, 'curry', 'food'], ['煎餃', /餃子|煎餃/, 'gyoza', 'food'], ['丼飯', /丼|親子/, 'donburi', 'food'], ['炸物', /炸魚|アジフライ|海鮮/, 'fried-fish', 'food'], ['可樂餅', /可樂餅|コロッケ/, 'croquette', 'food'], ['炸雞', /炸雞|唐揚/, '', 'food'], ['燒賣', /燒賣|焼売|シュウマイ|港式|點心樓/, 'karaage', 'food'], ['三明治', /三明治|サンド/, 'sandwich', 'food'],
     ['費南雪', /費南雪|フィナンシェ|financier/i, 'financier-set', 'food'], ['抹茶冰淇淋', /抹茶|冰淇淋|ソフトクリーム|gelato/i, 'matcha-ice', 'food'], ['糰子', /糰子|団子|だんご|和菓子|甘味/, 'dango', 'food'], ['提拉米蘇', /提拉米蘇|蛋糕|甜點|ケーキ|洋菓子|パティスリー/, 'tiramisu', 'food'], ['草莓', /草莓|いちご|水果/, 'strawberry', 'food'], ['扭結麵包', /扭結|pretzel|麵包|ベーカリー|パン屋/i, 'pretzel', 'food'], ['吐司', /吐司|早餐|トースト/, 'toast', 'food'], ['啤酒', /啤酒|居酒屋|酒吧|ビール|beer/i, 'beer', 'food'], ['咖啡', /咖啡|珈琲|カフェ|cafe|coffee|喫茶/i, 'latte', 'food'],
-    ['飛機', /機場|空港|airport|飛機|航班/i, 'plane', 'transport'], ['新幹線', /新幹線|のぞみ|特急/, 'shinkansen', 'transport'], ['郵輪', /郵輪|クルーズ|cruise/i, 'cruise', 'transport'], ['遊船', /遊船|渡輪|搭船|水上巴士|フェリー/, 'boat', 'transport'], ['纜車', /纜車|ロープウェイ|ケーブルカー/, '', 'transport'], ['路面電車', /路面電車|電車道|tram/i, 'tram', 'transport'], ['馬車', /馬車/, 'carriage', 'transport'], ['巴士', /巴士|バス|公車/, 'bus', 'transport'], ['火車', /車站|駅|火車|鐵道|鉄道/, 'train-red', 'transport'],
+    ['飛機', /機場|空港|airport|飛機|航班/i, 'plane', 'transport'], ['新幹線', /新幹線|のぞみ|特急/, 'shinkansen', 'transport'], ['郵輪', /郵輪|クルーズ|cruise/i, 'cruise', 'transport'], ['遊船', /遊船|渡輪|搭船|水上巴士|フェリー/, 'boat', 'transport'], ['纜車', /纜車|ロープウェイ|ケーブルカー/, 'ropeway', 'transport'], ['路面電車', /路面電車|電車道|tram/i, 'tram', 'transport'], ['馬車', /馬車/, 'carriage', 'transport'], ['巴士', /巴士|バス|公車/, 'bus', 'transport'], ['火車', /車站|駅|火車|鐵道|鉄道/, 'train-red', 'transport'],
     ['鳥居', /稻荷|稲荷|鳥居/, 'torii', 'sight'], ['溫泉', /溫泉|温泉|銭湯|の湯$/, 'onsen', 'thing'], ['楓葉', /紅葉|楓|もみじ/, 'maple-leaf', 'thing'], ['銀杏', /銀杏/, 'ginkgo', 'thing'], ['櫻花', /櫻|桜/, 'sakura', 'thing'], ['竹林', /竹林/, 'bg-bamboo', 'background'],
     ['水族館', /水族館|海遊館/, '', 'sight'], ['動物園', /動物園/, '', 'sight'], ['摩天輪', /摩天輪|観覧車/, '', 'sight'], ['主題樂園', /環球影城|樂園|ランド/, '', 'sight'], ['海灘', /海灘|海岸|ビーチ/, '', 'background'],
     ['教堂', /教堂|church|dom$/i, 'church-white', 'sight'], ['神社', /神社|神宮|大社|天滿宮|天満宮/, 'gate', 'sight'], ['寺', /寺|院$|塔$/, 'tahoto', 'sight'],
   ];
   /* 名稱對不到時，照分類給一張通用的。食物不亂猜是哪一道菜，所以沒有通用圖 */
-  const KIND = { '咖啡甜點': 'latte', '酒吧・居酒屋': 'beer', '伴手禮': 'gift-bag', '百貨・商場': 'gift-bag', '商店街': 'gift-bag', '住宿': 'hotel', '交通據點': 'train-red', '溫泉': 'onsen', '花・紅葉': 'maple-leaf', '神社・寺': 'gate' };
+  const KIND = { '咖啡甜點': 'latte', '酒吧・居酒屋': 'beer', '伴手禮': 'gift-bag', '百貨・商場': 'gift-bag', '商店街': 'gift-bag', '住宿': 'hotel', '交通據點': 'train-red', '溫泉': 'onsen', '花・紅葉': 'maple-leaf', '神社・寺': 'gate', '美術館・博物館': 'museum' };
   /* 家人改過的（art 文件：base 素材編號、zh 名稱、cat 分類、kw 用在哪些名稱、off 不用）。kw 有填就只照 kw，原本的對照不用 */
   const ORIG = {}; LIST.forEach((a) => (ORIG[a.id] = { zh: a.zh, cat: a.cat })); let RULE = [], OFF = new Set(), OWN = new Set();
   const words = (t) => [...new Set(String(t || '').split(/[、，,\n]+/).map((s) => s.trim().toLowerCase()).filter(Boolean))];

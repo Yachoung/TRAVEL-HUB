@@ -18,6 +18,6 @@ with sync_playwright() as p:
     # 重開還在；不要用；改回原本的
     g.reload();w(900);go('#/art');assert '豬肉燒賣' in V() and g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='umbrella'
     g.click('[data-c="drawn"]');w(200);g.click('[data-a="umbrella"]');g.wait_for_selector('#ae_r');g.click('#ae_r');w();assert g.evaluate("TH.look.art({name:'湊川神社',cat:'景點'})")=='gate'
-    g.click('[data-c="drawn"]');w(200);g.click('[data-a="onsen"]');g.wait_for_selector('#ae_ok');g.check('#ae_o');g.click('#ae_ok');w();assert '溫泉（不用）' in V() and g.evaluate("TH.look.art({name:'草津溫泉',cat:'景點'})")==''
+    g.click('[data-c="sight"]');w(200);g.click('[data-a="onsen"]');g.wait_for_selector('#ae_ok');g.check('#ae_o');g.click('#ae_ok');w();assert '溫泉（不用）' in V() and g.evaluate("TH.look.art({name:'草津溫泉',cat:'景點'})")==''
     g.evaluate("()=>TH.settings.set({role:'viewer'})");go('#/me');go('#/art');assert g.locator('[data-a]').count()==0
     assert not errs,errs;print('素材改名 通過')

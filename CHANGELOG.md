@@ -10,7 +10,9 @@
 - 加店家加的店、自己收藏的店，景點庫同一區最上面看得到，標「已收藏」；加完可以直接按「去看」。地區不存門牌號碼。
 - 封面放景點照片（使用者 08:16 決定）：旅程、每天、今天、行前準備的封面，行程卡有可自由使用的照片就用，標地點和作者；沒網路或載不到換回手繪。「換封面」多一區景點照片，可以自己選（trip.cover＝`ph:行程卡編號`）。手帳仍用手繪。
 - 繡球花、鳥居、櫻花改成用使用者照片畫的。
-- 動到舊檔：special、souvenir、shopcat、gadd、explore、art、look、daydata、journal、extras、trips、board、today、before、css/v3；sw、core 版號。
+- 相簿上面分「國外旅遊」「國內旅遊」，記住上次看的那邊。規則在 `js/lib/albumsort.js`：旅程填的國家 → 照片地點 → 相簿名稱。
+- 飛機、新幹線、空中纜車、行李箱、博物館、溫泉改用維基共享資源允許改作的照片畫，素材庫頁標作者和授權。
+- 動到舊檔：album、journal、special、souvenir、shopcat、gadd、explore、art、look、daydata、journal、extras、trips、board、today、before、css/v3；sw、core 版號。
 - 退回：從 `release/0.64.0` 取回舊檔，`sw.js` 號碼改得比現在大。後端不用動。
 
 ## 0.64.0（2027-01-02 上線，使用者 07:22 同意；sw v108，後端 99）
